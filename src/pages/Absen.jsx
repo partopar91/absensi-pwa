@@ -1,0 +1,304 @@
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { get, set } from 'idb-keyval'
+import { sb } from '../supabase'
+import { kirimAbsen } from '../utils/absenClient'
+
+export default function Absen() {
+  const navigate = useNavigate()
+  const videoRef = useRef(null)
+  const streamRef = useRef(null)
+
+  const [emp, setEmp] = useState(null)
+  const [branches, setBranches] = useState([])
+  const [branchId, setBranchId] = useState('')
+  const [history, setHistory] = useState([])
+  const [note, setNote] = useState('')
+  const [izinForm, setIzinForm] = useState({
+    jenis: 'Izin',
+    tanggal_mulai: '',
+    tanggal_selesai: '',
+    alasan: '',
+  })
+  const [statusMsg, setStatusMsg] = useState('')
+  const [errorMsg, setErrorMsg] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    let mounted = true
+
+    async function loadInitial() {
+      const { data: { user } } = await sb.auth.getUser()
+      if (!user) return
+
+      const { data: empData } = await sb
+        .from('employees')
+        .select('id, nama, nip, role, employee_branches(branch_id, branches(id, nama))')
+        .eq('auth_user_id', user.id)
+        .single()
+
+      if (mounted && empData) {
+        setEmp(empData)
+        const list = (empData.employee_branches || [])
+          .map((x) => x.branches)
+          .filter(Boolean)
+        setBranches(list)
+        const savedBranch = await get('selected_branch_id')
+        if (savedBranch && list.some((b) => b.id === savedBranch)) {
+          setBranchId(savedBranch)
+        } else if (list[0]) {
+          setBranchId(list[0].id)
+        }
+
+        const { data: logs } = await sb
+          .from('attendance')
+          .select('id, tanggal, masuk_at, pulang_at, status, late_minutes, jarak_m, catatan')
+          .eq('employee_id', empData.id)
+          .order('tanggal', { ascending: false })
+          .limit(15)
+
+        if (mounted && logs) {
+          setHistory(logs)
+          await set('history_cache', logs)
+        }
+      } else {
+        const cached = await get('history_cache')
+        if (mounted && cached) setHistory(cached)
+      }
+    }
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user' },
+          audio: false,
+        })
+        streamRef.current = stream
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream
+        }
+      } catch (_) {
+        if (mounted) setErrorMsg('Kamera gagal dibuka. Izinkan akses kamera di browser.')
+      }
+    }
+
+    loadInitial()
+    startCamera()
+
+    return () => {
+      mounted = false
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => t.stop())
+      }
+    }
+  }, [])
+
+  async function handleBranchChange(val) {
+    setBranchId(val)
+    await set('selected_branch_id', val)
+  }
+
+  async function handleAbsen(kind) {
+    setErrorMsg('')
+    setStatusMsg('')
+    if (!branchId) {
+      setErrorMsg('Pilih cabang terlebih dahulu.')
+      return
+    }
+    setSubmitting(true)
+    try {
+      const res = await kirimAbsen({
+        kind,
+        branchId,
+        videoEl: videoRef.current,
+        note,
+      })
+      setStatusMsg(
+        kind === 'in'
+          ? `Absen masuk berhasil.${res?.late ? ` Terlambat ${res.late} menit.` : ' Tepat waktu.'}`
+          : 'Absen pulang berhasil.'
+      )
+      setNote('')
+      if (emp?.id) {
+        const { data: logs } = await sb
+          .from('attendance')
+          .select('id, tanggal, masuk_at, pulang_at, status, late_minutes, jarak_m, catatan')
+          .eq('employee_id', emp.id)
+          .order('tanggal', { ascending: false })
+          .limit(15)
+        if (logs) setHistory(logs)
+      }
+    } catch (err) {
+      setErrorMsg(err.message || 'Gagal memproses absen')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function handleIzinSubmit(e) {
+    e.preventDefault()
+    setErrorMsg('')
+    setStatusMsg('')
+    if (!emp?.id) return
+
+    const { error } = await sb.from('leave_requests').insert({
+      employee_id: emp.id,
+      jenis: izinForm.jenis,
+      tanggal_mulai: izinForm.tanggal_mulai,
+      tanggal_selesai: izinForm.tanggal_selesai,
+      alasan: izinForm.alasan,
+      status: 'Menunggu',
+    })
+
+    if (error) {
+      setErrorMsg(error.message)
+    } else {
+      setStatusMsg('Pengajuan izin berhasil dikirim.')
+      setIzinForm({ jenis: 'Izin', tanggal_mulai: '', tanggal_selesai: '', alasan: '' })
+    }
+  }
+
+  async function handleLogout() {
+    await sb.auth.signOut()
+    navigate('/login', { replace: true })
+  }
+
+  return (
+    <div style={{ maxWidth: 520, margin: '0 auto', padding: 16 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div>
+          <h2 style={{ margin: 0 }}>Absensi Karyawan</h2>
+          <small>{emp ? `${emp.nama} (${emp.nip || '-'})` : 'Memuat profil...'}</small>
+        </div>
+        <button onClick={handleLogout}>Keluar</button>
+      </div>
+
+      {statusMsg && <p style={{ color: 'green', fontWeight: 600 }}>{statusMsg}</p>}
+      {errorMsg && <p style={{ color: 'crimson', fontWeight: 600 }}>{errorMsg}</p>}
+
+      <div style={{ marginTop: 14, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
+        <div style={{ marginBottom: 10 }}>
+          <label>Cabang</label>
+          <select
+            value={branchId}
+            onChange={(e) => handleBranchChange(e.target.value)}
+            style={{ width: '100%', padding: 8, marginTop: 4 }}
+          >
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.nama}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: 6, background: '#000' }}
+        />
+
+        <div style={{ marginTop: 10 }}>
+          <label>Catatan / Alasan Pulang Awal (wajib jika pulang sebelum jam pulang)</label>
+          <input
+            type="text"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="Isi alasan jika pulang lebih awal"
+            style={{ width: '100%', padding: 8, marginTop: 4 }}
+          />
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+          <button
+            disabled={submitting}
+            onClick={() => handleAbsen('in')}
+            style={{ flex: 1, padding: 10 }}
+          >
+            {submitting ? 'Memproses...' : 'Absen Masuk'}
+          </button>
+          <button
+            disabled={submitting}
+            onClick={() => handleAbsen('out')}
+            style={{ flex: 1, padding: 10 }}
+          >
+            {submitting ? 'Memproses...' : 'Absen Pulang'}
+          </button>
+        </div>
+      </div>
+
+      <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
+        <h3 style={{ marginTop: 0 }}>Pengajuan Izin</h3>
+        <form onSubmit={handleIzinSubmit}>
+          <div style={{ marginBottom: 8 }}>
+            <label>Jenis</label>
+            <select
+              value={izinForm.jenis}
+              onChange={(e) => setIzinForm({ ...izinForm, jenis: e.target.value })}
+              style={{ width: '100%', padding: 6, marginTop: 4 }}
+            >
+              <option value="Izin">Izin</option>
+              <option value="Sakit">Sakit</option>
+              <option value="Cuti">Cuti</option>
+            </select>
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+            <div style={{ flex: 1 }}>
+              <label>Mulai</label>
+              <input
+                type="date"
+                value={izinForm.tanggal_mulai}
+                onChange={(e) => setIzinForm({ ...izinForm, tanggal_mulai: e.target.value })}
+                required
+                style={{ width: '100%', padding: 6, marginTop: 4 }}
+              />
+            </div>
+            <div style={{ flex: 1 }}>
+              <label>Selesai</label>
+              <input
+                type="date"
+                value={izinForm.tanggal_selesai}
+                onChange={(e) => setIzinForm({ ...izinForm, tanggal_selesai: e.target.value })}
+                required
+                style={{ width: '100%', padding: 6, marginTop: 4 }}
+              />
+            </div>
+          </div>
+          <div style={{ marginBottom: 8 }}>
+            <label>Alasan</label>
+            <input
+              type="text"
+              value={izinForm.alasan}
+              onChange={(e) => setIzinForm({ ...izinForm, alasan: e.target.value })}
+              required
+              style={{ width: '100%', padding: 6, marginTop: 4 }}
+            />
+          </div>
+          <button type="submit" style={{ padding: '8px 14px' }}>
+            Kirim Pengajuan
+          </button>
+        </form>
+      </div>
+
+      <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
+        <h3 style={{ marginTop: 0 }}>Riwayat Absensi (Baca-Saja)</h3>
+        {history.length === 0 ? (
+          <p>Belum ada data riwayat.</p>
+        ) : (
+          <ul style={{ paddingLeft: 18, margin: 0 }}>
+            {history.map((row) => (
+              <li key={row.id} style={{ marginBottom: 8 }}>
+                <strong>{row.tanggal}</strong> — {row.status || '-'}
+                {row.late_minutes ? ` (${row.late_minutes} mnt)` : ''}
+                {row.jarak_m != null ? ` · ${row.jarak_m} m` : ''}
+                {row.catatan ? ` · ${row.catatan}` : ''}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+}
