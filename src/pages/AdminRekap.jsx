@@ -3,6 +3,17 @@ import { useNavigate } from 'react-router-dom'
 import * as XLSX from 'xlsx'
 import { sb } from '../supabase'
 
+function formatJamWib(isoStr) {
+  if (!isoStr) return '-'
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).format(new Date(isoStr))
+}
+
 export default function AdminRekap() {
   const navigate = useNavigate()
 
@@ -99,8 +110,8 @@ export default function AdminRekap() {
             nip: r.employees?.nip || '',
             nama: r.employees?.nama || r.employee_id || '',
             cabang: r.branches?.nama || r.branch_id || '',
-            masuk_at: r.masuk_at || '',
-            pulang_at: r.pulang_at || '',
+            jam_masuk: formatJamWib(r.masuk_at) === '-' ? '' : formatJamWib(r.masuk_at),
+            jam_pulang: formatJamWib(r.pulang_at) === '-' ? '' : formatJamWib(r.pulang_at),
             status: r.status || '',
             terlambat_menit: r.late_minutes || 0,
             jarak_m: r.jarak_m ?? '',
@@ -206,6 +217,8 @@ export default function AdminRekap() {
               <th>NIP</th>
               <th>Pegawai</th>
               <th>Cabang</th>
+              <th>Jam Masuk</th>
+              <th>Jam Pulang</th>
               <th>Status</th>
               <th>Telat</th>
               <th>Sumber</th>
@@ -216,7 +229,7 @@ export default function AdminRekap() {
           <tbody>
             {att.length === 0 ? (
               <tr>
-                <td colSpan="9">Belum ada data absensi.</td>
+                <td colSpan="11">Belum ada data absensi.</td>
               </tr>
             ) : (
               att.map((r) => (
@@ -225,6 +238,8 @@ export default function AdminRekap() {
                   <td>{r.employees?.nip || '-'}</td>
                   <td>{r.employees?.nama || r.employee_id}</td>
                   <td>{r.branches?.nama || r.branch_id}</td>
+                  <td>{formatJamWib(r.masuk_at)}</td>
+                  <td>{formatJamWib(r.pulang_at)}</td>
                   <td>{r.status || '-'}</td>
                   <td>{r.late_minutes ? `${r.late_minutes} mnt` : '-'}</td>
                   <td>{r.sumber || 'online'}</td>
