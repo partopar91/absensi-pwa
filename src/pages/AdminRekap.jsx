@@ -5,11 +5,10 @@ import { sb } from '../supabase'
 
 function formatJamWib(isoStr) {
   if (!isoStr) return '-'
-  return new Intl.DateTimeFormat('id-ID', {
+  return new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Asia/Jakarta',
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
     hour12: false,
   }).format(new Date(isoStr))
 }
