@@ -11,6 +11,11 @@ const fieldStyle = {
   boxSizing: 'border-box',
 }
 
+const labelStyle = {
+  display: 'block',
+  fontSize: 12,
+}
+
 export default function Absen() {
   const navigate = useNavigate()
   const videoRef = useRef(null)
@@ -199,7 +204,7 @@ export default function Absen() {
 
       <div style={{ marginTop: 14, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
         <div style={{ marginBottom: 10 }}>
-          <label>Cabang</label>
+          <label style={labelStyle}>Cabang</label>
           <select
             value={branchId}
             onChange={(e) => handleBranchChange(e.target.value)}
@@ -256,17 +261,18 @@ export default function Absen() {
       <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
         <h3
           style={{
-            marginTop: -6,
-            marginBottom: 4,
+            marginTop: 0,
+            marginBottom: 10,
             fontSize: 14,
             lineHeight: 1.2,
+            textAlign: 'center',
           }}
         >
           Pengajuan Ijin
         </h3>
         <form onSubmit={handleIzinSubmit}>
-          <div style={{ marginBottom: 8 }}>
-            <label>Jenis</label>
+          <div style={{ marginBottom: 10 }}>
+            <label style={labelStyle}>Jenis</label>
             <select
               value={izinForm.jenis}
               onChange={(e) => setIzinForm({ ...izinForm, jenis: e.target.value })}
@@ -277,9 +283,9 @@ export default function Absen() {
               <option value="Cuti">Cuti</option>
             </select>
           </div>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+          <div style={{ display: 'flex', gap: 10, marginBottom: 10 }}>
             <div style={{ flex: 1 }}>
-              <label>Mulai</label>
+              <label style={labelStyle}>Mulai</label>
               <input
                 type="date"
                 value={izinForm.tanggal_mulai}
@@ -289,7 +295,7 @@ export default function Absen() {
               />
             </div>
             <div style={{ flex: 1 }}>
-              <label>Selesai</label>
+              <label style={labelStyle}>Selesai</label>
               <input
                 type="date"
                 value={izinForm.tanggal_selesai}
@@ -299,8 +305,8 @@ export default function Absen() {
               />
             </div>
           </div>
-          <div style={{ marginBottom: 8 }}>
-            <label>Keterangan</label>
+          <div style={{ marginBottom: 12 }}>
+            <label style={labelStyle}>Keterangan</label>
             <input
               type="text"
               value={izinForm.alasan}
