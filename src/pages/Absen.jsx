@@ -220,7 +220,8 @@ export default function Absen() {
         <div
           style={{
             textAlign: 'right',
-            marginTop: 8,
+            marginTop: 1,
+	    marginBottom: -2
             fontSize: 10.5,
             fontStyle: 'italic',
             color: '#666',
