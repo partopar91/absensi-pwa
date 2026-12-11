@@ -200,21 +200,7 @@ export default function Absen() {
           style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: 6, background: '#000' }}
         />
 
-        <div
-          style={{
-            textAlign: 'right',
-            marginTop: 1,
-            marginBottom: -2,
-            fontSize: 10,
-            lineHeight: 1.1,
-            fontStyle: 'italic',
-            color: '#666',
-          }}
-        >
-          Copyright : Akhsan Khan
-        </div>
-
-        <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
+        <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
           <button
             disabled={submitting}
             onClick={() => handleAbsen('in')}
@@ -229,6 +215,18 @@ export default function Absen() {
           >
             {submitting ? 'Memproses...' : 'Absen Pulang'}
           </button>
+        </div>
+
+        <div
+          style={{
+            textAlign: 'right',
+            marginTop: 8,
+            fontSize: 10.5,
+            fontStyle: 'italic',
+            color: '#666',
+          }}
+        >
+          Copyright : Akhsan Khan
         </div>
       </div>
 
