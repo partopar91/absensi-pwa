@@ -233,7 +233,16 @@ export default function Absen() {
       </div>
 
       <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
-        <h3 style={{ marginTop: 0 }}>Pengajuan Ijin</h3>
+        <h3
+          style={{
+            marginTop: -6,
+            marginBottom: 4,
+            fontSize: 14,
+            lineHeight: 1.2,
+          }}
+        >
+          Pengajuan Ijin
+        </h3>
         <form onSubmit={handleIzinSubmit}>
           <div style={{ marginBottom: 8 }}>
             <label>Jenis</label>
