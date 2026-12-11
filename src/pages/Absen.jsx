@@ -21,6 +21,11 @@ export default function Absen() {
   const [branchId, setBranchId] = useState('')
   const [history, setHistory] = useState([])
   const [note, setNote] = useState('')
+  const [isDark, setIsDark] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false
+  )
   const [izinForm, setIzinForm] = useState({
     jenis: 'Sakit',
     tanggal_mulai: '',
@@ -30,6 +35,15 @@ export default function Absen() {
   const [statusMsg, setStatusMsg] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = (e) => setIsDark(e.matches)
+    setIsDark(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
 
   useEffect(() => {
     let mounted = true
@@ -171,7 +185,7 @@ export default function Absen() {
   }
 
   return (
-    <div style={{ maxWidth: 520, margin: '0 auto', padding: 16 }}>
+    <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h2 style={{ margin: 0 }}>Absensi Karyawan</h2>
@@ -232,7 +246,7 @@ export default function Absen() {
             fontSize: 9.5,
             lineHeight: 1,
             fontStyle: 'italic',
-            color: '#666',
+            color: isDark ? '#ffffff' : '#000000',
           }}
         >
           Copyright : Akhsan Khan
@@ -321,4 +335,3 @@ export default function Absen() {
     </div>
   )
 }
-```
