@@ -15,7 +15,7 @@ export default function Absen() {
   const [history, setHistory] = useState([])
   const [note, setNote] = useState('')
   const [izinForm, setIzinForm] = useState({
-    jenis: 'Izin',
+    jenis: 'Sakit',
     tanggal_mulai: '',
     tanggal_selesai: '',
     alasan: '',
@@ -153,8 +153,8 @@ export default function Absen() {
     if (error) {
       setErrorMsg(error.message)
     } else {
-      setStatusMsg('Pengajuan izin berhasil dikirim.')
-      setIzinForm({ jenis: 'Izin', tanggal_mulai: '', tanggal_selesai: '', alasan: '' })
+      setStatusMsg('Pengajuan ijin berhasil dikirim.')
+      setIzinForm({ jenis: 'Sakit', tanggal_mulai: '', tanggal_selesai: '', alasan: '' })
     }
   }
 
@@ -233,7 +233,7 @@ export default function Absen() {
       </div>
 
       <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
-        <h3 style={{ marginTop: 0 }}>Pengajuan Izin</h3>
+        <h3 style={{ marginTop: 0 }}>Pengajuan Ijin</h3>
         <form onSubmit={handleIzinSubmit}>
           <div style={{ marginBottom: 8 }}>
             <label>Jenis</label>
@@ -242,8 +242,8 @@ export default function Absen() {
               onChange={(e) => setIzinForm({ ...izinForm, jenis: e.target.value })}
               style={{ width: '100%', padding: 6, marginTop: 4 }}
             >
-              <option value="Izin">Izin</option>
               <option value="Sakit">Sakit</option>
+              <option value="Perjalanan Dinas">Perjalanan Dinas</option>
               <option value="Cuti">Cuti</option>
             </select>
           </div>
