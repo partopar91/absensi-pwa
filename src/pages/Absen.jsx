@@ -200,7 +200,11 @@ export default function Absen() {
           style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: 6, background: '#000' }}
         />
 
-        <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+        <div style={{ textAlign: 'right', marginTop: 4, fontSize: 12, fontStyle: 'italic' }}>
+          Copyright : Akhsan Khan
+        </div>
+
+        <div style={{ display: 'flex', gap: 10, marginTop: 8 }}>
           <button
             disabled={submitting}
             onClick={() => handleAbsen('in')}
