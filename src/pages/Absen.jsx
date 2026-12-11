@@ -4,6 +4,13 @@ import { get, set } from 'idb-keyval'
 import { sb } from '../supabase'
 import { kirimAbsen } from '../utils/absenClient'
 
+const fieldStyle = {
+  width: '100%',
+  padding: 8,
+  marginTop: 4,
+  boxSizing: 'border-box',
+}
+
 export default function Absen() {
   const navigate = useNavigate()
   const videoRef = useRef(null)
@@ -182,7 +189,7 @@ export default function Absen() {
           <select
             value={branchId}
             onChange={(e) => handleBranchChange(e.target.value)}
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
+            style={fieldStyle}
           >
             {branches.map((b) => (
               <option key={b.id} value={b.id}>
@@ -249,7 +256,7 @@ export default function Absen() {
             <select
               value={izinForm.jenis}
               onChange={(e) => setIzinForm({ ...izinForm, jenis: e.target.value })}
-              style={{ width: '100%', padding: 6, marginTop: 4 }}
+              style={fieldStyle}
             >
               <option value="Sakit">Sakit</option>
               <option value="Perjalanan Dinas">Perjalanan Dinas</option>
@@ -264,7 +271,7 @@ export default function Absen() {
                 value={izinForm.tanggal_mulai}
                 onChange={(e) => setIzinForm({ ...izinForm, tanggal_mulai: e.target.value })}
                 required
-                style={{ width: '100%', padding: 6, marginTop: 4 }}
+                style={fieldStyle}
               />
             </div>
             <div style={{ flex: 1 }}>
@@ -274,18 +281,18 @@ export default function Absen() {
                 value={izinForm.tanggal_selesai}
                 onChange={(e) => setIzinForm({ ...izinForm, tanggal_selesai: e.target.value })}
                 required
-                style={{ width: '100%', padding: 6, marginTop: 4 }}
+                style={fieldStyle}
               />
             </div>
           </div>
           <div style={{ marginBottom: 8 }}>
-            <label>Alasan</label>
+            <label>Keterangan</label>
             <input
               type="text"
               value={izinForm.alasan}
               onChange={(e) => setIzinForm({ ...izinForm, alasan: e.target.value })}
               required
-              style={{ width: '100%', padding: 6, marginTop: 4 }}
+              style={fieldStyle}
             />
           </div>
           <button type="submit" style={{ padding: '8px 14px' }}>
@@ -314,3 +321,4 @@ export default function Absen() {
     </div>
   )
 }
+```
