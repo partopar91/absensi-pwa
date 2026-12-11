@@ -13,6 +13,15 @@ function formatJamWib(isoStr) {
   }).format(new Date(isoStr))
 }
 
+function formatTanggal(dateStr) {
+  if (!dateStr) return '-'
+  const cleanDate = String(dateStr).split('T')[0]
+  const parts = cleanDate.split('-')
+  if (parts.length !== 3) return dateStr
+  const [tahun, bulan, tanggal] = parts
+  return `${tanggal}-${bulan}-${tahun}`
+}
+
 export default function AdminRekap() {
   const navigate = useNavigate()
 
@@ -105,7 +114,7 @@ export default function AdminRekap() {
     const dataEkspor =
       mode === 'harian'
         ? att.map((r) => ({
-            tanggal: r.tanggal || '',
+            tanggal: formatTanggal(r.tanggal) === '-' ? '' : formatTanggal(r.tanggal),
             nip: r.employees?.nip || '',
             nama: r.employees?.nama || r.employee_id || '',
             cabang: r.branches?.nama || r.branch_id || '',
@@ -232,7 +241,7 @@ export default function AdminRekap() {
             ) : (
               att.map((r) => (
                 <tr key={r.id}>
-                  <td>{r.tanggal}</td>
+                  <td>{formatTanggal(r.tanggal)}</td>
                   <td>{r.employees?.nip || '-'}</td>
                   <td>{r.employees?.nama || r.employee_id}</td>
                   <td>{r.branches?.nama || r.branch_id}</td>
@@ -359,3 +368,4 @@ export default function AdminRekap() {
     </div>
   )
 }
+```
