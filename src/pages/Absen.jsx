@@ -200,17 +200,6 @@ export default function Absen() {
           style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: 6, background: '#000' }}
         />
 
-        <div style={{ marginTop: 10 }}>
-          <label>Catatan / Alasan Pulang Awal (wajib jika pulang sebelum jam pulang)</label>
-          <input
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="Isi alasan jika pulang lebih awal"
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
-          />
-        </div>
-
         <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
           <button
             disabled={submitting}
