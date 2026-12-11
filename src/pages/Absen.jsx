@@ -256,9 +256,8 @@ export default function Absen() {
       <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
         <h3
           style={{
-            marginTop: -6,
-            marginBottom: 4,
-            fontSize: 14,
+            marginTop: 0,
+            marginBottom: 8,
             lineHeight: 1.2,
           }}
         >
@@ -266,7 +265,6 @@ export default function Absen() {
         </h3>
         <form onSubmit={handleIzinSubmit}>
           <div style={{ marginBottom: 8 }}>
-            <label>Jenis</label>
             <select
               value={izinForm.jenis}
               onChange={(e) => setIzinForm({ ...izinForm, jenis: e.target.value })}
