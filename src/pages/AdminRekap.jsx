@@ -228,7 +228,6 @@ export default function AdminRekap() {
               <th>Jam Masuk</th>
               <th>Jam Pulang</th>
               <th>Status</th>
-              <th>Telat</th>
               <th>Catatan</th>
               <th>Aksi</th>
             </tr>
@@ -236,7 +235,7 @@ export default function AdminRekap() {
           <tbody>
             {att.length === 0 ? (
               <tr>
-                <td colSpan="10">Belum ada data absensi.</td>
+                <td colSpan="9">Belum ada data absensi.</td>
               </tr>
             ) : (
               att.map((r) => (
@@ -248,7 +247,6 @@ export default function AdminRekap() {
                   <td>{formatJamWib(r.masuk_at)}</td>
                   <td>{formatJamWib(r.pulang_at)}</td>
                   <td>{r.status || '-'}</td>
-                  <td>{r.late_minutes ? `${r.late_minutes} mnt` : '-'}</td>
                   <td>{r.catatan || '-'}</td>
                   <td>
                     {r.selfie_path && (
