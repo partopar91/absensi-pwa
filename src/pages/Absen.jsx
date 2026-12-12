@@ -164,7 +164,9 @@ export default function Absen() {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h2 style={{ margin: 0 }}>Absensi Karyawan</h2>
-          <small>{emp ? `${emp.nama} (${emp.nip || '-'})` : 'Memuat profil...'}</small>
+          <small style={{ display: 'block', margin: 0 }}>
+            {emp ? `${emp.nama} / ${emp.nip || '-'}` : 'Memuat profil...'}
+          </small>
         </div>
         <button onClick={handleLogout}>Keluar</button>
       </div>
