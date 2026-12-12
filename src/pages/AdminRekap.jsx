@@ -13,20 +13,21 @@ function formatJamWib(isoStr) {
   }).format(new Date(isoStr))
 }
 
-function formatTanggal(dateStr) {
+function formatTanggalSlash(dateStr) {
   if (!dateStr) return '-'
   const cleanDate = String(dateStr).split('T')[0]
   const parts = cleanDate.split('-')
   if (parts.length !== 3) return dateStr
   const [tahun, bulan, tanggal] = parts
-  return `${tanggal}-${bulan}-${tahun}`
+  return `${tanggal}/${bulan}/${tahun}`
 }
 
 export default function AdminRekap() {
   const navigate = useNavigate()
 
   const [att, setAtt] = useState([])
-  const [lv, setLv] = useState([])
+  const [lvAll, setLvAll] = useState([])
+  const [lvPendingCount, setLvPendingCount] = useState(0)
   const [mode, setMode] = useState('harian')
   const [loading, setLoading] = useState(false)
   const [errMsg, setErrMsg] = useState('')
@@ -38,9 +39,9 @@ export default function AdminRekap() {
     const [{ data: attData, error: attErr }, { data: lvData, error: lvErr }] = await Promise.all([
       sb
         .from('attendance')
-        .select('*, employees(nama, nip), branches(nama)')
+        .select('*, employees(nama, nip, sisa_cuti), branches(nama)')
         .order('tanggal', { ascending: false }),
-      sb.from('leaves').select('*, employees(nama, nip)').eq('status', 'Menunggu'),
+      sb.from('leave_requests').select('*'),
     ])
 
     setLoading(false)
@@ -50,8 +51,10 @@ export default function AdminRekap() {
       return
     }
 
+    const leaves = lvData || []
     setAtt(attData || [])
-    setLv(lvData || [])
+    setLvAll(leaves)
+    setLvPendingCount(leaves.filter((x) => x.status === 'Menunggu').length)
   }
 
   useEffect(() => {
@@ -65,8 +68,66 @@ export default function AdminRekap() {
     return { total, terlambat, offline }
   }
 
+  const harianRows = useMemo(() => {
+    return att.map((r) => {
+      const tgl = String(r.tanggal || '').split('T')[0]
+      const izinHariIni = lvAll.find(
+        (l) =>
+          l.employee_id === r.employee_id &&
+          l.status !== 'Ditolak' &&
+          tgl >= String(l.tanggal_mulai || '').split('T')[0] &&
+          tgl <= String(l.tanggal_selesai || '').split('T')[0]
+      )
+
+      const jenisIzin = izinHariIni?.jenis || ''
+      const isSakit = jenisIzin === 'Sakit'
+      const isPerjadin = jenisIzin === 'Perjalanan Dinas'
+      const isCuti = jenisIzin === 'Cuti'
+      const adaIzin = isSakit || isPerjadin || isCuti
+
+      const jamMasuk = formatJamWib(r.masuk_at)
+      const jamPulang = formatJamWib(r.pulang_at)
+
+      const statusLower = String(r.status || '').toLowerCase()
+      const isTerlambat = (r.late_minutes || 0) > 0 || statusLower.includes('terlambat')
+      const tidakAbsenPagi = !r.masuk_at && !adaIzin
+      const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin
+      const tidakMasuk = !r.masuk_at && !r.pulang_at && !adaIzin
+
+      const statusMasuk = isTerlambat
+        ? 'terlambat'
+        : r.masuk_at
+          ? r.status && !statusLower.includes('hadir')
+            ? r.status
+            : ''
+          : ''
+
+      const statusPulang = tidakAbsenSore ? 'tidak absen' : ''
+
+      return {
+        id: r.id,
+        tanggal: formatTanggalSlash(r.tanggal),
+        nip: r.employees?.nip ?? '-',
+        pegawai: r.employees?.nama || r.employee_id || '-',
+        cabang: r.branches?.nama || r.branch_id || '-',
+        masukJam: jamMasuk,
+        masukStatus: statusMasuk,
+        pulangJam: jamPulang,
+        pulangStatus: statusPulang,
+        ijinSakit: isSakit ? '✓' : '',
+        ijinPerjadin: isPerjadin ? '✓' : '',
+        ijinCuti: isCuti ? '✓' : '',
+        sisaCuti: r.employees?.sisa_cuti ?? '',
+        potTerlambat: isTerlambat ? '✓' : '',
+        potTidakMasuk: tidakMasuk ? '✓' : '',
+        potTidakAbsenPagi: tidakAbsenPagi ? '✓' : '',
+        potTidakAbsenSore: tidakAbsenSore ? '✓' : '',
+      }
+    })
+  }, [att, lvAll])
+
   const rekapRows = useMemo(() => {
-    if (mode === 'harian') return att
+    if (mode === 'harian') return harianRows
 
     if (mode === 'bulanan') {
       const map = new Map()
@@ -86,7 +147,6 @@ export default function AdminRekap() {
       return Array.from(map.values())
     }
 
-    // mode === 'rekap_karyawan'
     const map = new Map()
     for (const r of att) {
       const nip = r.employees?.nip || '-'
@@ -105,26 +165,84 @@ export default function AdminRekap() {
       map.set(key, cur)
     }
     return Array.from(map.values())
-  }, [att, mode])
+  }, [att, harianRows, mode])
 
   function handleExportExcel() {
-    const dataEkspor =
-      mode === 'harian'
-        ? att.map((r) => ({
-            tanggal: formatTanggal(r.tanggal) === '-' ? '' : formatTanggal(r.tanggal),
-            nip: r.employees?.nip || '',
-            nama: r.employees?.nama || r.employee_id || '',
-            cabang: r.branches?.nama || r.branch_id || '',
-            jam_masuk: formatJamWib(r.masuk_at) === '-' ? '' : formatJamWib(r.masuk_at),
-            jam_pulang: formatJamWib(r.pulang_at) === '-' ? '' : formatJamWib(r.pulang_at),
-            status: r.status || '',
-            terlambat_menit: r.late_minutes || 0,
-            jarak_m: r.jarak_m ?? '',
-            sumber: r.sumber || 'online',
-          }))
-        : rekapRows
+    if (mode === 'harian') {
+      const header1 = [
+        'Tanggal',
+        'NIP',
+        'Pegawai',
+        'Cabang',
+        'Masuk',
+        '',
+        'Pulang',
+        '',
+        'Ijin',
+        '',
+        '',
+        'Sisa Cuti',
+        'Potongan',
+        '',
+        '',
+        '',
+      ]
+      const header2 = [
+        '',
+        '',
+        '',
+        '',
+        'Jam',
+        'Status',
+        'Jam',
+        'Status',
+        'Sakit',
+        'Perjalanan Dinas',
+        'Cuti',
+        '',
+        'Terlambat',
+        'Tidak masuk',
+        'Tidak Absen Pagi',
+        'Tidak Absen Sore',
+      ]
+      const rows = harianRows.map((r) => [
+        r.tanggal,
+        r.nip,
+        r.pegawai,
+        r.cabang,
+        r.masukJam,
+        r.masukStatus,
+        r.pulangJam,
+        r.pulangStatus,
+        r.ijinSakit,
+        r.ijinPerjadin,
+        r.ijinCuti,
+        r.sisaCuti,
+        r.potTerlambat,
+        r.potTidakMasuk,
+        r.potTidakAbsenPagi,
+        r.potTidakAbsenSore,
+      ])
 
-    const ws = XLSX.utils.json_to_sheet(dataEkspor)
+      const ws = XLSX.utils.aoa_to_sheet([header1, header2, ...rows])
+      ws['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } }, // Tanggal
+        { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } }, // NIP
+        { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } }, // Pegawai
+        { s: { r: 0, c: 3 }, e: { r: 1, c: 3 } }, // Cabang
+        { s: { r: 0, c: 4 }, e: { r: 0, c: 5 } }, // Masuk
+        { s: { r: 0, c: 6 }, e: { r: 0, c: 7 } }, // Pulang
+        { s: { r: 0, c: 8 }, e: { r: 0, c: 10 } }, // Ijin
+        { s: { r: 0, c: 11 }, e: { r: 1, c: 11 } }, // Sisa Cuti
+        { s: { r: 0, c: 12 }, e: { r: 0, c: 15 } }, // Potongan
+      ]
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, 'Rekap')
+      XLSX.writeFile(wb, 'rekap-absensi-harian.xlsx')
+      return
+    }
+
+    const ws = XLSX.utils.json_to_sheet(rekapRows)
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Rekap')
     XLSX.writeFile(wb, `rekap-absensi-${mode}.xlsx`)
@@ -138,13 +256,13 @@ export default function AdminRekap() {
   const ringkasan = stat(att)
 
   return (
-    <div style={{ maxWidth: 1000, margin: '0 auto', padding: 16 }}>
+    <div style={{ maxWidth: 1300, margin: '0 auto', padding: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h2 style={{ margin: 0 }}>Dashboard Admin - Rekap Absensi</h2>
           <small>
             Total: <strong>{ringkasan.total}</strong> | Terlambat: <strong>{ringkasan.terlambat}</strong> |
-            Offline: <strong>{ringkasan.offline}</strong> | Izin Menunggu: <strong>{lv.length}</strong>
+            Offline: <strong>{ringkasan.offline}</strong> | Izin Menunggu: <strong>{lvPendingCount}</strong>
           </small>
         </div>
         <button onClick={handleLogout}>Keluar</button>
@@ -168,38 +286,70 @@ export default function AdminRekap() {
       </div>
 
       {mode === 'harian' && (
-        <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse', width: '100%' }}>
-          <thead>
-            <tr>
-              <th>Tanggal</th>
-              <th>NIP</th>
-              <th>Pegawai</th>
-              <th>Cabang</th>
-              <th>Jam Masuk</th>
-              <th>Jam Pulang</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody>
-            {att.length === 0 ? (
+        <div style={{ overflowX: 'auto' }}>
+          <table
+            border="1"
+            cellPadding="6"
+            style={{ borderCollapse: 'collapse', width: '100%', whiteSpace: 'nowrap' }}
+          >
+            <thead>
               <tr>
-                <td colSpan="7">Belum ada data absensi.</td>
+                <th rowSpan="2">Tanggal</th>
+                <th rowSpan="2">NIP</th>
+                <th rowSpan="2">Pegawai</th>
+                <th rowSpan="2">Cabang</th>
+                <th colSpan="2">Masuk</th>
+                <th colSpan="2">Pulang</th>
+                <th colSpan="3">Ijin</th>
+                <th rowSpan="2">Sisa Cuti</th>
+                <th colSpan="4">Potongan</th>
               </tr>
-            ) : (
-              att.map((r) => (
-                <tr key={r.id}>
-                  <td>{formatTanggal(r.tanggal)}</td>
-                  <td>{r.employees?.nip || '-'}</td>
-                  <td>{r.employees?.nama || r.employee_id}</td>
-                  <td>{r.branches?.nama || r.branch_id}</td>
-                  <td>{formatJamWib(r.masuk_at)}</td>
-                  <td>{formatJamWib(r.pulang_at)}</td>
-                  <td>{r.status || '-'}</td>
+              <tr>
+                <th>Jam</th>
+                <th>Status</th>
+                <th>Jam</th>
+                <th>Status</th>
+                <th>Sakit</th>
+                <th>Perjalanan Dinas</th>
+                <th>Cuti</th>
+                <th>Terlambat</th>
+                <th>Tidak masuk</th>
+                <th>Tidak Absen Pagi</th>
+                <th>Tidak Absen Sore</th>
+              </tr>
+            </thead>
+            <tbody>
+              {harianRows.length === 0 ? (
+                <tr>
+                  <td colSpan="16" style={{ textAlign: 'center' }}>
+                    Belum ada data absensi.
+                  </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                harianRows.map((r) => (
+                  <tr key={r.id}>
+                    <td style={{ textAlign: 'center' }}>{r.tanggal}</td>
+                    <td style={{ textAlign: 'right' }}>{r.nip}</td>
+                    <td>{r.pegawai}</td>
+                    <td>{r.cabang}</td>
+                    <td style={{ textAlign: 'center' }}>{r.masukJam}</td>
+                    <td>{r.masukStatus}</td>
+                    <td style={{ textAlign: 'center' }}>{r.pulangJam}</td>
+                    <td>{r.pulangStatus}</td>
+                    <td style={{ textAlign: 'center' }}>{r.ijinSakit}</td>
+                    <td style={{ textAlign: 'center' }}>{r.ijinPerjadin}</td>
+                    <td style={{ textAlign: 'center' }}>{r.ijinCuti}</td>
+                    <td style={{ textAlign: 'center' }}>{r.sisaCuti}</td>
+                    <td style={{ textAlign: 'center' }}>{r.potTerlambat}</td>
+                    <td style={{ textAlign: 'center' }}>{r.potTidakMasuk}</td>
+                    <td style={{ textAlign: 'center' }}>{r.potTidakAbsenPagi}</td>
+                    <td style={{ textAlign: 'center' }}>{r.potTidakAbsenSore}</td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {mode === 'bulanan' && (
