@@ -82,23 +82,3 @@ export default function Login() {
     </div>
   )
 }
-```[cite: 4, 8]
-
-### Langkah Ringkas
-
-<Steps>
-  <Step subtitle="30 detik" title="Buat User di Supabase dengan Password 6 Digit">
-    Di **Authentication → Users → Create a new user**, isi **Email address** (misalnya `1@perusahaan.local`) dan **User Password** dengan 6 digit (misalnya `123456`), lalu centang **Auto confirm user?** dan klik **Create user**[cite: 5, 9].
-    *Verification:* User baru muncul di daftar **Users** tanpa pesan error.
-  </Step>
-  <Step subtitle="1 menit" title="Push Login.jsx & Uji Masuk">
-    Simpan `Login.jsx`, lalu jalankan di terminal:
-    ```bash
-    git add .
-    git commit -m "Gunakan password 6 digit langsung saat login"
-    git push
-    ```
-    Setelah *build* Vercel selesai, buka halaman login dan coba masuk memakai NIP/email serta 6 digit password tadi.
-    *Verification:* Berhasil masuk ke `/admin/rekap` (untuk admin) atau `/absen` (untuk pegawai)[cite: 4, 8].
-  </Step>
-</Steps>
