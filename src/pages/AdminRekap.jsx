@@ -28,10 +28,7 @@ export default function AdminRekap() {
   const [att, setAtt] = useState([])
   const [lv, setLv] = useState([])
   const [mode, setMode] = useState('harian')
-  const [selfieUrl, setSelfieUrl] = useState('')
-  const [koreksi, setKoreksi] = useState({ id: '', status: '', catatan: '' })
   const [loading, setLoading] = useState(false)
-  const [msg, setMsg] = useState('')
   const [errMsg, setErrMsg] = useState('')
 
   async function loadData() {
@@ -124,7 +121,6 @@ export default function AdminRekap() {
             terlambat_menit: r.late_minutes || 0,
             jarak_m: r.jarak_m ?? '',
             sumber: r.sumber || 'online',
-            catatan: r.catatan || '',
           }))
         : rekapRows
 
@@ -132,41 +128,6 @@ export default function AdminRekap() {
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Rekap')
     XLSX.writeFile(wb, `rekap-absensi-${mode}.xlsx`)
-  }
-
-  async function handleLihatSelfie(path) {
-    if (!path) return
-    setErrMsg('')
-    const { data, error } = await sb.storage.from('selfies').createSignedUrl(path, 60)
-    if (error || !data?.signedUrl) {
-      setErrMsg(error?.message || 'Gagal membuat signed URL selfie')
-      return
-    }
-    setSelfieUrl(data.signedUrl)
-  }
-
-  async function handleSimpanKoreksi(e) {
-    e.preventDefault()
-    if (!koreksi.id) return
-    setErrMsg('')
-    setMsg('')
-
-    const { error } = await sb
-      .from('attendance')
-      .update({
-        status: koreksi.status,
-        catatan: koreksi.catatan,
-      })
-      .eq('id', koreksi.id)
-
-    if (error) {
-      setErrMsg(error.message)
-      return
-    }
-
-    setMsg('Koreksi data absensi berhasil disimpan.')
-    setKoreksi({ id: '', status: '', catatan: '' })
-    await loadData()
   }
 
   async function handleLogout() {
@@ -190,7 +151,6 @@ export default function AdminRekap() {
       </div>
 
       {loading && <p>Memuat data...</p>}
-      {msg && <p style={{ color: 'green', fontWeight: 600 }}>{msg}</p>}
       {errMsg && <p style={{ color: 'crimson', fontWeight: 600 }}>{errMsg}</p>}
 
       <div style={{ display: 'flex', gap: 8, margin: '14px 0', flexWrap: 'wrap' }}>
@@ -207,16 +167,6 @@ export default function AdminRekap() {
         <button onClick={loadData}>Muat Ulang</button>
       </div>
 
-      {selfieUrl && (
-        <div style={{ marginBottom: 14, padding: 10, border: '1px solid #ccc', borderRadius: 6 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-            <strong>Foto Selfie (berlaku 60 detik)</strong>
-            <button onClick={() => setSelfieUrl('')}>Tutup</button>
-          </div>
-          <img src={selfieUrl} alt="Selfie Pegawai" style={{ maxHeight: 240, borderRadius: 4 }} />
-        </div>
-      )}
-
       {mode === 'harian' && (
         <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse', width: '100%' }}>
           <thead>
@@ -228,14 +178,12 @@ export default function AdminRekap() {
               <th>Jam Masuk</th>
               <th>Jam Pulang</th>
               <th>Status</th>
-              <th>Catatan</th>
-              <th>Aksi</th>
             </tr>
           </thead>
           <tbody>
             {att.length === 0 ? (
               <tr>
-                <td colSpan="9">Belum ada data absensi.</td>
+                <td colSpan="7">Belum ada data absensi.</td>
               </tr>
             ) : (
               att.map((r) => (
@@ -247,23 +195,6 @@ export default function AdminRekap() {
                   <td>{formatJamWib(r.masuk_at)}</td>
                   <td>{formatJamWib(r.pulang_at)}</td>
                   <td>{r.status || '-'}</td>
-                  <td>{r.catatan || '-'}</td>
-                  <td>
-                    {r.selfie_path && (
-                      <button onClick={() => handleLihatSelfie(r.selfie_path)}>Selfie</button>
-                    )}{' '}
-                    <button
-                      onClick={() =>
-                        setKoreksi({
-                          id: r.id,
-                          status: r.status || '',
-                          catatan: r.catatan || '',
-                        })
-                      }
-                    >
-                      Koreksi
-                    </button>
-                  </td>
                 </tr>
               ))
             )}
@@ -329,39 +260,6 @@ export default function AdminRekap() {
             )}
           </tbody>
         </table>
-      )}
-
-      {koreksi.id && (
-        <form
-          onSubmit={handleSimpanKoreksi}
-          style={{ marginTop: 16, padding: 12, border: '1px solid #ccc', borderRadius: 6 }}
-        >
-          <h4 style={{ marginTop: 0 }}>Form Koreksi Absensi</h4>
-          <input
-            type="text"
-            value={koreksi.status}
-            onChange={(e) => setKoreksi({ ...koreksi, status: e.target.value })}
-            placeholder="Status (contoh: Hadir / Izin / Terlambat)"
-            style={{ marginRight: 8, padding: 6 }}
-          />
-          <input
-            type="text"
-            value={koreksi.catatan}
-            onChange={(e) => setKoreksi({ ...koreksi, catatan: e.target.value })}
-            placeholder="Catatan koreksi"
-            style={{ marginRight: 8, padding: 6, minWidth: 240 }}
-          />
-          <button type="submit" style={{ padding: '6px 12px' }}>
-            Simpan Koreksi
-          </button>
-          <button
-            type="button"
-            onClick={() => setKoreksi({ id: '', status: '', catatan: '' })}
-            style={{ marginLeft: 6, padding: '6px 12px' }}
-          >
-            Batal
-          </button>
-        </form>
       )}
     </div>
   )
