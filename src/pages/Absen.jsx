@@ -162,9 +162,17 @@ export default function Absen() {
   return (
     <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div>
-          <h2 style={{ margin: 0 }}>Absensi Karyawan</h2>
-          <small style={{ display: 'block', margin: 0 }}>
+        <div style={{ textAlign: 'left' }}>
+          <h2 style={{ margin: 0, textAlign: 'left' }}>Absensi Karyawan</h2>
+          <small
+            style={{
+              display: 'block',
+              margin: 0,
+              paddingLeft: 0,
+              textAlign: 'left',
+              width: '100%',
+            }}
+          >
             {emp ? `${emp.nama} / ${emp.nip || '-'}` : 'Memuat profil...'}
           </small>
         </div>
