@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { get, set } from 'idb-keyval'
+import { set } from 'idb-keyval'
 import { sb } from '../supabase'
 import { kirimAbsen } from '../utils/absenClient'
 
@@ -19,7 +19,6 @@ export default function Absen() {
   const [emp, setEmp] = useState(null)
   const [branches, setBranches] = useState([])
   const [branchId, setBranchId] = useState('')
-  const [history, setHistory] = useState([])
   const [note, setNote] = useState('')
   const [isDark, setIsDark] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
@@ -70,21 +69,6 @@ export default function Absen() {
         } else if (list[0]) {
           setBranchId(list[0].id)
         }
-
-        const { data: logs } = await sb
-          .from('attendance')
-          .select('id, tanggal, masuk_at, pulang_at, status, late_minutes, jarak_m, catatan')
-          .eq('employee_id', empData.id)
-          .order('tanggal', { ascending: false })
-          .limit(15)
-
-        if (mounted && logs) {
-          setHistory(logs)
-          await set('history_cache', logs)
-        }
-      } else {
-        const cached = await get('history_cache')
-        if (mounted && cached) setHistory(cached)
       }
     }
 
@@ -140,15 +124,6 @@ export default function Absen() {
           : 'Absen pulang berhasil.'
       )
       setNote('')
-      if (emp?.id) {
-        const { data: logs } = await sb
-          .from('attendance')
-          .select('id, tanggal, masuk_at, pulang_at, status, late_minutes, jarak_m, catatan')
-          .eq('employee_id', emp.id)
-          .order('tanggal', { ascending: false })
-          .limit(15)
-        if (logs) setHistory(logs)
-      }
     } catch (err) {
       setErrorMsg(err.message || 'Gagal memproses absen')
     } finally {
@@ -311,24 +286,6 @@ export default function Absen() {
             Kirim Pengajuan
           </button>
         </form>
-      </div>
-
-      <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
-        <h3 style={{ marginTop: 0 }}>Riwayat Absensi (Baca-Saja)</h3>
-        {history.length === 0 ? (
-          <p>Belum ada data riwayat.</p>
-        ) : (
-          <ul style={{ paddingLeft: 18, margin: 0 }}>
-            {history.map((row) => (
-              <li key={row.id} style={{ marginBottom: 8 }}>
-                <strong>{row.tanggal}</strong> — {row.status || '-'}
-                {row.late_minutes ? ` (${row.late_minutes} mnt)` : ''}
-                {row.jarak_m != null ? ` · ${row.jarak_m} m` : ''}
-                {row.catatan ? ` · ${row.catatan}` : ''}
-              </li>
-            ))}
-          </ul>
-        )}
       </div>
     </div>
   )
