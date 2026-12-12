@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { set } from 'idb-keyval'
+import { get, set } from 'idb-keyval'
 import { sb } from '../supabase'
 import { kirimAbsen } from '../utils/absenClient'
 
@@ -29,7 +29,7 @@ export default function Absen() {
     jenis: 'Sakit',
     tanggal_mulai: '',
     tanggal_selesai: '',
-    alasan: '',
+    keterangan: '',
   })
   const [statusMsg, setStatusMsg] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
@@ -48,26 +48,38 @@ export default function Absen() {
     let mounted = true
 
     async function loadInitial() {
-      const { data: { user } } = await sb.auth.getUser()
+      const {
+        data: { user },
+      } = await sb.auth.getUser()
       if (!user) return
 
-      const { data: empData } = await sb
+      const { data: empData, error: empErr } = await sb
         .from('employees')
         .select('id, nama, nip, role, employee_branches(branch_id, branches(id, nama))')
         .eq('auth_user_id', user.id)
         .single()
 
+      if (empErr) {
+        if (mounted) setErrorMsg(empErr.message)
+        return
+      }
+
       if (mounted && empData) {
         setEmp(empData)
         const list = (empData.employee_branches || [])
           .map((x) => x.branches)
-          .filter(Boolean)
+          .filter((b) => b && b.id)
+
         setBranches(list)
+
         const savedBranch = await get('selected_branch_id')
         if (savedBranch && list.some((b) => b.id === savedBranch)) {
           setBranchId(savedBranch)
-        } else if (list[0]) {
+        } else if (list[0]?.id) {
           setBranchId(list[0].id)
+          await set('selected_branch_id', list[0].id)
+        } else {
+          setBranchId('')
         }
       }
     }
@@ -83,7 +95,9 @@ export default function Absen() {
           videoRef.current.srcObject = stream
         }
       } catch (_) {
-        if (mounted) setErrorMsg('Kamera gagal dibuka. Izinkan akses kamera di browser.')
+        if (mounted) {
+          setErrorMsg('Kamera gagal dibuka. Izinkan akses kamera di browser.')
+        }
       }
     }
 
@@ -99,22 +113,28 @@ export default function Absen() {
   }, [])
 
   async function handleBranchChange(val) {
+    setErrorMsg('')
     setBranchId(val)
-    await set('selected_branch_id', val)
+    if (val) {
+      await set('selected_branch_id', val)
+    }
   }
 
   async function handleAbsen(kind) {
     setErrorMsg('')
     setStatusMsg('')
-    if (!branchId) {
+
+    const activeBranchId = branchId || branches[0]?.id || ''
+    if (!activeBranchId) {
       setErrorMsg('Pilih cabang terlebih dahulu.')
       return
     }
+
     setSubmitting(true)
     try {
       const res = await kirimAbsen({
         kind,
-        branchId,
+        branchId: activeBranchId,
         videoEl: videoRef.current,
         note,
       })
@@ -125,7 +145,7 @@ export default function Absen() {
       )
       setNote('')
     } catch (err) {
-      setErrorMsg(err.message || 'Gagal memproses absen')
+      setErrorMsg(err?.message || 'Gagal memproses absen')
     } finally {
       setSubmitting(false)
     }
@@ -135,14 +155,17 @@ export default function Absen() {
     e.preventDefault()
     setErrorMsg('')
     setStatusMsg('')
-    if (!emp?.id) return
+    if (!emp?.id) {
+      setErrorMsg('Data pegawai belum termuat.')
+      return
+    }
 
     const { error } = await sb.from('leave_requests').insert({
       employee_id: emp.id,
       jenis: izinForm.jenis,
       tanggal_mulai: izinForm.tanggal_mulai,
       tanggal_selesai: izinForm.tanggal_selesai,
-      alasan: izinForm.alasan,
+      keterangan: izinForm.keterangan,
       status: 'Menunggu',
     })
 
@@ -150,7 +173,12 @@ export default function Absen() {
       setErrorMsg(error.message)
     } else {
       setStatusMsg('Pengajuan ijin berhasil dikirim.')
-      setIzinForm({ jenis: 'Sakit', tanggal_mulai: '', tanggal_selesai: '', alasan: '' })
+      setIzinForm({
+        jenis: 'Sakit',
+        tanggal_mulai: '',
+        tanggal_selesai: '',
+        keterangan: '',
+      })
     }
   }
 
@@ -190,6 +218,7 @@ export default function Absen() {
             onChange={(e) => handleBranchChange(e.target.value)}
             style={fieldStyle}
           >
+            {branches.length === 0 && <option value="">-- Belum ada cabang --</option>}
             {branches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.nama}
@@ -203,7 +232,13 @@ export default function Absen() {
           autoPlay
           playsInline
           muted
-          style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: 6, background: '#000' }}
+          style={{
+            width: '100%',
+            maxHeight: 260,
+            objectFit: 'cover',
+            borderRadius: 6,
+            background: '#000',
+          }}
         />
 
         <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
@@ -286,8 +321,8 @@ export default function Absen() {
             <label>Keterangan</label>
             <input
               type="text"
-              value={izinForm.alasan}
-              onChange={(e) => setIzinForm({ ...izinForm, alasan: e.target.value })}
+              value={izinForm.keterangan}
+              onChange={(e) => setIzinForm({ ...izinForm, keterangan: e.target.value })}
               required
               style={fieldStyle}
             />
