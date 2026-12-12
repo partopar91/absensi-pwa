@@ -19,7 +19,7 @@ export default function Login() {
 
     const { data, error: authErr } = await sb.auth.signInWithPassword({
       email,
-      password,
+      password: password.trim(),
     })
 
     if (authErr) {
@@ -58,9 +58,9 @@ export default function Login() {
             type="text"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
-            placeholder="Contoh: 12345 atau nama@perusahaan.local"
+            placeholder="Contoh: 1 atau nama@perusahaan.local"
             required
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
+            style={{ width: '100%', padding: 8, marginTop: 4, boxSizing: 'border-box' }}
           />
         </div>
         <div style={{ marginBottom: 12 }}>
@@ -69,8 +69,9 @@ export default function Login() {
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
+            placeholder="Minimal 6 digit/karakter"
             required
-            style={{ width: '100%', padding: 8, marginTop: 4 }}
+            style={{ width: '100%', padding: 8, marginTop: 4, boxSizing: 'border-box' }}
           />
         </div>
         {error && <p style={{ color: 'crimson' }}>{error}</p>}
@@ -81,3 +82,23 @@ export default function Login() {
     </div>
   )
 }
+```[cite: 4, 8]
+
+### Langkah Ringkas
+
+<Steps>
+  <Step subtitle="30 detik" title="Buat User di Supabase dengan Password 6 Digit">
+    Di **Authentication → Users → Create a new user**, isi **Email address** (misalnya `1@perusahaan.local`) dan **User Password** dengan 6 digit (misalnya `123456`), lalu centang **Auto confirm user?** dan klik **Create user**[cite: 5, 9].
+    *Verification:* User baru muncul di daftar **Users** tanpa pesan error.
+  </Step>
+  <Step subtitle="1 menit" title="Push Login.jsx & Uji Masuk">
+    Simpan `Login.jsx`, lalu jalankan di terminal:
+    ```bash
+    git add .
+    git commit -m "Gunakan password 6 digit langsung saat login"
+    git push
+    ```
+    Setelah *build* Vercel selesai, buka halaman login dan coba masuk memakai NIP/email serta 6 digit password tadi.
+    *Verification:* Berhasil masuk ke `/admin/rekap` (untuk admin) atau `/absen` (untuk pegawai)[cite: 4, 8].
+  </Step>
+</Steps>
