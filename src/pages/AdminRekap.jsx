@@ -94,6 +94,21 @@ function parseTimeToSec(timeStr, fallbackSec = 17 * 3600) {
   return hh * 3600 + mm * 60 + ss
 }
 
+function findEmployeeByKey(keyVal, empList) {
+  const raw = String(keyVal || '').trim()
+  if (!raw) return null
+  const lower = raw.toLowerCase()
+  return (
+    empList.find(
+      (e) =>
+        String(e.id || '').toLowerCase() === lower ||
+        String(e.auth_user_id || '').toLowerCase() === lower ||
+        String(e.nip || '').trim().toLowerCase() === lower ||
+        String(e.nama || '').trim().toLowerCase() === lower
+    ) || null
+  )
+}
+
 function getStatusCellStyle(statusText) {
   const clean = String(statusText || '').trim().toLowerCase()
   if (clean === 'terlambat acc') {
@@ -185,12 +200,12 @@ export default function AdminRekap() {
     ] = await Promise.all([
       sb
         .from('attendance')
-        .select('*, employees(nama, nip, sisa_cuti), branches(nama)')
+        .select('*, employees(id, auth_user_id, nama, nip, sisa_cuti), branches(nama)')
         .order('tanggal', { ascending: true })
         .order('masuk_at', { ascending: true }),
       sb.from('leave_requests').select('*'),
       sb.from('settings').select('out_from').maybeSingle(),
-      sb.from('employees').select('id, nama, nip, sisa_cuti, branch_id, branches(nama)'),
+      sb.from('employees').select('id, auth_user_id, nama, nip, sisa_cuti, branch_id, branches(nama)'),
     ])
 
     setLoading(false)
@@ -369,9 +384,13 @@ export default function AdminRekap() {
   }
 
   const harianRows = useMemo(() => {
-    const empById = new Map(empList.map((e) => [String(e.id), e]))
+    const resolveEmpId = (val) => {
+      const found = findEmployeeByKey(val, empList)
+      return found ? String(found.id) : String(val || '').trim()
+    }
+
     const existingKeys = new Set(
-      att.map((r) => `${String(r.employee_id)}__${toIsoDateOnly(r.tanggal)}`)
+      att.map((r) => `${resolveEmpId(r.employees?.id || r.employee_id)}__${toIsoDateOnly(r.tanggal)}`)
     )
 
     const syntheticLeaveRecords = []
@@ -379,14 +398,16 @@ export default function AdminRekap() {
       const statusIzin = String(l.status || '').trim().toLowerCase()
       if (statusIzin === 'ditolak') continue
       const dates = enumerateDatesInclusive(l.tanggal_mulai, l.tanggal_selesai)
-      const empInfo = empById.get(String(l.employee_id))
+      const empInfo = findEmployeeByKey(l.employee_id, empList)
+      const canonicalEmpId = empInfo ? String(empInfo.id) : String(l.employee_id || '').trim()
+
       for (const dt of dates) {
-        const key = `${String(l.employee_id)}__${dt}`
+        const key = `${canonicalEmpId}__${dt}`
         if (!existingKeys.has(key)) {
           existingKeys.add(key)
           syntheticLeaveRecords.push({
             id: `leave-${l.id}-${dt}`,
-            employee_id: l.employee_id,
+            employee_id: canonicalEmpId,
             branch_id: empInfo?.branch_id || '',
             tanggal: dt,
             masuk_at: null,
@@ -402,6 +423,8 @@ export default function AdminRekap() {
             no_out_approval: '',
             employees: empInfo
               ? {
+                  id: empInfo.id,
+                  auth_user_id: empInfo.auth_user_id,
                   nama: empInfo.nama,
                   nip: empInfo.nip,
                   sisa_cuti: empInfo.sisa_cuti,
@@ -423,12 +446,16 @@ export default function AdminRekap() {
 
     return mergedAtt.map((r) => {
       const tgl = toIsoDateOnly(r.tanggal)
+      const empInfo = r.employees || findEmployeeByKey(r.employee_id, empList)
+      const rowEmpId = resolveEmpId(empInfo?.id || r.employee_id)
+
       const izinHariIni = lvAll.find((l) => {
         const mulai = toIsoDateOnly(l.tanggal_mulai)
         const selesai = toIsoDateOnly(l.tanggal_selesai || l.tanggal_mulai)
         const statusIzin = String(l.status || '').trim().toLowerCase()
+        const leaveEmpId = resolveEmpId(l.employee_id)
         return (
-          String(l.employee_id) === String(r.employee_id) &&
+          leaveEmpId === rowEmpId &&
           statusIzin !== 'ditolak' &&
           tgl >= mulai &&
           tgl <= selesai
@@ -550,8 +577,8 @@ export default function AdminRekap() {
         id: r.id,
         canApproveDb: !r._isSyntheticLeave,
         tanggal: formatTanggalSlash(r.tanggal),
-        nip: r.employees?.nip ?? '-',
-        pegawai: r.employees?.nama || r.employee_id || '-',
+        nip: empInfo?.nip ?? '-',
+        pegawai: empInfo?.nama || r.employee_id || '-',
         cabang: r.branches?.nama || r.branch_id || '-',
         masukJam: jamMasuk,
         masukStatus: statusMasuk,
@@ -569,7 +596,7 @@ export default function AdminRekap() {
         ijinSakit: isSakit ? 1 : '',
         ijinPerjadin: isPerjadin ? 1 : '',
         ijinCuti: isCuti ? 1 : '',
-        sisaCuti: r.employees?.sisa_cuti ?? '',
+        sisaCuti: empInfo?.sisa_cuti ?? '',
         potTerlambat: isUnapprovedLate ? 10000 : '',
         potPulangCepat: potPulangCepatVal,
         potTidakMasuk: tidakMasuk ? '✓' : '',
