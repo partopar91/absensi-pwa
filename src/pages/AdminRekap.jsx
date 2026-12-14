@@ -64,6 +64,28 @@ function formatTanggalSlash(dateStr) {
   return `${tanggal}/${bulan}/${tahun}`
 }
 
+function formatNamaBulan(ym) {
+  if (!ym || ym === 'ALL') return 'Semua Bulan'
+  if (!ym.includes('-')) return ym
+  const [tahun, bulan] = ym.split('-')
+  const namaBulan = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+  ]
+  const idx = Number(bulan) - 1
+  return `${namaBulan[idx] || bulan} ${tahun}`
+}
+
 function enumerateDatesInclusive(tglMulaiStr, tglSelesaiStr) {
   const startIso = toIsoDateOnly(tglMulaiStr)
   const endIso = toIsoDateOnly(tglSelesaiStr || tglMulaiStr)
@@ -168,12 +190,18 @@ export default function AdminRekap() {
   const [currentUserEmp, setCurrentUserEmp] = useState(null)
   const [att, setAtt] = useState([])
   const [empList, setEmpList] = useState([])
+  const [branchList, setBranchList] = useState([])
   const [lvAll, setLvAll] = useState([])
   const [outFromSec, setOutFromSec] = useState(17 * 3600)
   const [mode, setMode] = useState('harian')
   const [loading, setLoading] = useState(false)
   const [savingId, setSavingId] = useState(null)
   const [errMsg, setErrMsg] = useState('')
+
+  // Filter drop list untuk mode Harian
+  const [selectedMonth, setSelectedMonth] = useState('ALL')
+  const [selectedBranch, setSelectedBranch] = useState('ALL')
+  const [selectedEmployee, setSelectedEmployee] = useState('ALL')
 
   async function loadData() {
     setLoading(true)
@@ -197,6 +225,7 @@ export default function AdminRekap() {
       { data: lvData, error: lvErr },
       { data: setData },
       { data: empData },
+      { data: brData },
     ] = await Promise.all([
       sb
         .from('attendance')
@@ -206,6 +235,7 @@ export default function AdminRekap() {
       sb.from('leave_requests').select('*'),
       sb.from('settings').select('out_from').maybeSingle(),
       sb.from('employees').select('id, auth_user_id, nama, nip, sisa_cuti, branch_id, branches(nama)'),
+      sb.from('branches').select('id, nama').order('nama', { ascending: true }),
     ])
 
     setLoading(false)
@@ -227,6 +257,7 @@ export default function AdminRekap() {
 
     setAtt(sortedAtt)
     setEmpList(empData || [])
+    setBranchList(brData || [])
     setLvAll(leaves)
   }
 
@@ -371,18 +402,6 @@ export default function AdminRekap() {
     }
   }
 
-  function stat(rows = att) {
-    const total = rows.length
-    const terlambat = rows.filter(
-      (r) =>
-        ((r.late_minutes || 0) > 0 || String(r.status || '').toLowerCase().includes('terlambat')) &&
-        r.approval_status !== 'Disetujui' &&
-        String(r.status || '').toLowerCase() !== 'terlambat acc'
-    ).length
-    const offline = rows.filter((r) => r.sumber === 'offline').length
-    return { total, terlambat, offline }
-  }
-
   const harianRows = useMemo(() => {
     const resolveEmpId = (val) => {
       const found = findEmployeeByKey(val, empList)
@@ -446,6 +465,7 @@ export default function AdminRekap() {
 
     return mergedAtt.map((r) => {
       const tgl = toIsoDateOnly(r.tanggal)
+      const bulanYm = tgl.slice(0, 7)
       const empInfo = r.employees || findEmployeeByKey(r.employee_id, empList)
       const rowEmpId = resolveEmpId(empInfo?.id || r.employee_id)
 
@@ -580,6 +600,7 @@ export default function AdminRekap() {
       return {
         id: r.id,
         canApproveDb: !r._isSyntheticLeave,
+        bulanYm,
         tanggal: formatTanggalSlash(r.tanggal),
         nip: empInfo?.nip ?? '-',
         pegawai: empInfo?.nama || r.employee_id || '-',
@@ -607,12 +628,72 @@ export default function AdminRekap() {
         potTidakMasuk: potTidakMasukVal,
         potTidakAbsenPagi: potTidakAbsenPagiVal,
         potTidakAbsenSore: potTidakAbsenSoreVal,
+        sumber: r.sumber || '',
       }
     })
   }, [att, empList, lvAll, outFromSec])
 
+  const monthOptions = useMemo(() => {
+    const setYm = new Set()
+    for (const r of harianRows) {
+      if (r.bulanYm) setYm.add(r.bulanYm)
+    }
+    return Array.from(setYm).sort((a, b) => b.localeCompare(a))
+  }, [harianRows])
+
+  const branchOptions = useMemo(() => {
+    const setBr = new Set()
+    for (const b of branchList) {
+      if (b?.nama) setBr.add(String(b.nama).trim())
+    }
+    for (const r of harianRows) {
+      if (r.cabang && r.cabang !== '-') setBr.add(String(r.cabang).trim())
+    }
+    return Array.from(setBr).sort((a, b) => a.localeCompare(b))
+  }, [branchList, harianRows])
+
+  const employeeOptions = useMemo(() => {
+    const setEmp = new Set()
+    for (const e of empList) {
+      if (e?.nama) setEmp.add(String(e.nama).trim())
+    }
+    for (const r of harianRows) {
+      if (r.pegawai && r.pegawai !== '-') setEmp.add(String(r.pegawai).trim())
+    }
+    return Array.from(setEmp).sort((a, b) => a.localeCompare(b))
+  }, [empList, harianRows])
+
+  const filteredHarianRows = useMemo(() => {
+    return harianRows.filter((r) => {
+      if (selectedMonth !== 'ALL' && r.bulanYm !== selectedMonth) return false
+      if (selectedBranch !== 'ALL' && String(r.cabang).trim() !== selectedBranch) return false
+      if (selectedEmployee !== 'ALL' && String(r.pegawai).trim() !== selectedEmployee) return false
+      return true
+    })
+  }, [harianRows, selectedMonth, selectedBranch, selectedEmployee])
+
+  const ringkasan = useMemo(() => {
+    if (mode === 'harian') {
+      const total = filteredHarianRows.length
+      const terlambat = filteredHarianRows.filter(
+        (r) => r.isLateRecord && !r.isApprovedLate
+      ).length
+      const offline = filteredHarianRows.filter((r) => r.sumber === 'offline').length
+      return { total, terlambat, offline }
+    }
+    const total = att.length
+    const terlambat = att.filter(
+      (r) =>
+        ((r.late_minutes || 0) > 0 || String(r.status || '').toLowerCase().includes('terlambat')) &&
+        r.approval_status !== 'Disetujui' &&
+        String(r.status || '').toLowerCase() !== 'terlambat acc'
+    ).length
+    const offline = att.filter((r) => r.sumber === 'offline').length
+    return { total, terlambat, offline }
+  }, [att, filteredHarianRows, mode])
+
   const rekapRows = useMemo(() => {
-    if (mode === 'harian') return harianRows
+    if (mode === 'harian') return filteredHarianRows
 
     if (mode === 'bulanan') {
       const map = new Map()
@@ -660,7 +741,7 @@ export default function AdminRekap() {
       map.set(key, cur)
     }
     return Array.from(map.values())
-  }, [att, harianRows, mode])
+  }, [att, filteredHarianRows, mode])
 
   function handleExportExcel() {
     if (mode === 'harian') {
@@ -704,7 +785,7 @@ export default function AdminRekap() {
         'Tidak Absen Pagi',
         'Tidak Absen Sore',
       ]
-      const rows = harianRows.map((r) => [
+      const rows = filteredHarianRows.map((r) => [
         r.tanggal,
         r.nip,
         r.pegawai,
@@ -756,8 +837,6 @@ export default function AdminRekap() {
     navigate('/login', { replace: true })
   }
 
-  const ringkasan = stat(att)
-
   return (
     <div style={{ maxWidth: 1650, margin: '0 auto', padding: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -789,189 +868,252 @@ export default function AdminRekap() {
       </div>
 
       {mode === 'harian' && (
-        <div style={{ overflowX: 'auto' }}>
-          <table
-            border="1"
-            cellPadding="6"
-            style={{ borderCollapse: 'collapse', width: '100%', whiteSpace: 'nowrap' }}
+        <>
+          <div
+            style={{
+              display: 'flex',
+              gap: 10,
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              marginBottom: 12,
+              padding: 10,
+              border: '1px solid #d1d5db',
+              borderRadius: 6,
+            }}
           >
-            <thead>
-              <tr>
-                <th rowSpan="2">Tanggal</th>
-                <th rowSpan="2">NIP</th>
-                <th rowSpan="2">Pegawai</th>
-                <th rowSpan="2">Cabang</th>
-                <th colSpan="2">Masuk</th>
-                <th colSpan="2">Pulang</th>
-                <th colSpan="4">Ijin</th>
-                <th rowSpan="2">Sisa Cuti</th>
-                <th colSpan="5">Potongan</th>
-                {isAdmin1 && <th colSpan="4">ACC</th>}
-              </tr>
-              <tr>
-                <th>Jam</th>
-                <th>Status</th>
-                <th>Jam</th>
-                <th>Status</th>
-                <th>Sakit</th>
-                <th>Perjalanan Dinas</th>
-                <th>Tidak masuk</th>
-                <th>Cuti</th>
-                <th>Terlambat</th>
-                <th>Pulang cepat</th>
-                <th>Tidak masuk</th>
-                <th>Tidak Absen Pagi</th>
-                <th>Tidak Absen Sore</th>
-                {isAdmin1 && <th>Terlambat</th>}
-                {isAdmin1 && <th>Pulang Cepat</th>}
-                {isAdmin1 && <th>Tidak Absen Pagi</th>}
-                {isAdmin1 && <th>Tidak Absen Sore</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {harianRows.length === 0 ? (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>Bulan</span>
+              <select
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                style={{ padding: '6px 10px' }}
+              >
+                <option value="ALL">Semua Bulan</option>
+                {monthOptions.map((ym) => (
+                  <option key={ym} value={ym}>
+                    {formatNamaBulan(ym)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>Cabang</span>
+              <select
+                value={selectedBranch}
+                onChange={(e) => setSelectedBranch(e.target.value)}
+                style={{ padding: '6px 10px' }}
+              >
+                <option value="ALL">Semua Cabang</option>
+                {branchOptions.map((br) => (
+                  <option key={br} value={br}>
+                    {br}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>Nama Karyawan</span>
+              <select
+                value={selectedEmployee}
+                onChange={(e) => setSelectedEmployee(e.target.value)}
+                style={{ padding: '6px 10px' }}
+              >
+                <option value="ALL">Semua Karyawan</option>
+                {employeeOptions.map((nm) => (
+                  <option key={nm} value={nm}>
+                    {nm}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+
+          <div style={{ overflowX: 'auto' }}>
+            <table
+              border="1"
+              cellPadding="6"
+              style={{ borderCollapse: 'collapse', width: '100%', whiteSpace: 'nowrap' }}
+            >
+              <thead>
                 <tr>
-                  <td colSpan={isAdmin1 ? 22 : 18} style={{ textAlign: 'center' }}>
-                    Belum ada data absensi.
-                  </td>
+                  <th rowSpan="2">Tanggal</th>
+                  <th rowSpan="2">NIP</th>
+                  <th rowSpan="2">Pegawai</th>
+                  <th rowSpan="2">Cabang</th>
+                  <th colSpan="2">Masuk</th>
+                  <th colSpan="2">Pulang</th>
+                  <th colSpan="4">Ijin</th>
+                  <th rowSpan="2">Sisa Cuti</th>
+                  <th colSpan="5">Potongan</th>
+                  {isAdmin1 && <th colSpan="4">ACC</th>}
                 </tr>
-              ) : (
-                harianRows.map((r) => (
-                  <tr key={r.id}>
-                    <td style={{ textAlign: 'center' }}>{r.tanggal}</td>
-                    <td style={{ textAlign: 'right' }}>{r.nip}</td>
-                    <td>{r.pegawai}</td>
-                    <td>{r.cabang}</td>
-                    <td style={{ textAlign: 'center' }}>{r.masukJam}</td>
-                    <td style={{ textAlign: 'center', ...getStatusCellStyle(r.masukStatus) }}>
-                      {r.masukStatus}
+                <tr>
+                  <th>Jam</th>
+                  <th>Status</th>
+                  <th>Jam</th>
+                  <th>Status</th>
+                  <th>Sakit</th>
+                  <th>Perjalanan Dinas</th>
+                  <th>Tidak masuk</th>
+                  <th>Cuti</th>
+                  <th>Terlambat</th>
+                  <th>Pulang cepat</th>
+                  <th>Tidak masuk</th>
+                  <th>Tidak Absen Pagi</th>
+                  <th>Tidak Absen Sore</th>
+                  {isAdmin1 && <th>Terlambat</th>}
+                  {isAdmin1 && <th>Pulang Cepat</th>}
+                  {isAdmin1 && <th>Tidak Absen Pagi</th>}
+                  {isAdmin1 && <th>Tidak Absen Sore</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {filteredHarianRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={isAdmin1 ? 22 : 18} style={{ textAlign: 'center' }}>
+                      Tidak ada data absensi sesuai filter yang dipilih.
                     </td>
-                    <td style={{ textAlign: 'center' }}>{r.pulangJam}</td>
-                    <td style={{ textAlign: 'center', ...getStatusCellStyle(r.pulangStatus) }}>
-                      {r.pulangStatus}
-                    </td>
-                    <td style={{ textAlign: 'center' }}>{r.ijinSakit}</td>
-                    <td style={{ textAlign: 'center' }}>{r.ijinPerjadin}</td>
-                    <td style={{ textAlign: 'center' }}>{r.ijinTidakMasuk}</td>
-                    <td style={{ textAlign: 'center' }}>{r.ijinCuti}</td>
-                    <td style={{ textAlign: 'center' }}>{r.sisaCuti}</td>
-                    <td style={{ textAlign: 'right' }}>
-                      {r.potTerlambat ? Number(r.potTerlambat).toLocaleString('id-ID') : ''}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      {r.potPulangCepat ? Number(r.potPulangCepat).toLocaleString('id-ID') : ''}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      {r.potTidakMasuk ? Number(r.potTidakMasuk).toLocaleString('id-ID') : ''}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      {r.potTidakAbsenPagi ? Number(r.potTidakAbsenPagi).toLocaleString('id-ID') : ''}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>
-                      {r.potTidakAbsenSore ? Number(r.potTidakAbsenSore).toLocaleString('id-ID') : ''}
-                    </td>
-                    {isAdmin1 && (
-                      <td style={{ textAlign: 'center' }}>
-                        {r.isLateRecord && r.canApproveDb ? (
-                          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
-                            <button
-                              disabled={savingId === r.id || r.isApprovedLate}
-                              onClick={() => handleLateApproval(r.id, true)}
-                              style={{ padding: '2px 8px' }}
-                            >
-                              ACC
-                            </button>
-                            <button
-                              disabled={savingId === r.id || !r.isApprovedLate}
-                              onClick={() => handleLateApproval(r.id, false)}
-                              style={{ padding: '2px 8px' }}
-                            >
-                              Tolak
-                            </button>
-                          </div>
-                        ) : (
-                          '-'
-                        )}
-                      </td>
-                    )}
-                    {isAdmin1 && (
-                      <td style={{ textAlign: 'center' }}>
-                        {r.isEarlyOutRecord && r.canApproveDb ? (
-                          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
-                            <button
-                              disabled={savingId === r.id || r.isApprovedEarlyOut}
-                              onClick={() => handleEarlyOutApproval(r.id, true)}
-                              style={{ padding: '2px 8px' }}
-                            >
-                              ACC
-                            </button>
-                            <button
-                              disabled={savingId === r.id || !r.isApprovedEarlyOut}
-                              onClick={() => handleEarlyOutApproval(r.id, false)}
-                              style={{ padding: '2px 8px' }}
-                            >
-                              Tolak
-                            </button>
-                          </div>
-                        ) : (
-                          '-'
-                        )}
-                      </td>
-                    )}
-                    {isAdmin1 && (
-                      <td style={{ textAlign: 'center' }}>
-                        {r.isNoInRecord && r.canApproveDb ? (
-                          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
-                            <button
-                              disabled={savingId === r.id || r.isApprovedNoIn}
-                              onClick={() => handleNoInApproval(r.id, true)}
-                              style={{ padding: '2px 8px' }}
-                            >
-                              ACC
-                            </button>
-                            <button
-                              disabled={savingId === r.id || !r.isApprovedNoIn}
-                              onClick={() => handleNoInApproval(r.id, false)}
-                              style={{ padding: '2px 8px' }}
-                            >
-                              Tolak
-                            </button>
-                          </div>
-                        ) : (
-                          '-'
-                        )}
-                      </td>
-                    )}
-                    {isAdmin1 && (
-                      <td style={{ textAlign: 'center' }}>
-                        {r.isNoOutRecord && r.canApproveDb ? (
-                          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
-                            <button
-                              disabled={savingId === r.id || r.isApprovedNoOut}
-                              onClick={() => handleNoOutApproval(r.id, true)}
-                              style={{ padding: '2px 8px' }}
-                            >
-                              ACC
-                            </button>
-                            <button
-                              disabled={savingId === r.id || !r.isApprovedNoOut}
-                              onClick={() => handleNoOutApproval(r.id, false)}
-                              style={{ padding: '2px 8px' }}
-                            >
-                              Tolak
-                            </button>
-                          </div>
-                        ) : (
-                          '-'
-                        )}
-                      </td>
-                    )}
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                ) : (
+                  filteredHarianRows.map((r) => (
+                    <tr key={r.id}>
+                      <td style={{ textAlign: 'center' }}>{r.tanggal}</td>
+                      <td style={{ textAlign: 'right' }}>{r.nip}</td>
+                      <td>{r.pegawai}</td>
+                      <td>{r.cabang}</td>
+                      <td style={{ textAlign: 'center' }}>{r.masukJam}</td>
+                      <td style={{ textAlign: 'center', ...getStatusCellStyle(r.masukStatus) }}>
+                        {r.masukStatus}
+                      </td>
+                      <td style={{ textAlign: 'center' }}>{r.pulangJam}</td>
+                      <td style={{ textAlign: 'center', ...getStatusCellStyle(r.pulangStatus) }}>
+                        {r.pulangStatus}
+                      </td>
+                      <td style={{ textAlign: 'center' }}>{r.ijinSakit}</td>
+                      <td style={{ textAlign: 'center' }}>{r.ijinPerjadin}</td>
+                      <td style={{ textAlign: 'center' }}>{r.ijinTidakMasuk}</td>
+                      <td style={{ textAlign: 'center' }}>{r.ijinCuti}</td>
+                      <td style={{ textAlign: 'center' }}>{r.sisaCuti}</td>
+                      <td style={{ textAlign: 'right' }}>
+                        {r.potTerlambat ? Number(r.potTerlambat).toLocaleString('id-ID') : ''}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        {r.potPulangCepat ? Number(r.potPulangCepat).toLocaleString('id-ID') : ''}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        {r.potTidakMasuk ? Number(r.potTidakMasuk).toLocaleString('id-ID') : ''}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        {r.potTidakAbsenPagi ? Number(r.potTidakAbsenPagi).toLocaleString('id-ID') : ''}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        {r.potTidakAbsenSore ? Number(r.potTidakAbsenSore).toLocaleString('id-ID') : ''}
+                      </td>
+                      {isAdmin1 && (
+                        <td style={{ textAlign: 'center' }}>
+                          {r.isLateRecord && r.canApproveDb ? (
+                            <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                              <button
+                                disabled={savingId === r.id || r.isApprovedLate}
+                                onClick={() => handleLateApproval(r.id, true)}
+                                style={{ padding: '2px 8px' }}
+                              >
+                                ACC
+                              </button>
+                              <button
+                                disabled={savingId === r.id || !r.isApprovedLate}
+                                onClick={() => handleLateApproval(r.id, false)}
+                                style={{ padding: '2px 8px' }}
+                              >
+                                Tolak
+                              </button>
+                            </div>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                      )}
+                      {isAdmin1 && (
+                        <td style={{ textAlign: 'center' }}>
+                          {r.isEarlyOutRecord && r.canApproveDb ? (
+                            <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                              <button
+                                disabled={savingId === r.id || r.isApprovedEarlyOut}
+                                onClick={() => handleEarlyOutApproval(r.id, true)}
+                                style={{ padding: '2px 8px' }}
+                              >
+                                ACC
+                              </button>
+                              <button
+                                disabled={savingId === r.id || !r.isApprovedEarlyOut}
+                                onClick={() => handleEarlyOutApproval(r.id, false)}
+                                style={{ padding: '2px 8px' }}
+                              >
+                                Tolak
+                              </button>
+                            </div>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                      )}
+                      {isAdmin1 && (
+                        <td style={{ textAlign: 'center' }}>
+                          {r.isNoInRecord && r.canApproveDb ? (
+                            <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                              <button
+                                disabled={savingId === r.id || r.isApprovedNoIn}
+                                onClick={() => handleNoInApproval(r.id, true)}
+                                style={{ padding: '2px 8px' }}
+                              >
+                                ACC
+                              </button>
+                              <button
+                                disabled={savingId === r.id || !r.isApprovedNoIn}
+                                onClick={() => handleNoInApproval(r.id, false)}
+                                style={{ padding: '2px 8px' }}
+                              >
+                                Tolak
+                              </button>
+                            </div>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                      )}
+                      {isAdmin1 && (
+                        <td style={{ textAlign: 'center' }}>
+                          {r.isNoOutRecord && r.canApproveDb ? (
+                            <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                              <button
+                                disabled={savingId === r.id || r.isApprovedNoOut}
+                                onClick={() => handleNoOutApproval(r.id, true)}
+                                style={{ padding: '2px 8px' }}
+                              >
+                                ACC
+                              </button>
+                              <button
+                                disabled={savingId === r.id || !r.isApprovedNoOut}
+                                onClick={() => handleNoOutApproval(r.id, false)}
+                                style={{ padding: '2px 8px' }}
+                              >
+                                Tolak
+                              </button>
+                            </div>
+                          ) : (
+                            '-'
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       {mode === 'bulanan' && (
