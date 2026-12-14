@@ -726,18 +726,30 @@ export default function AdminRekap() {
     return Array.from(setBr).sort((a, b) => a.localeCompare(b))
   }, [branchList, harianRows])
 
+  // Jika Semua Cabang dipilih, drop list karyawan hanya memuat opsi "Semua Karyawan".
+  // Jika Cabang spesifik dipilih, hanya nama karyawan yang tercatat di cabang tersebut yang muncul.
   const employeeOptions = useMemo(() => {
+    if (selectedBranch === 'ALL') return []
     const setEmp = new Set()
-    for (const e of empList) {
-      const nama = String(e?.nama || '').trim()
-      if (nama && !isUuidString(nama)) setEmp.add(nama)
-    }
     for (const r of harianRows) {
+      const br = String(r.cabang || '').trim()
       const nama = String(r.pegawai || '').trim()
-      if (nama && nama !== '-' && !isUuidString(nama)) setEmp.add(nama)
+      if (br === selectedBranch && nama && nama !== '-' && !isUuidString(nama)) {
+        setEmp.add(nama)
+      }
     }
     return Array.from(setEmp).sort((a, b) => a.localeCompare(b))
-  }, [empList, harianRows])
+  }, [harianRows, selectedBranch])
+
+  useEffect(() => {
+    if (selectedBranch === 'ALL') {
+      if (selectedEmployee !== 'ALL') setSelectedEmployee('ALL')
+      return
+    }
+    if (selectedEmployee !== 'ALL' && !employeeOptions.includes(selectedEmployee)) {
+      setSelectedEmployee('ALL')
+    }
+  }, [selectedBranch, selectedEmployee, employeeOptions])
 
   const filteredHarianRows = useMemo(() => {
     return harianRows.filter((r) => {
@@ -746,6 +758,7 @@ export default function AdminRekap() {
         return false
       }
       if (
+        selectedBranch !== 'ALL' &&
         selectedEmployee !== 'ALL' &&
         String(r.pegawai).trim() !== selectedEmployee
       ) {
@@ -842,10 +855,11 @@ export default function AdminRekap() {
     )
 
     const empCount =
-      selectedEmployee !== 'ALL' ? 1 : Math.max(uniqueEmployees.size, 1)
+      selectedBranch !== 'ALL' && selectedEmployee !== 'ALL'
+        ? 1
+        : Math.max(uniqueEmployees.size, 1)
     const avgHariMasukVal = total.hariMasuk / empCount
 
-    // Pembagi baris Average /hari memakai rata-rata hari masuk per karyawan
     const pembagiPerHari = Math.max(avgHariMasukVal, 1)
     const avgPerHari = {
       warning: formatTwoDecimalsComma(total.warning / pembagiPerHari),
@@ -865,7 +879,7 @@ export default function AdminRekap() {
       avgHariMasukLabel: formatHariMasukSummary(avgHariMasukVal),
       avgPerHari,
     }
-  }, [filteredHarianRows, selectedEmployee])
+  }, [filteredHarianRows, selectedBranch, selectedEmployee])
 
   const ringkasan = useMemo(() => {
     if (mode === 'harian' || mode === 'bulanan') {
@@ -1168,7 +1182,11 @@ export default function AdminRekap() {
             <span>Cabang</span>
             <select
               value={selectedBranch}
-              onChange={(e) => setSelectedBranch(e.target.value)}
+              onChange={(e) => {
+                const nextBr = e.target.value
+                setSelectedBranch(nextBr)
+                setSelectedEmployee('ALL')
+              }}
               style={{ padding: '6px 10px' }}
             >
               <option value="ALL">Semua Cabang</option>
@@ -1183,7 +1201,7 @@ export default function AdminRekap() {
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span>Nama Karyawan</span>
             <select
-              value={selectedEmployee}
+              value={selectedBranch === 'ALL' ? 'ALL' : selectedEmployee}
               onChange={(e) => setSelectedEmployee(e.target.value)}
               style={{ padding: '6px 10px' }}
             >
