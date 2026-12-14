@@ -142,6 +142,31 @@ function findEmployeeByKey(keyVal, empList) {
   )
 }
 
+function resolveBranchName(r, empInfo, branchList) {
+  const direct = String(r?.branches?.nama || empInfo?.branches?.nama || '').trim()
+  if (direct && !isUuidString(direct)) return direct
+
+  const brId = String(r?.branch_id || empInfo?.branch_id || '').trim()
+  if (brId) {
+    const foundBranch = branchList.find(
+      (b) =>
+        String(b.id || '').trim().toLowerCase() === brId.toLowerCase() ||
+        String(b.nama || '').trim().toLowerCase() === brId.toLowerCase()
+    )
+    if (foundBranch?.nama && !isUuidString(foundBranch.nama)) {
+      return String(foundBranch.nama).trim()
+    }
+  }
+
+  if (brId && !isUuidString(brId)) return brId
+  return '-'
+}
+
+function formatAverageDisplay(val) {
+  if (typeof val !== 'number' || Number.isNaN(val)) return '0'
+  return Number.isInteger(val) ? String(val) : val.toFixed(1).replace('.', ',')
+}
+
 function getStatusCellStyle(statusText) {
   const clean = String(statusText || '').trim().toLowerCase()
   if (clean === 'terlambat acc') {
@@ -240,7 +265,7 @@ export default function AdminRekap() {
     ] = await Promise.all([
       sb
         .from('attendance')
-        .select('*, employees(id, auth_user_id, nama, nip, sisa_cuti), branches(nama)')
+        .select('*, employees(id, auth_user_id, nama, nip, sisa_cuti, branch_id, branches(nama)), branches(nama)')
         .order('tanggal', { ascending: true })
         .order('masuk_at', { ascending: true }),
       sb.from('leave_requests').select('*'),
@@ -463,6 +488,8 @@ export default function AdminRekap() {
                   nama: empInfo.nama,
                   nip: empInfo.nip,
                   sisa_cuti: empInfo.sisa_cuti,
+                  branch_id: empInfo.branch_id,
+                  branches: empInfo.branches,
                 }
               : null,
             branches: empInfo?.branches || null,
@@ -482,7 +509,8 @@ export default function AdminRekap() {
     return mergedAtt.map((r) => {
       const tgl = toIsoDateOnly(r.tanggal)
       const bulanYm = tgl.slice(0, 7)
-      const empInfo = r.employees || findEmployeeByKey(r.employee_id, empList) || null
+      const empInfo =
+        r.employees || findEmployeeByKey(r.employee_id, empList) || null
       const rowEmpId = resolveEmpId(empInfo?.id || r.employee_id)
 
       const izinHariIni = lvAll.find((l) => {
@@ -626,6 +654,9 @@ export default function AdminRekap() {
 
       const rawPegawai = empInfo?.nama || r.employee_id || '-'
       const pegawaiLabel = isUuidString(rawPegawai) ? '-' : rawPegawai
+      const cabangLabel = resolveBranchName(r, empInfo, branchList)
+      const isAdaIjinApapun = isSakit || isPerjadin || isCuti || isTidakMasukIjin
+      const isHariMasuk = Boolean(r.masuk_at) || isAdaIjinApapun
 
       return {
         id: r.id,
@@ -635,13 +666,14 @@ export default function AdminRekap() {
         tanggal: formatTanggalSlash(r.tanggal),
         nip: empInfo?.nip ?? '-',
         pegawai: pegawaiLabel,
-        cabang: r.branches?.nama || r.branch_id || '-',
+        cabang: cabangLabel,
         masukJam: jamMasuk,
         masukStatus: statusMasuk,
         isWarningMasuk,
         isLateRecord,
         isApprovedLate,
         isLupaAbsenPagi,
+        isHariMasuk,
         approvalStatus: r.approval_status || '',
         pulangJam: jamPulang,
         pulangStatus: statusPulang,
@@ -665,7 +697,7 @@ export default function AdminRekap() {
         sumber: r.sumber || '',
       }
     })
-  }, [att, empList, lvAll, outFromSec])
+  }, [att, branchList, empList, lvAll, outFromSec])
 
   const monthOptions = useMemo(() => {
     const setYm = new Set()
@@ -715,11 +747,20 @@ export default function AdminRekap() {
     })
   }, [harianRows, selectedMonth, selectedBranch, selectedEmployee])
 
-  const bulananRows = useMemo(() => {
+  const bulananSummary = useMemo(() => {
     const map = new Map()
+    const uniqueEmployees = new Set()
 
     for (const r of filteredHarianRows) {
       const bulan = r.bulanYm || '-'
+      const empIdentity =
+        r.pegawai && r.pegawai !== '-'
+          ? String(r.pegawai).trim()
+          : r.empKey && !isUuidString(r.empKey)
+            ? String(r.empKey).trim()
+            : r.empKey || ''
+      if (empIdentity) uniqueEmployees.add(empIdentity)
+
       const cur = map.get(bulan) || {
         bulan,
         warning: 0,
@@ -731,6 +772,7 @@ export default function AdminRekap() {
         perjadin: 0,
         tidakMasuk: 0,
         cuti: 0,
+        hariMasuk: 0,
       }
 
       if (r.isWarningMasuk) cur.warning += 1
@@ -742,11 +784,12 @@ export default function AdminRekap() {
       if (r.ijinPerjadin) cur.perjadin += 1
       if (r.ijinTidakMasuk) cur.tidakMasuk += 1
       if (r.ijinCuti) cur.cuti += 1
+      if (r.isHariMasuk) cur.hariMasuk += 1
 
       map.set(bulan, cur)
     }
 
-    return Array.from(map.values())
+    const rows = Array.from(map.values())
       .sort((a, b) => b.bulan.localeCompare(a.bulan))
       .map((item) => ({
         bulan: item.bulan,
@@ -760,8 +803,49 @@ export default function AdminRekap() {
         perjadin: item.perjadin,
         tidakMasuk: item.tidakMasuk,
         cuti: item.cuti,
+        hariMasuk: item.hariMasuk,
       }))
-  }, [filteredHarianRows])
+
+    const total = rows.reduce(
+      (acc, r) => ({
+        warning: acc.warning + r.warning,
+        terlambat: acc.terlambat + r.terlambat,
+        lupaAbsen: acc.lupaAbsen + r.lupaAbsen,
+        pulangCepat: acc.pulangCepat + r.pulangCepat,
+        tidakAbsen: acc.tidakAbsen + r.tidakAbsen,
+        sakit: acc.sakit + r.sakit,
+        perjadin: acc.perjadin + r.perjadin,
+        tidakMasuk: acc.tidakMasuk + r.tidakMasuk,
+        cuti: acc.cuti + r.cuti,
+        hariMasuk: acc.hariMasuk + r.hariMasuk,
+      }),
+      {
+        warning: 0,
+        terlambat: 0,
+        lupaAbsen: 0,
+        pulangCepat: 0,
+        tidakAbsen: 0,
+        sakit: 0,
+        perjadin: 0,
+        tidakMasuk: 0,
+        cuti: 0,
+        hariMasuk: 0,
+      }
+    )
+
+    const monthCount = rows.length
+    const empCount =
+      selectedEmployee !== 'ALL' ? 1 : Math.max(uniqueEmployees.size, 1)
+    const avgHariMasuk =
+      monthCount > 0 ? total.hariMasuk / (monthCount * empCount) : 0
+
+    return {
+      rows,
+      total,
+      avgHariMasuk,
+      avgHariMasukLabel: formatAverageDisplay(avgHariMasuk),
+    }
+  }, [filteredHarianRows, selectedEmployee])
 
   const ringkasan = useMemo(() => {
     if (mode === 'harian' || mode === 'bulanan') {
@@ -786,7 +870,7 @@ export default function AdminRekap() {
 
   const rekapRows = useMemo(() => {
     if (mode === 'harian') return filteredHarianRows
-    if (mode === 'bulanan') return bulananRows
+    if (mode === 'bulanan') return bulananSummary.rows
 
     const map = new Map()
     for (const r of att) {
@@ -811,7 +895,7 @@ export default function AdminRekap() {
       map.set(key, cur)
     }
     return Array.from(map.values())
-  }, [att, bulananRows, filteredHarianRows, mode])
+  }, [att, bulananSummary.rows, filteredHarianRows, mode])
 
   function handleExportExcel() {
     if (mode === 'harian') {
@@ -920,7 +1004,7 @@ export default function AdminRekap() {
         'Tidak masuk',
         'Cuti',
       ]
-      const rows = bulananRows.map((r) => [
+      const rows = bulananSummary.rows.map((r) => [
         r.bulanLabel,
         r.warning,
         r.terlambat,
@@ -933,7 +1017,33 @@ export default function AdminRekap() {
         r.cuti,
       ])
 
-      const ws = XLSX.utils.aoa_to_sheet([header1, header2, ...rows])
+      const totalRow = [
+        'Total',
+        bulananSummary.total.warning,
+        bulananSummary.total.terlambat,
+        bulananSummary.total.lupaAbsen,
+        bulananSummary.total.pulangCepat,
+        bulananSummary.total.tidakAbsen,
+        bulananSummary.total.sakit,
+        bulananSummary.total.perjadin,
+        bulananSummary.total.tidakMasuk,
+        bulananSummary.total.cuti,
+      ]
+
+      const avgRow = [
+        'Average Hari Masuk',
+        bulananSummary.avgHariMasukLabel,
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+      ]
+
+      const ws = XLSX.utils.aoa_to_sheet([header1, header2, ...rows, totalRow, avgRow])
       ws['!merges'] = [
         { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
         { s: { r: 0, c: 1 }, e: { r: 0, c: 3 } },
@@ -1313,27 +1423,47 @@ export default function AdminRekap() {
               </tr>
             </thead>
             <tbody>
-              {bulananRows.length === 0 ? (
+              {bulananSummary.rows.length === 0 ? (
                 <tr>
                   <td colSpan="10" style={{ textAlign: 'center' }}>
                     Tidak ada data rekap bulanan sesuai filter yang dipilih.
                   </td>
                 </tr>
               ) : (
-                bulananRows.map((row) => (
-                  <tr key={row.bulan}>
-                    <td style={{ textAlign: 'center' }}>{row.bulanLabel}</td>
-                    <td style={{ textAlign: 'center' }}>{row.warning}</td>
-                    <td style={{ textAlign: 'center' }}>{row.terlambat}</td>
-                    <td style={{ textAlign: 'center' }}>{row.lupaAbsen}</td>
-                    <td style={{ textAlign: 'center' }}>{row.pulangCepat}</td>
-                    <td style={{ textAlign: 'center' }}>{row.tidakAbsen}</td>
-                    <td style={{ textAlign: 'center' }}>{row.sakit}</td>
-                    <td style={{ textAlign: 'center' }}>{row.perjadin}</td>
-                    <td style={{ textAlign: 'center' }}>{row.tidakMasuk}</td>
-                    <td style={{ textAlign: 'center' }}>{row.cuti}</td>
+                <>
+                  {bulananSummary.rows.map((row) => (
+                    <tr key={row.bulan}>
+                      <td style={{ textAlign: 'center' }}>{row.bulanLabel}</td>
+                      <td style={{ textAlign: 'center' }}>{row.warning}</td>
+                      <td style={{ textAlign: 'center' }}>{row.terlambat}</td>
+                      <td style={{ textAlign: 'center' }}>{row.lupaAbsen}</td>
+                      <td style={{ textAlign: 'center' }}>{row.pulangCepat}</td>
+                      <td style={{ textAlign: 'center' }}>{row.tidakAbsen}</td>
+                      <td style={{ textAlign: 'center' }}>{row.sakit}</td>
+                      <td style={{ textAlign: 'center' }}>{row.perjadin}</td>
+                      <td style={{ textAlign: 'center' }}>{row.tidakMasuk}</td>
+                      <td style={{ textAlign: 'center' }}>{row.cuti}</td>
+                    </tr>
+                  ))}
+                  <tr style={{ fontWeight: 700, backgroundColor: '#f8fafc' }}>
+                    <td style={{ textAlign: 'center' }}>Total</td>
+                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.warning}</td>
+                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.terlambat}</td>
+                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.lupaAbsen}</td>
+                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.pulangCepat}</td>
+                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.tidakAbsen}</td>
+                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.sakit}</td>
+                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.perjadin}</td>
+                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.tidakMasuk}</td>
+                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.cuti}</td>
                   </tr>
-                ))
+                  <tr style={{ fontWeight: 600, backgroundColor: '#f1f5f9' }}>
+                    <td style={{ textAlign: 'center' }}>Average Hari Masuk</td>
+                    <td colSpan="9" style={{ textAlign: 'left' }}>
+                      {bulananSummary.avgHariMasukLabel} hari
+                    </td>
+                  </tr>
+                </>
               )}
             </tbody>
           </table>
