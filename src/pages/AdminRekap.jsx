@@ -265,7 +265,7 @@ export default function AdminRekap() {
     ] = await Promise.all([
       sb
         .from('attendance')
-        .select('*, employees(id, auth_user_id, nama, nip, sisa_cuti, branch_id, branches(nama)), branches(nama)')
+        .select('*, employees(id, auth_user_id, nama, nip, sisa_cuti), branches(nama)')
         .order('tanggal', { ascending: true })
         .order('masuk_at', { ascending: true }),
       sb.from('leave_requests').select('*'),
