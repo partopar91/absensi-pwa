@@ -1,7 +1,36 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import * as XLSX from 'xlsx'
+import XLSX from 'xlsx-js-style'
 import { sb } from '../supabase'
+
+const borderStyle = {
+  top: { style: 'thin', color: { rgb: '000000' } },
+  bottom: { style: 'thin', color: { rgb: '000000' } },
+  left: { style: 'thin', color: { rgb: '000000' } },
+  right: { style: 'thin', color: { rgb: '000000' } },
+}
+
+function applyBorders(ws) {
+  if (!ws['!ref']) return
+  const range = XLSX.utils.decode_range(ws['!ref'])
+  for (let r = range.s.r; r <= range.e.r; r++) {
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const addr = XLSX.utils.encode_cell({ r, c })
+      if (!ws[addr]) ws[addr] = { t: 's', v: '' }
+      ws[addr].s = {
+        ...(ws[addr].s || {}),
+        border: borderStyle,
+        alignment: {
+          vertical: 'center',
+          horizontal: r < 2 ? 'center' : ws[addr].s?.alignment?.horizontal || 'left',
+        },
+        font: {
+          bold: r < 2,
+        },
+      }
+    }
+  }
+}
 
 function formatJamWib(isoStr) {
   if (!isoStr) return '-'
@@ -248,6 +277,7 @@ export default function AdminRekap() {
         { s: { r: 0, c: 11 }, e: { r: 1, c: 11 } },
         { s: { r: 0, c: 12 }, e: { r: 0, c: 15 } },
       ]
+      applyBorders(ws)
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, 'Rekap')
       XLSX.writeFile(wb, 'rekap-absensi-harian.xlsx')
@@ -255,6 +285,7 @@ export default function AdminRekap() {
     }
 
     const ws = XLSX.utils.json_to_sheet(rekapRows)
+    applyBorders(ws)
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Rekap')
     XLSX.writeFile(wb, `rekap-absensi-${mode}.xlsx`)
