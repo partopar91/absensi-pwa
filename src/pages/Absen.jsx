@@ -144,11 +144,19 @@ export default function Absen() {
         note,
         simDateTime: simEnabled && simDateTime ? simDateTime : undefined,
       })
-      setStatusMsg(
-        kind === 'in'
-          ? `Absen masuk berhasil.${res?.late ? ` Terlambat ${res.late} menit.` : ' Tepat waktu.'}`
-          : 'Absen pulang berhasil.'
-      )
+
+      if (kind === 'in') {
+        if (res?.status === 'Warning') {
+          setStatusMsg('Absen masuk berhasil. Warning.')
+        } else if ((res?.late || 0) > 0) {
+          setStatusMsg(`Absen masuk berhasil. Terlambat ${res.late} menit.`)
+        } else {
+          setStatusMsg('Absen masuk berhasil. Tepat waktu.')
+        }
+      } else {
+        setStatusMsg('Absen pulang berhasil.')
+      }
+
       setNote('')
     } catch (err) {
       setErrorMsg(err?.message || 'Gagal memproses absen')
@@ -193,6 +201,12 @@ export default function Absen() {
     navigate('/login', { replace: true })
   }
 
+  const statusColor = statusMsg.includes('Warning')
+    ? '#d97706'
+    : statusMsg.includes('Terlambat')
+      ? 'crimson'
+      : 'green'
+
   return (
     <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -213,7 +227,7 @@ export default function Absen() {
         <button onClick={handleLogout}>Keluar</button>
       </div>
 
-      {statusMsg && <p style={{ color: 'green', fontWeight: 600 }}>{statusMsg}</p>}
+      {statusMsg && <p style={{ color: statusColor, fontWeight: 600 }}>{statusMsg}</p>}
       {errorMsg && <p style={{ color: 'crimson', fontWeight: 600 }}>{errorMsg}</p>}
 
       <div style={{ marginTop: 14, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
