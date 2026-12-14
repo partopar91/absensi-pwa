@@ -904,18 +904,3 @@ export default function AdminRekap() {
     </div>
   )
 }
-```
-
-### Langkah Pasang & Uji
-
-1. **Siapkan Kolom di Tabel `attendance` (jika belum ada):** Jalankan SQL berikut di Supabase **SQL Editor** agar update `no_in_*` dan `no_out_*` tersimpan di database:
-   ```sql
-   alter table public.attendance
-     add column if not exists no_in_approval text default '',
-     add column if not exists no_in_status text default '',
-     add column if not exists no_in_approved_by uuid,
-     add column if not exists no_in_approved_at timestamptz,
-     add column if not exists no_out_approval text default '',
-     add column if not exists no_out_status text default '',
-     add column if not exists no_out_approved_by uuid,
-     add column if not exists no_out_approved_at timestamptz;
