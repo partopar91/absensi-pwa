@@ -445,7 +445,8 @@ export default function Absen() {
         const isSakit = jenisIzin === 'sakit'
         const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
         const isCuti = jenisIzin === 'cuti'
-        const adaIzin = isSakit || isPerjadin || isCuti
+        const isTidakMasukIzin = jenisIzin === 'tidak masuk'
+        const adaIzin = isSakit || isPerjadin || isCuti || isTidakMasukIzin
 
         const rawStatus = String(r.status || '').trim()
         const statusLower = rawStatus.toLowerCase()
@@ -464,7 +465,7 @@ export default function Absen() {
 
         const tidakAbsenPagi = !r.masuk_at && !adaIzin
         const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin
-        const tidakMasuk = !r.masuk_at && !r.pulang_at && !adaIzin
+        const tidakMasuk = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIzin
 
         const noInStatusLower = String(r.no_in_status || '').trim().toLowerCase()
         const noInApprovalLower = String(r.no_in_approval || '').trim().toLowerCase()
@@ -869,6 +870,7 @@ export default function Absen() {
               <option value="Sakit">Sakit</option>
               <option value="Perjalanan Dinas">Perjalanan Dinas</option>
               <option value="Cuti">Cuti</option>
+              <option value="Tidak masuk">Tidak masuk</option>
             </select>
           </div>
           <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
