@@ -55,6 +55,16 @@ function formatTanggalSlash(dateStr) {
   return `${tanggal}/${bulan}/${tahun}`
 }
 
+function parseTimeToSec(timeStr, fallbackSec = 17 * 3600) {
+  if (!timeStr) return fallbackSec
+  const parts = String(timeStr).split(':')
+  const hh = Number(parts[0])
+  const mm = Number(parts[1] ?? 0)
+  const ss = Number(parts[2] ?? 0)
+  if (Number.isNaN(hh) || Number.isNaN(mm) || Number.isNaN(ss)) return fallbackSec
+  return hh * 3600 + mm * 60 + ss
+}
+
 export default function AdminRekap() {
   const navigate = useNavigate()
 
@@ -62,6 +72,7 @@ export default function AdminRekap() {
   const [att, setAtt] = useState([])
   const [lvAll, setLvAll] = useState([])
   const [lvPendingCount, setLvPendingCount] = useState(0)
+  const [outFromSec, setOutFromSec] = useState(17 * 3600)
   const [mode, setMode] = useState('harian')
   const [loading, setLoading] = useState(false)
   const [savingId, setSavingId] = useState(null)
@@ -84,14 +95,16 @@ export default function AdminRekap() {
       setCurrentUserEmp(me || null)
     }
 
-    const [{ data: attData, error: attErr }, { data: lvData, error: lvErr }] = await Promise.all([
-      sb
-        .from('attendance')
-        .select('*, employees(nama, nip, sisa_cuti), branches(nama)')
-        .order('tanggal', { ascending: true })
-        .order('masuk_at', { ascending: true }),
-      sb.from('leave_requests').select('*'),
-    ])
+    const [{ data: attData, error: attErr }, { data: lvData, error: lvErr }, { data: setData }] =
+      await Promise.all([
+        sb
+          .from('attendance')
+          .select('*, employees(nama, nip, sisa_cuti), branches(nama)')
+          .order('tanggal', { ascending: true })
+          .order('masuk_at', { ascending: true }),
+        sb.from('leave_requests').select('*'),
+        sb.from('settings').select('out_from').maybeSingle(),
+      ])
 
     setLoading(false)
 
@@ -99,6 +112,8 @@ export default function AdminRekap() {
       setErrMsg(attErr?.message || lvErr?.message || 'Gagal memuat data rekap')
       return
     }
+
+    setOutFromSec(parseTimeToSec(setData?.out_from, 17 * 3600))
 
     const leaves = lvData || []
     const sortedAtt = [...(attData || [])].sort((a, b) => {
@@ -148,6 +163,37 @@ export default function AdminRekap() {
           status: nextStatus,
           approved_by: user?.id || null,
           approved_at: new Date().toISOString(),
+        })
+        .eq('id', rowId)
+
+      if (error) {
+        setErrMsg(error.message)
+        return
+      }
+      await loadData()
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  async function handleEarlyOutApproval(rowId, isApprove) {
+    setErrMsg('')
+    setSavingId(rowId)
+    try {
+      const {
+        data: { user },
+      } = await sb.auth.getUser()
+
+      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
+      const nextStatus = isApprove ? 'Pulang Cepat ACC' : 'Pulang Cepat'
+
+      const { error } = await sb
+        .from('attendance')
+        .update({
+          early_out_approval: nextApproval,
+          early_out_status: nextStatus,
+          early_out_approved_by: user?.id || null,
+          early_out_approved_at: new Date().toISOString(),
         })
         .eq('id', rowId)
 
@@ -231,8 +277,44 @@ export default function AdminRekap() {
         statusMasuk = 'Lupa Absen'
       }
 
-      const statusPulang = tidakAbsenSore ? 'tidak absen' : ''
+      let jamPulangDetik = null
+      if (r.pulang_at) {
+        const partsWib = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Jakarta',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false,
+        })
+          .format(new Date(r.pulang_at))
+          .split(':')
+        jamPulangDetik =
+          Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
+      }
+
+      const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
+      const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
+
+      const isEarlyOutRecord =
+        !adaIzin &&
+        ((jamPulangDetik !== null && jamPulangDetik < outFromSec) ||
+          earlyStatusLower === 'pulang cepat' ||
+          earlyStatusLower === 'pulang cepat acc')
+
+      const isApprovedEarlyOut =
+        isEarlyOutRecord &&
+        (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
+
+      const isUnapprovedEarlyOut = isEarlyOutRecord && !isApprovedEarlyOut
+
+      const statusPulang = tidakAbsenSore
+        ? 'tidak absen'
+        : isEarlyOutRecord
+          ? 'Pulang cepat'
+          : ''
+
       const potTidakAbsenPagiVal = isLupaAbsenPagi ? 5000 : tidakAbsenPagi ? 5000 : ''
+      const potPulangCepatVal = isUnapprovedEarlyOut ? 10000 : ''
 
       return {
         id: r.id,
@@ -247,17 +329,20 @@ export default function AdminRekap() {
         approvalStatus: r.approval_status || '',
         pulangJam: jamPulang,
         pulangStatus: statusPulang,
+        isEarlyOutRecord,
+        isApprovedEarlyOut,
         ijinSakit: isSakit ? '✓' : '',
         ijinPerjadin: isPerjadin ? '✓' : '',
         ijinCuti: isCuti ? '✓' : '',
         sisaCuti: r.employees?.sisa_cuti ?? '',
         potTerlambat: isUnapprovedLate ? 10000 : '',
+        potPulangCepat: potPulangCepatVal,
         potTidakMasuk: tidakMasuk ? '✓' : '',
         potTidakAbsenPagi: potTidakAbsenPagiVal,
         potTidakAbsenSore: tidakAbsenSore ? '✓' : '',
       }
     })
-  }, [att, lvAll])
+  }, [att, lvAll, outFromSec])
 
   const rekapRows = useMemo(() => {
     if (mode === 'harian') return harianRows
@@ -329,6 +414,7 @@ export default function AdminRekap() {
         '',
         '',
         '',
+        '',
       ]
       const header2 = [
         '',
@@ -344,6 +430,7 @@ export default function AdminRekap() {
         'Cuti',
         '',
         'Terlambat',
+        'Pulang cepat',
         'Tidak masuk',
         'Tidak Absen Pagi',
         'Tidak Absen Sore',
@@ -362,6 +449,7 @@ export default function AdminRekap() {
         r.ijinCuti,
         r.sisaCuti,
         r.potTerlambat,
+        r.potPulangCepat,
         r.potTidakMasuk,
         r.potTidakAbsenPagi,
         r.potTidakAbsenSore,
@@ -377,7 +465,7 @@ export default function AdminRekap() {
         { s: { r: 0, c: 6 }, e: { r: 0, c: 7 } },
         { s: { r: 0, c: 8 }, e: { r: 0, c: 10 } },
         { s: { r: 0, c: 11 }, e: { r: 1, c: 11 } },
-        { s: { r: 0, c: 12 }, e: { r: 0, c: 15 } },
+        { s: { r: 0, c: 12 }, e: { r: 0, c: 16 } },
       ]
       applyBorders(ws)
       const wb = XLSX.utils.book_new()
@@ -401,7 +489,7 @@ export default function AdminRekap() {
   const ringkasan = stat(att)
 
   return (
-    <div style={{ maxWidth: 1350, margin: '0 auto', padding: 16 }}>
+    <div style={{ maxWidth: 1450, margin: '0 auto', padding: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h2 style={{ margin: 0 }}>Dashboard Admin - Rekap Absensi</h2>
@@ -447,8 +535,8 @@ export default function AdminRekap() {
                 <th colSpan="2">Pulang</th>
                 <th colSpan="3">Ijin</th>
                 <th rowSpan="2">Sisa Cuti</th>
-                <th colSpan="4">Potongan</th>
-                {isAdmin1 && <th rowSpan="2">ACC Terlambat</th>}
+                <th colSpan="5">Potongan</th>
+                {isAdmin1 && <th colSpan="2">ACC</th>}
               </tr>
               <tr>
                 <th>Jam</th>
@@ -459,15 +547,18 @@ export default function AdminRekap() {
                 <th>Perjalanan Dinas</th>
                 <th>Cuti</th>
                 <th>Terlambat</th>
+                <th>Pulang cepat</th>
                 <th>Tidak masuk</th>
                 <th>Tidak Absen Pagi</th>
                 <th>Tidak Absen Sore</th>
+                {isAdmin1 && <th>Terlambat</th>}
+                {isAdmin1 && <th>Pulang Cepat</th>}
               </tr>
             </thead>
             <tbody>
               {harianRows.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdmin1 ? 17 : 16} style={{ textAlign: 'center' }}>
+                  <td colSpan={isAdmin1 ? 19 : 17} style={{ textAlign: 'center' }}>
                     Belum ada data absensi.
                   </td>
                 </tr>
@@ -495,13 +586,23 @@ export default function AdminRekap() {
                       {r.masukStatus}
                     </td>
                     <td style={{ textAlign: 'center' }}>{r.pulangJam}</td>
-                    <td>{r.pulangStatus}</td>
+                    <td
+                      style={{
+                        fontWeight: r.pulangStatus ? 600 : 400,
+                        color: r.pulangStatus === 'Pulang cepat' ? '#d97706' : 'inherit',
+                      }}
+                    >
+                      {r.pulangStatus}
+                    </td>
                     <td style={{ textAlign: 'center' }}>{r.ijinSakit}</td>
                     <td style={{ textAlign: 'center' }}>{r.ijinPerjadin}</td>
                     <td style={{ textAlign: 'center' }}>{r.ijinCuti}</td>
                     <td style={{ textAlign: 'center' }}>{r.sisaCuti}</td>
                     <td style={{ textAlign: 'right' }}>
                       {r.potTerlambat ? Number(r.potTerlambat).toLocaleString('id-ID') : ''}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      {r.potPulangCepat ? Number(r.potPulangCepat).toLocaleString('id-ID') : ''}
                     </td>
                     <td style={{ textAlign: 'center' }}>{r.potTidakMasuk}</td>
                     <td style={{ textAlign: 'right' }}>
@@ -522,6 +623,30 @@ export default function AdminRekap() {
                             <button
                               disabled={savingId === r.id || !r.isApprovedLate}
                               onClick={() => handleLateApproval(r.id, false)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    )}
+                    {isAdmin1 && (
+                      <td style={{ textAlign: 'center' }}>
+                        {r.isEarlyOutRecord ? (
+                          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <button
+                              disabled={savingId === r.id || r.isApprovedEarlyOut}
+                              onClick={() => handleEarlyOutApproval(r.id, true)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              ACC
+                            </button>
+                            <button
+                              disabled={savingId === r.id || !r.isApprovedEarlyOut}
+                              onClick={() => handleEarlyOutApproval(r.id, false)}
                               style={{ padding: '2px 8px' }}
                             >
                               Tolak
