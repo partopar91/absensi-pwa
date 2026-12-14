@@ -146,12 +146,17 @@ export default function Absen() {
       })
 
       if (kind === 'in') {
+        let baseMsg = 'Absen masuk berhasil. Tepat waktu.'
         if (res?.status === 'Warning') {
-          setStatusMsg('Absen masuk berhasil. Warning.')
+          baseMsg = 'Absen masuk berhasil. Warning.'
         } else if ((res?.late || 0) > 0) {
-          setStatusMsg(`Absen masuk berhasil. Terlambat ${res.late} menit.`)
+          baseMsg = `Absen masuk berhasil. Terlambat ${res.late} menit.`
+        }
+
+        if (res?.forgot_prev_out) {
+          setStatusMsg(`${baseMsg}\nKemarin lupa absen`)
         } else {
-          setStatusMsg('Absen masuk berhasil. Tepat waktu.')
+          setStatusMsg(baseMsg)
         }
       } else {
         const isEarly = Boolean(res?.early_out)
@@ -214,7 +219,8 @@ export default function Absen() {
   const statusColor =
     statusMsg.includes('Warning') ||
     statusMsg.includes('Lupa absen pagi') ||
-    statusMsg.includes('Pulang cepat')
+    statusMsg.includes('Pulang cepat') ||
+    statusMsg.includes('Kemarin lupa absen')
       ? '#d97706'
       : statusMsg.includes('Terlambat')
         ? 'crimson'
