@@ -430,6 +430,7 @@ export default function Absen() {
       let totalCuti = 0
       let totalPotTerlambat = 0
       let totalPotPulangCepat = 0
+      let totalPotTidakMasuk = 0
       let totalPotTidakAbsenPagi = 0
       let totalPotTidakAbsenSore = 0
 
@@ -446,7 +447,7 @@ export default function Absen() {
         const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
         const isCuti = jenisIzin === 'cuti'
         const isTidakMasukIzin = jenisIzin === 'tidak masuk'
-        const adaIzin = isSakit || isPerjadin || isCuti || isTidakMasukIzin
+        const adaIzin = isSakit || isPerjadin || isCuti
 
         const rawStatus = String(r.status || '').trim()
         const statusLower = rawStatus.toLowerCase()
@@ -461,10 +462,13 @@ export default function Absen() {
         const isUnapprovedLate = isLateRecord && !isApprovedLate
 
         const isLupaAbsenPagi =
-          !adaIzin && !r.masuk_at && (Boolean(r.pulang_at) || statusLower === 'lupa absen')
+          !adaIzin &&
+          !isTidakMasukIzin &&
+          !r.masuk_at &&
+          (Boolean(r.pulang_at) || statusLower === 'lupa absen')
 
-        const tidakAbsenPagi = !r.masuk_at && !adaIzin
-        const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin
+        const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIzin
+        const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIzin
         const tidakMasuk = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIzin
 
         const noInStatusLower = String(r.no_in_status || '').trim().toLowerCase()
@@ -517,6 +521,7 @@ export default function Absen() {
         const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
         const isEarlyOutRecord =
           !adaIzin &&
+          !isTidakMasukIzin &&
           ((jamPulangDetik !== null && jamPulangDetik < outFromSec) ||
             earlyStatusLower === 'pulang cepat' ||
             earlyStatusLower === 'pulang cepat acc')
@@ -533,6 +538,7 @@ export default function Absen() {
 
         const potTerlambat = isUnapprovedLate ? 10000 : 0
         const potPulangCepat = isUnapprovedEarlyOut ? 10000 : 0
+        const potTidakMasuk = tidakMasuk ? 50000 : 0
         const potTidakAbsenPagi = isUnapprovedNoIn ? 5000 : 0
         const potTidakAbsenSore = isUnapprovedNoOut ? 5000 : 0
 
@@ -541,6 +547,7 @@ export default function Absen() {
         if (isCuti) totalCuti += 1
         totalPotTerlambat += potTerlambat
         totalPotPulangCepat += potPulangCepat
+        totalPotTidakMasuk += potTidakMasuk
         totalPotTidakAbsenPagi += potTidakAbsenPagi
         totalPotTidakAbsenSore += potTidakAbsenSore
 
@@ -556,7 +563,7 @@ export default function Absen() {
           isCuti ? '1' : '',
           potTerlambat ? potTerlambat.toLocaleString('id-ID') : '',
           potPulangCepat ? potPulangCepat.toLocaleString('id-ID') : '',
-          tidakMasuk ? 'Ya' : '',
+          potTidakMasuk ? potTidakMasuk.toLocaleString('id-ID') : '',
           potTidakAbsenPagi ? potTidakAbsenPagi.toLocaleString('id-ID') : '',
           potTidakAbsenSore ? potTidakAbsenSore.toLocaleString('id-ID') : '',
         ]
@@ -565,6 +572,7 @@ export default function Absen() {
       const totalKeseluruhanPotongan =
         totalPotTerlambat +
         totalPotPulangCepat +
+        totalPotTidakMasuk +
         totalPotTidakAbsenPagi +
         totalPotTidakAbsenSore
 
@@ -580,7 +588,7 @@ export default function Absen() {
         totalCuti ? String(totalCuti) : '0',
         totalPotTerlambat ? totalPotTerlambat.toLocaleString('id-ID') : '0',
         totalPotPulangCepat ? totalPotPulangCepat.toLocaleString('id-ID') : '0',
-        '',
+        totalPotTidakMasuk ? totalPotTidakMasuk.toLocaleString('id-ID') : '0',
         totalPotTidakAbsenPagi ? totalPotTidakAbsenPagi.toLocaleString('id-ID') : '0',
         totalPotTidakAbsenSore ? totalPotTidakAbsenSore.toLocaleString('id-ID') : '0',
       ])
@@ -666,7 +674,7 @@ export default function Absen() {
           8: { halign: 'center' },
           9: { halign: 'right' },
           10: { halign: 'right' },
-          11: { halign: 'center' },
+          11: { halign: 'right' },
           12: { halign: 'right' },
           13: { halign: 'right' },
         },

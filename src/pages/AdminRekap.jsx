@@ -1,16 +1,49 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { get, set } from 'idb-keyval'
-import jsPDF from 'jspdf'
-import autoTable from 'jspdf-autotable'
+import XLSX from 'xlsx-js-style'
 import { sb } from '../supabase'
-import { kirimAbsen } from '../utils/absenClient'
 
-const fieldStyle = {
-  width: '100%',
-  padding: 8,
-  marginTop: 4,
-  boxSizing: 'border-box',
+const borderStyle = {
+  top: { style: 'thin', color: { rgb: '000000' } },
+  bottom: { style: 'thin', color: { rgb: '000000' } },
+  left: { style: 'thin', color: { rgb: '000000' } },
+  right: { style: 'thin', color: { rgb: '000000' } },
+}
+
+function applyBorders(ws) {
+  if (!ws['!ref']) return
+  const range = XLSX.utils.decode_range(ws['!ref'])
+  for (let r = range.s.r; r <= range.e.r; r++) {
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const addr = XLSX.utils.encode_cell({ r, c })
+      if (!ws[addr]) ws[addr] = { t: 's', v: '' }
+      const isNum = typeof ws[addr].v === 'number'
+      ws[addr].s = {
+        ...(ws[addr].s || {}),
+        border: borderStyle,
+        alignment: {
+          vertical: 'center',
+          horizontal: r < 2 ? 'center' : isNum ? 'right' : ws[addr].s?.alignment?.horizontal || 'left',
+        },
+        font: {
+          bold: r < 2,
+        },
+      }
+      if (isNum) {
+        ws[addr].z = '#,##0'
+      }
+    }
+  }
+}
+
+function formatJamWib(isoStr) {
+  if (!isoStr) return '-'
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(isoStr))
 }
 
 function toIsoDateOnly(val) {
@@ -29,26 +62,6 @@ function formatTanggalSlash(dateStr) {
   if (parts.length !== 3) return dateStr
   const [tahun, bulan, tanggal] = parts
   return `${tanggal}/${bulan}/${tahun}`
-}
-
-function formatJamWib(isoStr) {
-  if (!isoStr) return '-'
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Asia/Jakarta',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(new Date(isoStr))
-}
-
-function parseTimeToSec(timeStr, fallbackSec = 17 * 3600) {
-  if (!timeStr) return fallbackSec
-  const parts = String(timeStr).split(':')
-  const hh = Number(parts[0])
-  const mm = Number(parts[1] ?? 0)
-  const ss = Number(parts[2] ?? 0)
-  if (Number.isNaN(hh) || Number.isNaN(mm) || Number.isNaN(ss)) return fallbackSec
-  return hh * 3600 + mm * 60 + ss
 }
 
 function enumerateDatesInclusive(tglMulaiStr, tglSelesaiStr) {
@@ -71,656 +84,671 @@ function enumerateDatesInclusive(tglMulaiStr, tglSelesaiStr) {
   return dates
 }
 
-function formatNamaBulan(ym) {
-  if (!ym || !ym.includes('-')) return ym || '-'
-  const [tahun, bulan] = ym.split('-')
-  const namaBulan = [
-    'Januari',
-    'Februari',
-    'Maret',
-    'April',
-    'Mei',
-    'Juni',
-    'Juli',
-    'Agustus',
-    'September',
-    'Oktober',
-    'November',
-    'Desember',
-  ]
-  const idx = Number(bulan) - 1
-  return `${namaBulan[idx] || bulan} ${tahun}`
+function parseTimeToSec(timeStr, fallbackSec = 17 * 3600) {
+  if (!timeStr) return fallbackSec
+  const parts = String(timeStr).split(':')
+  const hh = Number(parts[0])
+  const mm = Number(parts[1] ?? 0)
+  const ss = Number(parts[2] ?? 0)
+  if (Number.isNaN(hh) || Number.isNaN(mm) || Number.isNaN(ss)) return fallbackSec
+  return hh * 3600 + mm * 60 + ss
 }
 
-export default function Absen() {
-  const navigate = useNavigate()
-  const videoRef = useRef(null)
-  const streamRef = useRef(null)
-
-  const [emp, setEmp] = useState(null)
-  const [branches, setBranches] = useState([])
-  const [branchId, setBranchId] = useState('')
-  const [note, setNote] = useState('')
-
-  // Mode simulasi untuk uji coba lintas hari, bulan, tahun, dan jam
-  const [simEnabled, setSimEnabled] = useState(false)
-  const [simDateTime, setSimDateTime] = useState('2026-12-14T08:15')
-
-  const [isDark, setIsDark] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : false
+function findEmployeeByKey(keyVal, empList) {
+  const raw = String(keyVal || '').trim()
+  if (!raw) return null
+  const lower = raw.toLowerCase()
+  return (
+    empList.find(
+      (e) =>
+        String(e.id || '').toLowerCase() === lower ||
+        String(e.auth_user_id || '').toLowerCase() === lower ||
+        String(e.nip || '').trim().toLowerCase() === lower ||
+        String(e.nama || '').trim().toLowerCase() === lower
+    ) || null
   )
-  const [izinForm, setIzinForm] = useState({
-    jenis: 'Sakit',
-    tanggal_mulai: '',
-    tanggal_selesai: '',
-    keterangan: '',
-  })
+}
 
-  // State untuk download rekap harian PDF per bulan
-  const currentMonthDefault = useMemo(() => {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Jakarta',
-      year: 'numeric',
-      month: '2-digit',
-    }).format(new Date())
-  }, [])
-  const [selectedMonth, setSelectedMonth] = useState(currentMonthDefault)
-  const [monthOptions, setMonthOptions] = useState([currentMonthDefault])
-  const [downloadingPdf, setDownloadingPdf] = useState(false)
+function getStatusCellStyle(statusText) {
+  const clean = String(statusText || '').trim().toLowerCase()
+  if (clean === 'terlambat acc') {
+    return {
+      fontWeight: 600,
+      color: 'green',
+      backgroundColor: '#f0fdf4',
+      border: '1px solid #86efac',
+    }
+  }
+  if (clean === 'terlambat') {
+    return {
+      fontWeight: 600,
+      color: 'crimson',
+      backgroundColor: '#fef2f2',
+      border: '1px solid #f87171',
+    }
+  }
+  if (clean === 'warning') {
+    return {
+      fontWeight: 600,
+      color: '#d97706',
+      backgroundColor: '#fffbeb',
+      border: '1px solid #fbbf24',
+    }
+  }
+  if (clean === 'lupa absen') {
+    return {
+      fontWeight: 600,
+      color: '#7c3aed',
+      backgroundColor: '#f5f3ff',
+      border: '1px solid #a78bfa',
+    }
+  }
+  if (clean === 'pulang cepat' || clean === 'pulang cepat acc') {
+    return {
+      fontWeight: 600,
+      color: clean === 'pulang cepat acc' ? 'green' : '#1d4ed8',
+      backgroundColor: clean === 'pulang cepat acc' ? '#f0fdf4' : '#eff6ff',
+      border: '1px solid #60a5fa',
+    }
+  }
+  if (clean === 'tidak absen') {
+    return {
+      fontWeight: 600,
+      color: '#9a3412',
+      backgroundColor: '#fff7ed',
+      border: '1px solid #fb923c',
+    }
+  }
+  return {}
+}
 
-  const [statusMsg, setStatusMsg] = useState('')
-  const [errorMsg, setErrorMsg] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+export default function AdminRekap() {
+  const navigate = useNavigate()
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = (e) => setIsDark(e.matches)
-    setIsDark(mq.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
+  const [currentUserEmp, setCurrentUserEmp] = useState(null)
+  const [att, setAtt] = useState([])
+  const [empList, setEmpList] = useState([])
+  const [lvAll, setLvAll] = useState([])
+  const [outFromSec, setOutFromSec] = useState(17 * 3600)
+  const [mode, setMode] = useState('harian')
+  const [loading, setLoading] = useState(false)
+  const [savingId, setSavingId] = useState(null)
+  const [errMsg, setErrMsg] = useState('')
 
-  async function refreshMonthOptions(employeeObj) {
-    if (!employeeObj?.id) return
-    const idCandidates = Array.from(
-      new Set([employeeObj.id, employeeObj.auth_user_id].filter(Boolean))
-    )
+  async function loadData() {
+    setLoading(true)
+    setErrMsg('')
 
-    const [{ data: attDates }, { data: lvDates }] = await Promise.all([
-      sb.from('attendance').select('tanggal').in('employee_id', idCandidates),
+    const {
+      data: { user },
+    } = await sb.auth.getUser()
+
+    if (user) {
+      const { data: me } = await sb
+        .from('employees')
+        .select('id, nama, nip, role')
+        .eq('auth_user_id', user.id)
+        .maybeSingle()
+      setCurrentUserEmp(me || null)
+    }
+
+    const [
+      { data: attData, error: attErr },
+      { data: lvData, error: lvErr },
+      { data: setData },
+      { data: empData },
+    ] = await Promise.all([
       sb
-        .from('leave_requests')
-        .select('tanggal_mulai, tanggal_selesai')
-        .in('employee_id', idCandidates),
+        .from('attendance')
+        .select('*, employees(id, auth_user_id, nama, nip, sisa_cuti), branches(nama)')
+        .order('tanggal', { ascending: true })
+        .order('masuk_at', { ascending: true }),
+      sb.from('leave_requests').select('*'),
+      sb.from('settings').select('out_from').maybeSingle(),
+      sb.from('employees').select('id, auth_user_id, nama, nip, sisa_cuti, branch_id, branches(nama)'),
     ])
 
-    const monthsSet = new Set([currentMonthDefault])
-    for (const row of attDates || []) {
-      const ym = toIsoDateOnly(row.tanggal).slice(0, 7)
-      if (ym) monthsSet.add(ym)
-    }
-    for (const lv of lvDates || []) {
-      for (const dt of enumerateDatesInclusive(lv.tanggal_mulai, lv.tanggal_selesai)) {
-        const ym = dt.slice(0, 7)
-        if (ym) monthsSet.add(ym)
-      }
+    setLoading(false)
+
+    if (attErr || lvErr) {
+      setErrMsg(attErr?.message || lvErr?.message || 'Gagal memuat data rekap')
+      return
     }
 
-    const sortedMonths = Array.from(monthsSet).sort((a, b) => b.localeCompare(a))
-    setMonthOptions(sortedMonths)
-    setSelectedMonth((prev) => (sortedMonths.includes(prev) ? prev : sortedMonths[0]))
+    setOutFromSec(parseTimeToSec(setData?.out_from, 17 * 3600))
+
+    const leaves = lvData || []
+    const sortedAtt = [...(attData || [])].sort((a, b) => {
+      const tglA = toIsoDateOnly(a.tanggal)
+      const tglB = toIsoDateOnly(b.tanggal)
+      if (tglA !== tglB) return tglA.localeCompare(tglB)
+      return String(a.masuk_at || '').localeCompare(String(b.masuk_at || ''))
+    })
+
+    setAtt(sortedAtt)
+    setEmpList(empData || [])
+    setLvAll(leaves)
   }
 
   useEffect(() => {
-    let mounted = true
+    loadData()
+  }, [])
 
-    async function loadInitial() {
+  const isAdmin1 = useMemo(() => {
+    if (!currentUserEmp) return true
+    const role = String(currentUserEmp.role || '').toLowerCase()
+    const nip = String(currentUserEmp.nip || '').trim()
+    return (
+      role === 'admin1' ||
+      role === 'admin_1' ||
+      role === 'admin' ||
+      role === 'superadmin' ||
+      nip === '1'
+    )
+  }, [currentUserEmp])
+
+  async function handleLateApproval(rowId, isApprove) {
+    setErrMsg('')
+    setSavingId(rowId)
+    try {
       const {
         data: { user },
       } = await sb.auth.getUser()
-      if (!user) return
 
-      const { data: empData, error: empErr } = await sb
-        .from('employees')
-        .select('id, auth_user_id, nama, nip, role, sisa_cuti, employee_branches(branch_id, branches(id, nama))')
-        .eq('auth_user_id', user.id)
-        .single()
+      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
+      const nextStatus = isApprove ? 'Terlambat ACC' : 'Terlambat'
 
-      if (empErr) {
-        if (mounted) setErrorMsg(empErr.message)
+      const { error } = await sb
+        .from('attendance')
+        .update({
+          approval_status: nextApproval,
+          status: nextStatus,
+          approved_by: user?.id || null,
+          approved_at: new Date().toISOString(),
+        })
+        .eq('id', rowId)
+
+      if (error) {
+        setErrMsg(error.message)
         return
       }
-
-      if (mounted && empData) {
-        setEmp(empData)
-        const list = (empData.employee_branches || [])
-          .map((x) => x.branches)
-          .filter((b) => b && b.id)
-
-        setBranches(list)
-
-        const savedBranch = await get('selected_branch_id')
-        if (savedBranch && list.some((b) => b.id === savedBranch)) {
-          setBranchId(savedBranch)
-        } else if (list[0]?.id) {
-          setBranchId(list[0].id)
-          await set('selected_branch_id', list[0].id)
-        } else {
-          setBranchId('')
-        }
-
-        await refreshMonthOptions(empData)
-      }
-    }
-
-    async function startCamera() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user' },
-          audio: false,
-        })
-        streamRef.current = stream
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream
-        }
-      } catch (_) {
-        if (mounted) {
-          setErrorMsg('Kamera gagal dibuka. Izinkan akses kamera di browser.')
-        }
-      }
-    }
-
-    loadInitial()
-    startCamera()
-
-    return () => {
-      mounted = false
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop())
-      }
-    }
-  }, [currentMonthDefault])
-
-  async function handleBranchChange(val) {
-    setErrorMsg('')
-    setBranchId(val)
-    if (val) {
-      await set('selected_branch_id', val)
-    }
-  }
-
-  async function handleAbsen(kind) {
-    setErrorMsg('')
-    setStatusMsg('')
-
-    const activeBranchId = branchId || branches[0]?.id || ''
-    if (!activeBranchId) {
-      setErrorMsg('Pilih cabang terlebih dahulu.')
-      return
-    }
-
-    setSubmitting(true)
-    try {
-      const res = await kirimAbsen({
-        kind,
-        branchId: activeBranchId,
-        videoEl: videoRef.current,
-        note,
-        simDateTime: simEnabled && simDateTime ? simDateTime : undefined,
-      })
-
-      if (kind === 'in') {
-        let baseMsg = 'Absen masuk berhasil. Tepat waktu.'
-        if (res?.status === 'Warning') {
-          baseMsg = 'Absen masuk berhasil. Warning.'
-        } else if ((res?.late || 0) > 0) {
-          baseMsg = `Absen masuk berhasil. Terlambat ${res.late} menit.`
-        }
-
-        if (res?.forgot_prev_out) {
-          setStatusMsg(`${baseMsg}\nLupa absen kemarin.`)
-        } else {
-          setStatusMsg(baseMsg)
-        }
-      } else {
-        const isEarly = Boolean(res?.early_out)
-        const isForgotIn = res?.status === 'Lupa Absen'
-        const baseOutMsg = isEarly ? 'Absen pulang cepat berhasil' : 'Absen pulang berhasil.'
-
-        if (isForgotIn) {
-          setStatusMsg(`${baseOutMsg}\nLupa absen pagi`)
-        } else {
-          setStatusMsg(baseOutMsg)
-        }
-      }
-
-      setNote('')
-      if (emp) await refreshMonthOptions(emp)
-    } catch (err) {
-      setErrorMsg(err?.message || 'Gagal memproses absen')
+      await loadData()
     } finally {
-      setSubmitting(false)
+      setSavingId(null)
     }
   }
 
-  async function handleIzinSubmit(e) {
-    e.preventDefault()
-    setErrorMsg('')
-    setStatusMsg('')
-    if (!emp?.id) {
-      setErrorMsg('Data pegawai belum termuat.')
-      return
+  async function handleEarlyOutApproval(rowId, isApprove) {
+    setErrMsg('')
+    setSavingId(rowId)
+    try {
+      const {
+        data: { user },
+      } = await sb.auth.getUser()
+
+      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
+      const nextStatus = isApprove ? 'Pulang Cepat ACC' : 'Pulang Cepat'
+
+      const { error } = await sb
+        .from('attendance')
+        .update({
+          early_out_approval: nextApproval,
+          early_out_status: nextStatus,
+          early_out_approved_by: user?.id || null,
+          early_out_approved_at: new Date().toISOString(),
+        })
+        .eq('id', rowId)
+
+      if (error) {
+        setErrMsg(error.message)
+        return
+      }
+      await loadData()
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  async function handleNoInApproval(rowId, isApprove) {
+    setErrMsg('')
+    setSavingId(rowId)
+    try {
+      const {
+        data: { user },
+      } = await sb.auth.getUser()
+
+      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
+      const nextStatus = isApprove ? 'Tidak Absen Pagi ACC' : 'Tidak Absen Pagi'
+
+      const { error } = await sb
+        .from('attendance')
+        .update({
+          no_in_approval: nextApproval,
+          no_in_status: nextStatus,
+          no_in_approved_by: user?.id || null,
+          no_in_approved_at: new Date().toISOString(),
+        })
+        .eq('id', rowId)
+
+      if (error) {
+        setErrMsg(error.message)
+        return
+      }
+      await loadData()
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  async function handleNoOutApproval(rowId, isApprove) {
+    setErrMsg('')
+    setSavingId(rowId)
+    try {
+      const {
+        data: { user },
+      } = await sb.auth.getUser()
+
+      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
+      const nextStatus = isApprove ? 'Tidak Absen Sore ACC' : 'Tidak Absen Sore'
+
+      const { error } = await sb
+        .from('attendance')
+        .update({
+          no_out_approval: nextApproval,
+          no_out_status: nextStatus,
+          no_out_approved_by: user?.id || null,
+          no_out_approved_at: new Date().toISOString(),
+        })
+        .eq('id', rowId)
+
+      if (error) {
+        setErrMsg(error.message)
+        return
+      }
+      await loadData()
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  function stat(rows = att) {
+    const total = rows.length
+    const terlambat = rows.filter(
+      (r) =>
+        ((r.late_minutes || 0) > 0 || String(r.status || '').toLowerCase().includes('terlambat')) &&
+        r.approval_status !== 'Disetujui' &&
+        String(r.status || '').toLowerCase() !== 'terlambat acc'
+    ).length
+    const offline = rows.filter((r) => r.sumber === 'offline').length
+    return { total, terlambat, offline }
+  }
+
+  const harianRows = useMemo(() => {
+    const resolveEmpId = (val) => {
+      const found = findEmployeeByKey(val, empList)
+      return found ? String(found.id) : String(val || '').trim()
     }
 
-    const { error } = await sb.from('leave_requests').insert({
-      employee_id: emp.id,
-      jenis: izinForm.jenis,
-      tanggal_mulai: izinForm.tanggal_mulai,
-      tanggal_selesai: izinForm.tanggal_selesai,
-      keterangan: izinForm.keterangan,
-      status: 'Menunggu',
+    const existingKeys = new Set(
+      att.map((r) => `${resolveEmpId(r.employees?.id || r.employee_id)}__${toIsoDateOnly(r.tanggal)}`)
+    )
+
+    const syntheticLeaveRecords = []
+    for (const l of lvAll) {
+      const statusIzin = String(l.status || '').trim().toLowerCase()
+      if (statusIzin === 'ditolak') continue
+      const dates = enumerateDatesInclusive(l.tanggal_mulai, l.tanggal_selesai)
+      const empInfo = findEmployeeByKey(l.employee_id, empList)
+      const canonicalEmpId = empInfo ? String(empInfo.id) : String(l.employee_id || '').trim()
+
+      for (const dt of dates) {
+        const key = `${canonicalEmpId}__${dt}`
+        if (!existingKeys.has(key)) {
+          existingKeys.add(key)
+          syntheticLeaveRecords.push({
+            id: `leave-${l.id}-${dt}`,
+            employee_id: canonicalEmpId,
+            branch_id: empInfo?.branch_id || '',
+            tanggal: dt,
+            masuk_at: null,
+            pulang_at: null,
+            late_minutes: 0,
+            status: '',
+            approval_status: '',
+            early_out_status: '',
+            early_out_approval: '',
+            no_in_status: '',
+            no_in_approval: '',
+            no_out_status: '',
+            no_out_approval: '',
+            employees: empInfo
+              ? {
+                  id: empInfo.id,
+                  auth_user_id: empInfo.auth_user_id,
+                  nama: empInfo.nama,
+                  nip: empInfo.nip,
+                  sisa_cuti: empInfo.sisa_cuti,
+                }
+              : null,
+            branches: empInfo?.branches || null,
+            _isSyntheticLeave: true,
+          })
+        }
+      }
+    }
+
+    const mergedAtt = [...att, ...syntheticLeaveRecords].sort((a, b) => {
+      const tglA = toIsoDateOnly(a.tanggal)
+      const tglB = toIsoDateOnly(b.tanggal)
+      if (tglA !== tglB) return tglA.localeCompare(tglB)
+      return String(a.masuk_at || '').localeCompare(String(b.masuk_at || ''))
     })
 
-    if (error) {
-      setErrorMsg(error.message)
-    } else {
-      setStatusMsg('Pengajuan ijin berhasil dikirim.')
-      setIzinForm({
-        jenis: 'Sakit',
-        tanggal_mulai: '',
-        tanggal_selesai: '',
-        keterangan: '',
+    return mergedAtt.map((r) => {
+      const tgl = toIsoDateOnly(r.tanggal)
+      const empInfo = r.employees || findEmployeeByKey(r.employee_id, empList)
+      const rowEmpId = resolveEmpId(empInfo?.id || r.employee_id)
+
+      const izinHariIni = lvAll.find((l) => {
+        const mulai = toIsoDateOnly(l.tanggal_mulai)
+        const selesai = toIsoDateOnly(l.tanggal_selesai || l.tanggal_mulai)
+        const statusIzin = String(l.status || '').trim().toLowerCase()
+        const leaveEmpId = resolveEmpId(l.employee_id)
+        return (
+          leaveEmpId === rowEmpId &&
+          statusIzin !== 'ditolak' &&
+          tgl >= mulai &&
+          tgl <= selesai
+        )
       })
-      await refreshMonthOptions(emp)
-    }
-  }
 
-  async function handleDownloadRekapPdf() {
-    setErrorMsg('')
-    if (!emp?.id) {
-      setErrorMsg('Data pegawai belum termuat.')
-      return
-    }
-    if (!selectedMonth) {
-      setErrorMsg('Pilih bulan terlebih dahulu.')
-      return
-    }
+      const jenisIzin = String(izinHariIni?.jenis || '').trim()
+      const isSakit = jenisIzin.toLowerCase() === 'sakit'
+      const isPerjadin =
+        jenisIzin.toLowerCase() === 'perjalanan dinas' ||
+        jenisIzin.toLowerCase() === 'perjadin'
+      const isTidakMasukIjin = jenisIzin.toLowerCase() === 'tidak masuk'
+      const isCuti = jenisIzin.toLowerCase() === 'cuti'
+      const adaIzin = isSakit || isPerjadin || isCuti
 
-    setDownloadingPdf(true)
-    try {
-      const idCandidates = Array.from(new Set([emp.id, emp.auth_user_id].filter(Boolean)))
-      const [yearStr, monthStr] = selectedMonth.split('-')
-      const lastDay = new Date(Number(yearStr), Number(monthStr), 0).getDate()
-      const startDate = `${selectedMonth}-01`
-      const endDate = `${selectedMonth}-${String(lastDay).padStart(2, '0')}`
+      const jamMasuk = formatJamWib(r.masuk_at)
+      const jamPulang = formatJamWib(r.pulang_at)
 
-      const [{ data: attData, error: attErr }, { data: lvData, error: lvErr }, { data: setData }] =
-        await Promise.all([
-          sb
-            .from('attendance')
-            .select('*, branches(nama)')
-            .in('employee_id', idCandidates)
-            .gte('tanggal', startDate)
-            .lte('tanggal', endDate)
-            .order('tanggal', { ascending: true })
-            .order('masuk_at', { ascending: true }),
-          sb.from('leave_requests').select('*').in('employee_id', idCandidates),
-          sb.from('settings').select('out_from').maybeSingle(),
-        ])
+      const rawStatus = String(r.status || '').trim()
+      const statusLower = rawStatus.toLowerCase()
+      const approvalLower = String(r.approval_status || '').trim().toLowerCase()
 
-      if (attErr || lvErr) {
-        setErrorMsg(attErr?.message || lvErr?.message || 'Gagal mengambil data rekap harian.')
-        return
-      }
+      const isLateRecord =
+        (r.late_minutes || 0) > 0 ||
+        statusLower === 'terlambat' ||
+        statusLower === 'terlambat acc'
 
-      const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
-      const leaves = (lvData || []).filter(
-        (l) => String(l.status || '').trim().toLowerCase() !== 'ditolak'
-      )
+      const isApprovedLate =
+        isLateRecord && (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
 
-      const existingDates = new Set(
-        (attData || []).map((r) => toIsoDateOnly(r.tanggal))
-      )
-      const defaultBranchName =
-        branches.find((b) => b.id === branchId)?.nama || branches[0]?.nama || '-'
+      const isUnapprovedLate = isLateRecord && !isApprovedLate
 
-      const syntheticLeaveRows = []
-      for (const l of leaves) {
-        const dates = enumerateDatesInclusive(l.tanggal_mulai, l.tanggal_selesai)
-        for (const dt of dates) {
-          if (dt.startsWith(selectedMonth) && !existingDates.has(dt)) {
-            existingDates.add(dt)
-            syntheticLeaveRows.push({
-              id: `leave-${l.id}-${dt}`,
-              tanggal: dt,
-              masuk_at: null,
-              pulang_at: null,
-              late_minutes: 0,
-              status: '',
-              approval_status: '',
-              early_out_status: '',
-              early_out_approval: '',
-              no_in_status: '',
-              no_in_approval: '',
-              no_out_status: '',
-              no_out_approval: '',
-              branches: { nama: defaultBranchName },
-            })
-          }
+      const isLupaAbsenPagi =
+        !adaIzin &&
+        !isTidakMasukIjin &&
+        !r.masuk_at &&
+        (Boolean(r.pulang_at) || statusLower === 'lupa absen')
+
+      const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIjin
+      const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIjin
+      const tidakMasuk = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIjin
+
+      const noInStatusLower = String(r.no_in_status || '').trim().toLowerCase()
+      const noInApprovalLower = String(r.no_in_approval || '').trim().toLowerCase()
+      const isNoInRecord =
+        tidakAbsenPagi ||
+        noInStatusLower === 'tidak absen pagi' ||
+        noInStatusLower === 'tidak absen pagi acc'
+      const isApprovedNoIn =
+        isNoInRecord &&
+        (noInApprovalLower === 'disetujui' || noInStatusLower === 'tidak absen pagi acc')
+      const isUnapprovedNoIn = tidakAbsenPagi && !isApprovedNoIn
+
+      const noOutStatusLower = String(r.no_out_status || '').trim().toLowerCase()
+      const noOutApprovalLower = String(r.no_out_approval || '').trim().toLowerCase()
+      const isNoOutRecord =
+        tidakAbsenSore ||
+        noOutStatusLower === 'tidak absen sore' ||
+        noOutStatusLower === 'tidak absen sore acc'
+      const isApprovedNoOut =
+        isNoOutRecord &&
+        (noOutApprovalLower === 'disetujui' || noOutStatusLower === 'tidak absen sore acc')
+      const isUnapprovedNoOut = tidakAbsenSore && !isApprovedNoOut
+
+      let statusMasuk = ''
+      if (r.masuk_at) {
+        if (isApprovedLate) {
+          statusMasuk = 'Terlambat ACC'
+        } else if (isUnapprovedLate) {
+          statusMasuk = 'Terlambat'
+        } else if (statusLower === 'warning') {
+          statusMasuk = 'Warning'
+        } else {
+          statusMasuk = ''
         }
+      } else if (isLupaAbsenPagi) {
+        statusMasuk = 'Lupa Absen'
       }
 
-      const merged = [...(attData || []), ...syntheticLeaveRows].sort((a, b) => {
-        const tglA = toIsoDateOnly(a.tanggal)
-        const tglB = toIsoDateOnly(b.tanggal)
-        if (tglA !== tglB) return tglA.localeCompare(tglB)
-        return String(a.masuk_at || '').localeCompare(String(b.masuk_at || ''))
-      })
-
-      if (merged.length === 0) {
-        setErrorMsg(`Tidak ada data absensi pada bulan ${formatNamaBulan(selectedMonth)}.`)
-        return
-      }
-
-      let totalSakit = 0
-      let totalPerjadin = 0
-      let totalCuti = 0
-      let totalPotTerlambat = 0
-      let totalPotPulangCepat = 0
-      let totalPotTidakMasuk = 0
-      let totalPotTidakAbsenPagi = 0
-      let totalPotTidakAbsenSore = 0
-
-      const bodyRows = merged.map((r) => {
-        const tgl = toIsoDateOnly(r.tanggal)
-        const izinHariIni = leaves.find((l) => {
-          const mulai = toIsoDateOnly(l.tanggal_mulai)
-          const selesai = toIsoDateOnly(l.tanggal_selesai || l.tanggal_mulai)
-          return tgl >= mulai && tgl <= selesai
+      let jamPulangDetik = null
+      if (r.pulang_at) {
+        const partsWib = new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Jakarta',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: false,
         })
+          .format(new Date(r.pulang_at))
+          .split(':')
+        jamPulangDetik =
+          Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
+      }
 
-        const jenisIzin = String(izinHariIni?.jenis || '').trim().toLowerCase()
-        const isSakit = jenisIzin === 'sakit'
-        const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
-        const isCuti = jenisIzin === 'cuti'
-        const isTidakMasukIzin = jenisIzin === 'tidak masuk'
-        const adaIzin = isSakit || isPerjadin || isCuti
+      const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
+      const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
 
-        const rawStatus = String(r.status || '').trim()
-        const statusLower = rawStatus.toLowerCase()
-        const approvalLower = String(r.approval_status || '').trim().toLowerCase()
+      const isEarlyOutRecord =
+        !adaIzin &&
+        !isTidakMasukIjin &&
+        ((jamPulangDetik !== null && jamPulangDetik < outFromSec) ||
+          earlyStatusLower === 'pulang cepat' ||
+          earlyStatusLower === 'pulang cepat acc')
 
-        const isLateRecord =
-          (r.late_minutes || 0) > 0 ||
-          statusLower === 'terlambat' ||
-          statusLower === 'terlambat acc'
-        const isApprovedLate =
-          isLateRecord && (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
-        const isUnapprovedLate = isLateRecord && !isApprovedLate
+      const isApprovedEarlyOut =
+        isEarlyOutRecord &&
+        (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
 
-        const isLupaAbsenPagi =
-          !adaIzin &&
-          !isTidakMasukIzin &&
-          !r.masuk_at &&
-          (Boolean(r.pulang_at) || statusLower === 'lupa absen')
+      const isUnapprovedEarlyOut = isEarlyOutRecord && !isApprovedEarlyOut
 
-        const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIzin
-        const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIzin
-        const tidakMasuk = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIzin
+      const statusPulang = tidakAbsenSore
+        ? 'Tidak absen'
+        : isEarlyOutRecord
+          ? 'Pulang cepat'
+          : ''
 
-        const noInStatusLower = String(r.no_in_status || '').trim().toLowerCase()
-        const noInApprovalLower = String(r.no_in_approval || '').trim().toLowerCase()
-        const isNoInRecord =
-          tidakAbsenPagi ||
-          noInStatusLower === 'tidak absen pagi' ||
-          noInStatusLower === 'tidak absen pagi acc'
-        const isApprovedNoIn =
-          isNoInRecord &&
-          (noInApprovalLower === 'disetujui' || noInStatusLower === 'tidak absen pagi acc')
-        const isUnapprovedNoIn = tidakAbsenPagi && !isApprovedNoIn
+      const potTidakAbsenPagiVal = isUnapprovedNoIn ? 5000 : ''
+      const potPulangCepatVal = isUnapprovedEarlyOut ? 10000 : ''
+      const potTidakAbsenSoreVal = isUnapprovedNoOut ? 5000 : ''
+      const potTidakMasukVal = tidakMasuk ? 50000 : ''
 
-        const noOutStatusLower = String(r.no_out_status || '').trim().toLowerCase()
-        const noOutApprovalLower = String(r.no_out_approval || '').trim().toLowerCase()
-        const isNoOutRecord =
-          tidakAbsenSore ||
-          noOutStatusLower === 'tidak absen sore' ||
-          noOutStatusLower === 'tidak absen sore acc'
-        const isApprovedNoOut =
-          isNoOutRecord &&
-          (noOutApprovalLower === 'disetujui' || noOutStatusLower === 'tidak absen sore acc')
-        const isUnapprovedNoOut = tidakAbsenSore && !isApprovedNoOut
+      return {
+        id: r.id,
+        canApproveDb: !r._isSyntheticLeave,
+        tanggal: formatTanggalSlash(r.tanggal),
+        nip: empInfo?.nip ?? '-',
+        pegawai: empInfo?.nama || r.employee_id || '-',
+        cabang: r.branches?.nama || r.branch_id || '-',
+        masukJam: jamMasuk,
+        masukStatus: statusMasuk,
+        isLateRecord,
+        isApprovedLate,
+        approvalStatus: r.approval_status || '',
+        pulangJam: jamPulang,
+        pulangStatus: statusPulang,
+        isEarlyOutRecord,
+        isApprovedEarlyOut,
+        isNoInRecord,
+        isApprovedNoIn,
+        isNoOutRecord,
+        isApprovedNoOut,
+        ijinSakit: isSakit ? 1 : '',
+        ijinPerjadin: isPerjadin ? 1 : '',
+        ijinTidakMasuk: isTidakMasukIjin ? 1 : '',
+        ijinCuti: isCuti ? 1 : '',
+        sisaCuti: empInfo?.sisa_cuti ?? '',
+        potTerlambat: isUnapprovedLate ? 10000 : '',
+        potPulangCepat: potPulangCepatVal,
+        potTidakMasuk: potTidakMasukVal,
+        potTidakAbsenPagi: potTidakAbsenPagiVal,
+        potTidakAbsenSore: potTidakAbsenSoreVal,
+      }
+    })
+  }, [att, empList, lvAll, outFromSec])
 
-        let statusMasuk = ''
-        if (r.masuk_at) {
-          if (isApprovedLate) statusMasuk = 'Terlambat ACC'
-          else if (isUnapprovedLate) statusMasuk = 'Terlambat'
-          else if (statusLower === 'warning') statusMasuk = 'Warning'
-        } else if (isLupaAbsenPagi) {
-          statusMasuk = 'Lupa Absen'
+  const rekapRows = useMemo(() => {
+    if (mode === 'harian') return harianRows
+
+    if (mode === 'bulanan') {
+      const map = new Map()
+      for (const r of att) {
+        const bulan = toIsoDateOnly(r.tanggal).slice(0, 7) || '-'
+        const cur = map.get(bulan) || {
+          bulan,
+          jumlah_absen: 0,
+          terlambat: 0,
+          offline: 0,
         }
+        cur.jumlah_absen += 1
+        const statusLower = String(r.status || '').toLowerCase()
+        const isUnapprovedLate =
+          ((r.late_minutes || 0) > 0 || statusLower.includes('terlambat')) &&
+          r.approval_status !== 'Disetujui' &&
+          statusLower !== 'terlambat acc'
+        if (isUnapprovedLate) cur.terlambat += 1
+        if (r.sumber === 'offline') cur.offline += 1
+        map.set(bulan, cur)
+      }
+      return Array.from(map.values())
+    }
 
-        let jamPulangDetik = null
-        if (r.pulang_at) {
-          const partsWib = new Intl.DateTimeFormat('en-GB', {
-            timeZone: 'Asia/Jakarta',
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-            hour12: false,
-          })
-            .format(new Date(r.pulang_at))
-            .split(':')
-          jamPulangDetik =
-            Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
-        }
+    const map = new Map()
+    for (const r of att) {
+      const nip = r.employees?.nip || '-'
+      const nama = r.employees?.nama || r.employee_id || '-'
+      const key = `${nip}__${nama}`
+      const cur = map.get(key) || {
+        nip,
+        nama,
+        hadir: 0,
+        terlambat: 0,
+        offline: 0,
+      }
+      cur.hadir += 1
+      const statusLower = String(r.status || '').toLowerCase()
+      const isUnapprovedLate =
+        ((r.late_minutes || 0) > 0 || statusLower.includes('terlambat')) &&
+        r.approval_status !== 'Disetujui' &&
+        statusLower !== 'terlambat acc'
+      if (isUnapprovedLate) cur.terlambat += 1
+      if (r.sumber === 'offline') cur.offline += 1
+      map.set(key, cur)
+    }
+    return Array.from(map.values())
+  }, [att, harianRows, mode])
 
-        const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
-        const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
-        const isEarlyOutRecord =
-          !adaIzin &&
-          !isTidakMasukIzin &&
-          ((jamPulangDetik !== null && jamPulangDetik < outFromSec) ||
-            earlyStatusLower === 'pulang cepat' ||
-            earlyStatusLower === 'pulang cepat acc')
-        const isApprovedEarlyOut =
-          isEarlyOutRecord &&
-          (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
-        const isUnapprovedEarlyOut = isEarlyOutRecord && !isApprovedEarlyOut
-
-        const statusPulang = tidakAbsenSore
-          ? 'Tidak absen'
-          : isEarlyOutRecord
-            ? 'Pulang cepat'
-            : ''
-
-        const potTerlambat = isUnapprovedLate ? 10000 : 0
-        const potPulangCepat = isUnapprovedEarlyOut ? 10000 : 0
-        const potTidakMasuk = tidakMasuk ? 50000 : 0
-        const potTidakAbsenPagi = isUnapprovedNoIn ? 5000 : 0
-        const potTidakAbsenSore = isUnapprovedNoOut ? 5000 : 0
-
-        if (isSakit) totalSakit += 1
-        if (isPerjadin) totalPerjadin += 1
-        if (isCuti) totalCuti += 1
-        totalPotTerlambat += potTerlambat
-        totalPotPulangCepat += potPulangCepat
-        totalPotTidakMasuk += potTidakMasuk
-        totalPotTidakAbsenPagi += potTidakAbsenPagi
-        totalPotTidakAbsenSore += potTidakAbsenSore
-
-        return [
-          formatTanggalSlash(r.tanggal),
-          r.branches?.nama || defaultBranchName,
-          formatJamWib(r.masuk_at),
-          statusMasuk,
-          formatJamWib(r.pulang_at),
-          statusPulang,
-          isSakit ? '1' : '',
-          isPerjadin ? '1' : '',
-          isCuti ? '1' : '',
-          potTerlambat ? potTerlambat.toLocaleString('id-ID') : '',
-          potPulangCepat ? potPulangCepat.toLocaleString('id-ID') : '',
-          potTidakMasuk ? potTidakMasuk.toLocaleString('id-ID') : '',
-          potTidakAbsenPagi ? potTidakAbsenPagi.toLocaleString('id-ID') : '',
-          potTidakAbsenSore ? potTidakAbsenSore.toLocaleString('id-ID') : '',
-        ]
-      })
-
-      const totalKeseluruhanPotongan =
-        totalPotTerlambat +
-        totalPotPulangCepat +
-        totalPotTidakMasuk +
-        totalPotTidakAbsenPagi +
-        totalPotTidakAbsenSore
-
-      bodyRows.push([
-        'TOTAL',
+  function handleExportExcel() {
+    if (mode === 'harian') {
+      const header1 = [
+        'Tanggal',
+        'NIP',
+        'Pegawai',
+        'Cabang',
+        'Masuk',
+        '',
+        'Pulang',
+        '',
+        'Ijin',
+        '',
+        '',
+        '',
+        'Sisa Cuti',
+        'Potongan',
         '',
         '',
         '',
         '',
+      ]
+      const header2 = [
         '',
-        totalSakit ? String(totalSakit) : '0',
-        totalPerjadin ? String(totalPerjadin) : '0',
-        totalCuti ? String(totalCuti) : '0',
-        totalPotTerlambat ? totalPotTerlambat.toLocaleString('id-ID') : '0',
-        totalPotPulangCepat ? totalPotPulangCepat.toLocaleString('id-ID') : '0',
-        totalPotTidakMasuk ? totalPotTidakMasuk.toLocaleString('id-ID') : '0',
-        totalPotTidakAbsenPagi ? totalPotTidakAbsenPagi.toLocaleString('id-ID') : '0',
-        totalPotTidakAbsenSore ? totalPotTidakAbsenSore.toLocaleString('id-ID') : '0',
+        '',
+        '',
+        '',
+        'Jam',
+        'Status',
+        'Jam',
+        'Status',
+        'Sakit',
+        'Perjalanan Dinas',
+        'Tidak masuk',
+        'Cuti',
+        '',
+        'Terlambat',
+        'Pulang cepat',
+        'Tidak masuk',
+        'Tidak Absen Pagi',
+        'Tidak Absen Sore',
+      ]
+      const rows = harianRows.map((r) => [
+        r.tanggal,
+        r.nip,
+        r.pegawai,
+        r.cabang,
+        r.masukJam,
+        r.masukStatus,
+        r.pulangJam,
+        r.pulangStatus,
+        r.ijinSakit,
+        r.ijinPerjadin,
+        r.ijinTidakMasuk,
+        r.ijinCuti,
+        r.sisaCuti,
+        r.potTerlambat,
+        r.potPulangCepat,
+        r.potTidakMasuk,
+        r.potTidakAbsenPagi,
+        r.potTidakAbsenSore,
       ])
 
-      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
-      doc.setFontSize(13)
-      doc.setFont('helvetica', 'bold')
-      doc.text('REKAP HARIAN ABSENSI KARYAWAN', 14, 14)
-
-      const labelX = 14
-      const colonX = 38
-      const valueX = 41
-
-      const headerItems = [
-        { label: 'Nama', value: emp.nama || '-' },
-        { label: 'NIP', value: emp.nip || '-' },
-        { label: 'Periode', value: formatNamaBulan(selectedMonth) },
-        {
-          label: 'Sisa Cuti',
-          value: `${emp.sisa_cuti ?? '-'}   |   Total Potongan: Rp ${totalKeseluruhanPotongan.toLocaleString('id-ID')}`,
-        },
+      const ws = XLSX.utils.aoa_to_sheet([header1, header2, ...rows])
+      ws['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
+        { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } },
+        { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } },
+        { s: { r: 0, c: 3 }, e: { r: 1, c: 3 } },
+        { s: { r: 0, c: 4 }, e: { r: 0, c: 5 } },
+        { s: { r: 0, c: 6 }, e: { r: 0, c: 7 } },
+        { s: { r: 0, c: 8 }, e: { r: 0, c: 11 } },
+        { s: { r: 0, c: 12 }, e: { r: 1, c: 12 } },
+        { s: { r: 0, c: 13 }, e: { r: 0, c: 17 } },
       ]
-
-      doc.setFontSize(9.5)
-      headerItems.forEach((item, idx) => {
-        const y = 21 + idx * 5
-        doc.setFont('helvetica', 'normal')
-        doc.text(item.label, labelX, y)
-        doc.text(':', colonX, y)
-        doc.text(String(item.value), valueX, y)
-      })
-
-      autoTable(doc, {
-        startY: 44,
-        theme: 'grid',
-        styles: {
-          fontSize: 8,
-          cellPadding: 2,
-          lineColor: [0, 0, 0],
-          lineWidth: 0.1,
-          textColor: [20, 20, 20],
-        },
-        headStyles: {
-          fillColor: [235, 238, 242],
-          textColor: [0, 0, 0],
-          fontStyle: 'bold',
-          halign: 'center',
-          valign: 'middle',
-        },
-        head: [
-          [
-            { content: 'Tanggal', rowSpan: 2 },
-            { content: 'Cabang', rowSpan: 2 },
-            { content: 'Masuk', colSpan: 2 },
-            { content: 'Pulang', colSpan: 2 },
-            { content: 'Ijin', colSpan: 3 },
-            { content: 'Potongan (Rp)', colSpan: 5 },
-          ],
-          [
-            'Jam',
-            'Status',
-            'Jam',
-            'Status',
-            'Sakit',
-            'Perjadin',
-            'Cuti',
-            'Terlambat',
-            'Pulang Cepat',
-            'Tidak Masuk',
-            'Tdk Absen Pagi',
-            'Tdk Absen Sore',
-          ],
-        ],
-        body: bodyRows,
-        columnStyles: {
-          0: { halign: 'center' },
-          2: { halign: 'center' },
-          3: { halign: 'center' },
-          4: { halign: 'center' },
-          5: { halign: 'center' },
-          6: { halign: 'center' },
-          7: { halign: 'center' },
-          8: { halign: 'center' },
-          9: { halign: 'right' },
-          10: { halign: 'right' },
-          11: { halign: 'right' },
-          12: { halign: 'right' },
-          13: { halign: 'right' },
-        },
-        didParseCell(data) {
-          if (data.section === 'body') {
-            const isTotalRow = data.row.index === bodyRows.length - 1
-            if (isTotalRow) {
-              data.cell.styles.fontStyle = 'bold'
-              data.cell.styles.fillColor = [243, 244, 246]
-              return
-            }
-            const val = String(data.cell.raw || '').trim().toLowerCase()
-            if (data.column.index === 3 || data.column.index === 5) {
-              if (val === 'terlambat') {
-                data.cell.styles.textColor = [220, 38, 38]
-                data.cell.styles.fontStyle = 'bold'
-              } else if (val === 'terlambat acc' || val === 'pulang cepat acc') {
-                data.cell.styles.textColor = [22, 163, 74]
-                data.cell.styles.fontStyle = 'bold'
-              } else if (val === 'warning') {
-                data.cell.styles.textColor = [217, 119, 6]
-                data.cell.styles.fontStyle = 'bold'
-              } else if (val === 'lupa absen') {
-                data.cell.styles.textColor = [124, 58, 237]
-                data.cell.styles.fontStyle = 'bold'
-              } else if (val === 'pulang cepat') {
-                data.cell.styles.textColor = [29, 78, 216]
-                data.cell.styles.fontStyle = 'bold'
-              } else if (val === 'tidak absen') {
-                data.cell.styles.textColor = [154, 52, 18]
-                data.cell.styles.fontStyle = 'bold'
-              }
-            }
-          }
-        },
-      })
-
-      const safeName = String(emp.nama || 'pegawai')
-        .trim()
-        .replace(/[^a-zA-Z0-9_-]+/g, '_')
-      doc.save(`Rekap_Harian_${safeName}_${selectedMonth}.pdf`)
-    } catch (err) {
-      setErrorMsg(err?.message || 'Gagal membuat PDF rekap harian.')
-    } finally {
-      setDownloadingPdf(false)
+      applyBorders(ws)
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, ws, 'Rekap')
+      XLSX.writeFile(wb, 'rekap-absensi-harian.xlsx')
+      return
     }
+
+    const ws = XLSX.utils.json_to_sheet(rekapRows)
+    applyBorders(ws)
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Rekap')
+    XLSX.writeFile(wb, `rekap-absensi-${mode}.xlsx`)
   }
 
   async function handleLogout() {
@@ -728,229 +756,283 @@ export default function Absen() {
     navigate('/login', { replace: true })
   }
 
-  const statusColor =
-    statusMsg.includes('Warning') ||
-    statusMsg.includes('Lupa absen pagi') ||
-    statusMsg.includes('Pulang cepat') ||
-    statusMsg.includes('pulang cepat') ||
-    statusMsg.includes('Lupa absen kemarin')
-      ? '#d97706'
-      : statusMsg.includes('Terlambat')
-        ? 'crimson'
-        : 'green'
+  const ringkasan = stat(att)
 
   return (
-    <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
+    <div style={{ maxWidth: 1650, margin: '0 auto', padding: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ textAlign: 'left' }}>
-          <h2 style={{ margin: 0, textAlign: 'left' }}>Absensi Karyawan</h2>
-          <small
-            style={{
-              display: 'block',
-              margin: 0,
-              paddingLeft: 0,
-              textAlign: 'left',
-              width: '100%',
-            }}
-          >
-            {emp ? `${emp.nama} / ${emp.nip || '-'}` : 'Memuat profil...'}
+        <div>
+          <h2 style={{ margin: 0 }}>Dashboard Admin - Rekap Absensi</h2>
+          <small>
+            Total: <strong>{ringkasan.total}</strong> | Terlambat: <strong>{ringkasan.terlambat}</strong> |
+            Offline: <strong>{ringkasan.offline}</strong>
           </small>
         </div>
         <button onClick={handleLogout}>Keluar</button>
       </div>
 
-      {statusMsg && (
-        <p style={{ color: statusColor, fontWeight: 600, whiteSpace: 'pre-line' }}>
-          {statusMsg}
-        </p>
+      {loading && <p>Memuat data...</p>}
+      {errMsg && <p style={{ color: 'crimson', fontWeight: 600 }}>{errMsg}</p>}
+
+      <div style={{ display: 'flex', gap: 8, margin: '14px 0', flexWrap: 'wrap' }}>
+        <button onClick={() => setMode('harian')} disabled={mode === 'harian'}>
+          Harian
+        </button>
+        <button onClick={() => setMode('bulanan')} disabled={mode === 'bulanan'}>
+          Bulanan
+        </button>
+        <button onClick={() => setMode('rekap_karyawan')} disabled={mode === 'rekap_karyawan'}>
+          Rekap Karyawan
+        </button>
+        <button onClick={handleExportExcel}>Ekspor Excel (.xlsx)</button>
+        <button onClick={loadData}>Muat Ulang</button>
+      </div>
+
+      {mode === 'harian' && (
+        <div style={{ overflowX: 'auto' }}>
+          <table
+            border="1"
+            cellPadding="6"
+            style={{ borderCollapse: 'collapse', width: '100%', whiteSpace: 'nowrap' }}
+          >
+            <thead>
+              <tr>
+                <th rowSpan="2">Tanggal</th>
+                <th rowSpan="2">NIP</th>
+                <th rowSpan="2">Pegawai</th>
+                <th rowSpan="2">Cabang</th>
+                <th colSpan="2">Masuk</th>
+                <th colSpan="2">Pulang</th>
+                <th colSpan="4">Ijin</th>
+                <th rowSpan="2">Sisa Cuti</th>
+                <th colSpan="5">Potongan</th>
+                {isAdmin1 && <th colSpan="4">ACC</th>}
+              </tr>
+              <tr>
+                <th>Jam</th>
+                <th>Status</th>
+                <th>Jam</th>
+                <th>Status</th>
+                <th>Sakit</th>
+                <th>Perjalanan Dinas</th>
+                <th>Tidak masuk</th>
+                <th>Cuti</th>
+                <th>Terlambat</th>
+                <th>Pulang cepat</th>
+                <th>Tidak masuk</th>
+                <th>Tidak Absen Pagi</th>
+                <th>Tidak Absen Sore</th>
+                {isAdmin1 && <th>Terlambat</th>}
+                {isAdmin1 && <th>Pulang Cepat</th>}
+                {isAdmin1 && <th>Tidak Absen Pagi</th>}
+                {isAdmin1 && <th>Tidak Absen Sore</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {harianRows.length === 0 ? (
+                <tr>
+                  <td colSpan={isAdmin1 ? 22 : 18} style={{ textAlign: 'center' }}>
+                    Belum ada data absensi.
+                  </td>
+                </tr>
+              ) : (
+                harianRows.map((r) => (
+                  <tr key={r.id}>
+                    <td style={{ textAlign: 'center' }}>{r.tanggal}</td>
+                    <td style={{ textAlign: 'right' }}>{r.nip}</td>
+                    <td>{r.pegawai}</td>
+                    <td>{r.cabang}</td>
+                    <td style={{ textAlign: 'center' }}>{r.masukJam}</td>
+                    <td style={{ textAlign: 'center', ...getStatusCellStyle(r.masukStatus) }}>
+                      {r.masukStatus}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>{r.pulangJam}</td>
+                    <td style={{ textAlign: 'center', ...getStatusCellStyle(r.pulangStatus) }}>
+                      {r.pulangStatus}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>{r.ijinSakit}</td>
+                    <td style={{ textAlign: 'center' }}>{r.ijinPerjadin}</td>
+                    <td style={{ textAlign: 'center' }}>{r.ijinTidakMasuk}</td>
+                    <td style={{ textAlign: 'center' }}>{r.ijinCuti}</td>
+                    <td style={{ textAlign: 'center' }}>{r.sisaCuti}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      {r.potTerlambat ? Number(r.potTerlambat).toLocaleString('id-ID') : ''}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      {r.potPulangCepat ? Number(r.potPulangCepat).toLocaleString('id-ID') : ''}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      {r.potTidakMasuk ? Number(r.potTidakMasuk).toLocaleString('id-ID') : ''}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      {r.potTidakAbsenPagi ? Number(r.potTidakAbsenPagi).toLocaleString('id-ID') : ''}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      {r.potTidakAbsenSore ? Number(r.potTidakAbsenSore).toLocaleString('id-ID') : ''}
+                    </td>
+                    {isAdmin1 && (
+                      <td style={{ textAlign: 'center' }}>
+                        {r.isLateRecord && r.canApproveDb ? (
+                          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <button
+                              disabled={savingId === r.id || r.isApprovedLate}
+                              onClick={() => handleLateApproval(r.id, true)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              ACC
+                            </button>
+                            <button
+                              disabled={savingId === r.id || !r.isApprovedLate}
+                              onClick={() => handleLateApproval(r.id, false)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    )}
+                    {isAdmin1 && (
+                      <td style={{ textAlign: 'center' }}>
+                        {r.isEarlyOutRecord && r.canApproveDb ? (
+                          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <button
+                              disabled={savingId === r.id || r.isApprovedEarlyOut}
+                              onClick={() => handleEarlyOutApproval(r.id, true)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              ACC
+                            </button>
+                            <button
+                              disabled={savingId === r.id || !r.isApprovedEarlyOut}
+                              onClick={() => handleEarlyOutApproval(r.id, false)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    )}
+                    {isAdmin1 && (
+                      <td style={{ textAlign: 'center' }}>
+                        {r.isNoInRecord && r.canApproveDb ? (
+                          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <button
+                              disabled={savingId === r.id || r.isApprovedNoIn}
+                              onClick={() => handleNoInApproval(r.id, true)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              ACC
+                            </button>
+                            <button
+                              disabled={savingId === r.id || !r.isApprovedNoIn}
+                              onClick={() => handleNoInApproval(r.id, false)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    )}
+                    {isAdmin1 && (
+                      <td style={{ textAlign: 'center' }}>
+                        {r.isNoOutRecord && r.canApproveDb ? (
+                          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <button
+                              disabled={savingId === r.id || r.isApprovedNoOut}
+                              onClick={() => handleNoOutApproval(r.id, true)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              ACC
+                            </button>
+                            <button
+                              disabled={savingId === r.id || !r.isApprovedNoOut}
+                              onClick={() => handleNoOutApproval(r.id, false)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       )}
-      {errorMsg && <p style={{ color: 'crimson', fontWeight: 600 }}>{errorMsg}</p>}
 
-      <div style={{ marginTop: 14, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
-        <div style={{ marginBottom: 10 }}>
-          <label>Cabang</label>
-          <select
-            value={branchId}
-            onChange={(e) => handleBranchChange(e.target.value)}
-            style={fieldStyle}
-          >
-            {branches.length === 0 && <option value="">-- Belum ada cabang --</option>}
-            {branches.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.nama}
-              </option>
-            ))}
-          </select>
-        </div>
+      {mode === 'bulanan' && (
+        <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse', width: '100%' }}>
+          <thead>
+            <tr>
+              <th>Bulan</th>
+              <th>Jumlah Absen</th>
+              <th>Terlambat</th>
+              <th>Offline</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rekapRows.length === 0 ? (
+              <tr>
+                <td colSpan="4">Belum ada data rekap bulanan.</td>
+              </tr>
+            ) : (
+              rekapRows.map((row) => (
+                <tr key={row.bulan}>
+                  <td>{row.bulan}</td>
+                  <td>{row.jumlah_absen}</td>
+                  <td>{row.terlambat}</td>
+                  <td>{row.offline}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      )}
 
-        <div
-          style={{
-            marginBottom: 10,
-            padding: 8,
-            border: '1px dashed #999',
-            borderRadius: 6,
-          }}
-        >
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={simEnabled}
-              onChange={(e) => setSimEnabled(e.target.checked)}
-            />
-            <span>Mode Simulasi Tanggal &amp; Jam (Uji Coba)</span>
-          </label>
-          {simEnabled && (
-            <div style={{ marginTop: 8 }}>
-              <label>Tanggal &amp; Jam Simulasi</label>
-              <input
-                type="datetime-local"
-                value={simDateTime}
-                onChange={(e) => setSimDateTime(e.target.value)}
-                style={fieldStyle}
-              />
-            </div>
-          )}
-        </div>
-
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
-          style={{
-            width: '100%',
-            maxHeight: 260,
-            objectFit: 'cover',
-            borderRadius: 6,
-            background: '#000',
-          }}
-        />
-
-        <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
-          <button
-            disabled={submitting}
-            onClick={() => handleAbsen('in')}
-            style={{ flex: 1, padding: 10 }}
-          >
-            {submitting ? 'Memproses...' : 'Absen Masuk'}
-          </button>
-          <button
-            disabled={submitting}
-            onClick={() => handleAbsen('out')}
-            style={{ flex: 1, padding: 10 }}
-          >
-            {submitting ? 'Memproses...' : 'Absen Pulang'}
-          </button>
-        </div>
-
-        <div
-          style={{
-            textAlign: 'right',
-            marginTop: 3,
-            marginBottom: -6,
-            fontSize: 9.5,
-            lineHeight: 1,
-            fontStyle: 'italic',
-            color: isDark ? '#ffffff' : '#000000',
-          }}
-        >
-          Copyright : Akhsan Khan
-        </div>
-      </div>
-
-      <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
-        <h3
-          style={{
-            marginTop: 0,
-            marginBottom: 8,
-            lineHeight: 1.2,
-          }}
-        >
-          Pengajuan Ijin
-        </h3>
-        <form onSubmit={handleIzinSubmit}>
-          <div style={{ marginBottom: 8 }}>
-            <select
-              value={izinForm.jenis}
-              onChange={(e) => setIzinForm({ ...izinForm, jenis: e.target.value })}
-              style={fieldStyle}
-            >
-              <option value="Sakit">Sakit</option>
-              <option value="Perjalanan Dinas">Perjalanan Dinas</option>
-              <option value="Cuti">Cuti</option>
-              <option value="Tidak masuk">Tidak masuk</option>
-            </select>
-          </div>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-            <div style={{ flex: 1 }}>
-              <label>Mulai</label>
-              <input
-                type="date"
-                value={izinForm.tanggal_mulai}
-                onChange={(e) => setIzinForm({ ...izinForm, tanggal_mulai: e.target.value })}
-                required
-                style={fieldStyle}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <label>Selesai</label>
-              <input
-                type="date"
-                value={izinForm.tanggal_selesai}
-                onChange={(e) => setIzinForm({ ...izinForm, tanggal_selesai: e.target.value })}
-                required
-                style={fieldStyle}
-              />
-            </div>
-          </div>
-          <div style={{ marginBottom: 8 }}>
-            <label>Keterangan</label>
-            <input
-              type="text"
-              value={izinForm.keterangan}
-              onChange={(e) => setIzinForm({ ...izinForm, keterangan: e.target.value })}
-              required
-              style={fieldStyle}
-            />
-          </div>
-          <button type="submit" style={{ padding: '8px 14px' }}>
-            Kirim Pengajuan
-          </button>
-        </form>
-      </div>
-
-      <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
-        <h3
-          style={{
-            marginTop: 0,
-            marginBottom: 8,
-            lineHeight: 1.2,
-          }}
-        >
-          Rekap Harian
-        </h3>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <select
-            value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
-            style={{ flex: 1, padding: 8, boxSizing: 'border-box' }}
-          >
-            {monthOptions.map((ym) => (
-              <option key={ym} value={ym}>
-                {formatNamaBulan(ym)}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={downloadingPdf || !emp}
-            onClick={handleDownloadRekapPdf}
-            style={{ padding: '8px 14px', whiteSpace: 'nowrap' }}
-          >
-            {downloadingPdf ? 'Membuat PDF...' : 'Download PDF'}
-          </button>
-        </div>
-      </div>
+      {mode === 'rekap_karyawan' && (
+        <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse', width: '100%' }}>
+          <thead>
+            <tr>
+              <th>NIP</th>
+              <th>Nama Karyawan</th>
+              <th>Hadir</th>
+              <th>Terlambat</th>
+              <th>Offline</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rekapRows.length === 0 ? (
+              <tr>
+                <td colSpan="5">Belum ada data rekap karyawan.</td>
+              </tr>
+            ) : (
+              rekapRows.map((row) => (
+                <tr key={`${row.nip}-${row.nama}`}>
+                  <td>{row.nip}</td>
+                  <td>{row.nama}</td>
+                  <td>{row.hadir}</td>
+                  <td>{row.terlambat}</td>
+                  <td>{row.offline}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      )}
     </div>
   )
 }
