@@ -154,7 +154,6 @@ export default function AdminRekap() {
   const [att, setAtt] = useState([])
   const [empList, setEmpList] = useState([])
   const [lvAll, setLvAll] = useState([])
-  const [lvPendingCount, setLvPendingCount] = useState(0)
   const [outFromSec, setOutFromSec] = useState(17 * 3600)
   const [mode, setMode] = useState('harian')
   const [loading, setLoading] = useState(false)
@@ -214,7 +213,6 @@ export default function AdminRekap() {
     setAtt(sortedAtt)
     setEmpList(empData || [])
     setLvAll(leaves)
-    setLvPendingCount(leaves.filter((x) => x.status === 'Menunggu').length)
   }
 
   useEffect(() => {
@@ -732,7 +730,7 @@ export default function AdminRekap() {
           <h2 style={{ margin: 0 }}>Dashboard Admin - Rekap Absensi</h2>
           <small>
             Total: <strong>{ringkasan.total}</strong> | Terlambat: <strong>{ringkasan.terlambat}</strong> |
-            Offline: <strong>{ringkasan.offline}</strong> | Izin Menunggu: <strong>{lvPendingCount}</strong>
+            Offline: <strong>{ringkasan.offline}</strong>
           </small>
         </div>
         <button onClick={handleLogout}>Keluar</button>
