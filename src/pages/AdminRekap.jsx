@@ -17,16 +17,20 @@ function applyBorders(ws) {
     for (let c = range.s.c; c <= range.e.c; c++) {
       const addr = XLSX.utils.encode_cell({ r, c })
       if (!ws[addr]) ws[addr] = { t: 's', v: '' }
+      const isNum = typeof ws[addr].v === 'number'
       ws[addr].s = {
         ...(ws[addr].s || {}),
         border: borderStyle,
         alignment: {
           vertical: 'center',
-          horizontal: r < 2 ? 'center' : ws[addr].s?.alignment?.horizontal || 'left',
+          horizontal: r < 2 ? 'center' : isNum ? 'right' : ws[addr].s?.alignment?.horizontal || 'left',
         },
         font: {
           bold: r < 2,
         },
+      }
+      if (isNum) {
+        ws[addr].z = '#,##0'
       }
     }
   }
@@ -54,16 +58,31 @@ function formatTanggalSlash(dateStr) {
 export default function AdminRekap() {
   const navigate = useNavigate()
 
+  const [currentUserEmp, setCurrentUserEmp] = useState(null)
   const [att, setAtt] = useState([])
   const [lvAll, setLvAll] = useState([])
   const [lvPendingCount, setLvPendingCount] = useState(0)
   const [mode, setMode] = useState('harian')
   const [loading, setLoading] = useState(false)
+  const [savingId, setSavingId] = useState(null)
   const [errMsg, setErrMsg] = useState('')
 
   async function loadData() {
     setLoading(true)
     setErrMsg('')
+
+    const {
+      data: { user },
+    } = await sb.auth.getUser()
+
+    if (user) {
+      const { data: me } = await sb
+        .from('employees')
+        .select('id, nama, nip, role')
+        .eq('auth_user_id', user.id)
+        .maybeSingle()
+      setCurrentUserEmp(me || null)
+    }
 
     const [{ data: attData, error: attErr }, { data: lvData, error: lvErr }] = await Promise.all([
       sb
@@ -98,9 +117,58 @@ export default function AdminRekap() {
     loadData()
   }, [])
 
+  const isAdmin1 = useMemo(() => {
+    if (!currentUserEmp) return true
+    const role = String(currentUserEmp.role || '').toLowerCase()
+    const nip = String(currentUserEmp.nip || '').trim()
+    return (
+      role === 'admin1' ||
+      role === 'admin_1' ||
+      role === 'admin' ||
+      role === 'superadmin' ||
+      nip === '1'
+    )
+  }, [currentUserEmp])
+
+  async function handleLateApproval(rowId, isApprove) {
+    setErrMsg('')
+    setSavingId(rowId)
+    try {
+      const {
+        data: { user },
+      } = await sb.auth.getUser()
+
+      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
+      const nextStatus = isApprove ? 'Terlambat ACC' : 'Terlambat'
+
+      const { error } = await sb
+        .from('attendance')
+        .update({
+          approval_status: nextApproval,
+          status: nextStatus,
+          approved_by: user?.id || null,
+          approved_at: new Date().toISOString(),
+        })
+        .eq('id', rowId)
+
+      if (error) {
+        setErrMsg(error.message)
+        return
+      }
+      await loadData()
+    } finally {
+      setSavingId(null)
+    }
+  }
+
   function stat(rows = att) {
     const total = rows.length
-    const terlambat = rows.filter((r) => (r.late_minutes || 0) > 0).length
+    const terlambat = rows.filter(
+      (r) =>
+        ((r.late_minutes || 0) > 0 || String(r.status || '').toLowerCase().includes('terlambat')) &&
+        r.approval_status !== 'Disetujui' &&
+        String(r.status || '').toLowerCase() !== 'terlambat acc'
+    ).length
     const offline = rows.filter((r) => r.sumber === 'offline').length
     return { total, terlambat, offline }
   }
@@ -127,14 +195,27 @@ export default function AdminRekap() {
 
       const rawStatus = String(r.status || '').trim()
       const statusLower = rawStatus.toLowerCase()
-      const isTerlambat = (r.late_minutes || 0) > 0 || statusLower === 'terlambat'
+      const approvalLower = String(r.approval_status || '').trim().toLowerCase()
+
+      const isLateRecord =
+        (r.late_minutes || 0) > 0 ||
+        statusLower === 'terlambat' ||
+        statusLower === 'terlambat acc'
+
+      const isApprovedLate =
+        isLateRecord && (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
+
+      const isUnapprovedLate = isLateRecord && !isApprovedLate
+
       const tidakAbsenPagi = !r.masuk_at && !adaIzin
       const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin
       const tidakMasuk = !r.masuk_at && !r.pulang_at && !adaIzin
 
       let statusMasuk = ''
       if (r.masuk_at) {
-        if (isTerlambat) {
+        if (isApprovedLate) {
+          statusMasuk = 'Terlambat ACC'
+        } else if (isUnapprovedLate) {
           statusMasuk = 'Terlambat'
         } else if (statusLower === 'warning') {
           statusMasuk = 'Warning'
@@ -153,13 +234,16 @@ export default function AdminRekap() {
         cabang: r.branches?.nama || r.branch_id || '-',
         masukJam: jamMasuk,
         masukStatus: statusMasuk,
+        isLateRecord,
+        isApprovedLate,
+        approvalStatus: r.approval_status || '',
         pulangJam: jamPulang,
         pulangStatus: statusPulang,
         ijinSakit: isSakit ? '✓' : '',
         ijinPerjadin: isPerjadin ? '✓' : '',
         ijinCuti: isCuti ? '✓' : '',
         sisaCuti: r.employees?.sisa_cuti ?? '',
-        potTerlambat: isTerlambat ? '✓' : '',
+        potTerlambat: isUnapprovedLate ? 10000 : '',
         potTidakMasuk: tidakMasuk ? '✓' : '',
         potTidakAbsenPagi: tidakAbsenPagi ? '✓' : '',
         potTidakAbsenSore: tidakAbsenSore ? '✓' : '',
@@ -181,7 +265,12 @@ export default function AdminRekap() {
           offline: 0,
         }
         cur.jumlah_absen += 1
-        if ((r.late_minutes || 0) > 0) cur.terlambat += 1
+        const statusLower = String(r.status || '').toLowerCase()
+        const isUnapprovedLate =
+          ((r.late_minutes || 0) > 0 || statusLower.includes('terlambat')) &&
+          r.approval_status !== 'Disetujui' &&
+          statusLower !== 'terlambat acc'
+        if (isUnapprovedLate) cur.terlambat += 1
         if (r.sumber === 'offline') cur.offline += 1
         map.set(bulan, cur)
       }
@@ -201,7 +290,12 @@ export default function AdminRekap() {
         offline: 0,
       }
       cur.hadir += 1
-      if ((r.late_minutes || 0) > 0) cur.terlambat += 1
+      const statusLower = String(r.status || '').toLowerCase()
+      const isUnapprovedLate =
+        ((r.late_minutes || 0) > 0 || statusLower.includes('terlambat')) &&
+        r.approval_status !== 'Disetujui' &&
+        statusLower !== 'terlambat acc'
+      if (isUnapprovedLate) cur.terlambat += 1
       if (r.sumber === 'offline') cur.offline += 1
       map.set(key, cur)
     }
@@ -299,7 +393,7 @@ export default function AdminRekap() {
   const ringkasan = stat(att)
 
   return (
-    <div style={{ maxWidth: 1300, margin: '0 auto', padding: 16 }}>
+    <div style={{ maxWidth: 1350, margin: '0 auto', padding: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h2 style={{ margin: 0 }}>Dashboard Admin - Rekap Absensi</h2>
@@ -346,6 +440,7 @@ export default function AdminRekap() {
                 <th colSpan="3">Ijin</th>
                 <th rowSpan="2">Sisa Cuti</th>
                 <th colSpan="4">Potongan</th>
+                {isAdmin1 && <th rowSpan="2">Approval Admin 1</th>}
               </tr>
               <tr>
                 <th>Jam</th>
@@ -364,7 +459,7 @@ export default function AdminRekap() {
             <tbody>
               {harianRows.length === 0 ? (
                 <tr>
-                  <td colSpan="16" style={{ textAlign: 'center' }}>
+                  <td colSpan={isAdmin1 ? 17 : 16} style={{ textAlign: 'center' }}>
                     Belum ada data absensi.
                   </td>
                 </tr>
@@ -376,17 +471,57 @@ export default function AdminRekap() {
                     <td>{r.pegawai}</td>
                     <td>{r.cabang}</td>
                     <td style={{ textAlign: 'center' }}>{r.masukJam}</td>
-                    <td>{r.masukStatus}</td>
+                    <td
+                      style={{
+                        fontWeight: r.masukStatus ? 600 : 400,
+                        color:
+                          r.masukStatus === 'Terlambat ACC'
+                            ? 'green'
+                            : r.masukStatus === 'Terlambat'
+                              ? 'crimson'
+                              : r.masukStatus === 'Warning'
+                                ? '#d97706'
+                                : 'inherit',
+                      }}
+                    >
+                      {r.masukStatus}
+                    </td>
                     <td style={{ textAlign: 'center' }}>{r.pulangJam}</td>
                     <td>{r.pulangStatus}</td>
                     <td style={{ textAlign: 'center' }}>{r.ijinSakit}</td>
                     <td style={{ textAlign: 'center' }}>{r.ijinPerjadin}</td>
                     <td style={{ textAlign: 'center' }}>{r.ijinCuti}</td>
                     <td style={{ textAlign: 'center' }}>{r.sisaCuti}</td>
-                    <td style={{ textAlign: 'center' }}>{r.potTerlambat}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      {r.potTerlambat ? Number(r.potTerlambat).toLocaleString('id-ID') : ''}
+                    </td>
                     <td style={{ textAlign: 'center' }}>{r.potTidakMasuk}</td>
                     <td style={{ textAlign: 'center' }}>{r.potTidakAbsenPagi}</td>
                     <td style={{ textAlign: 'center' }}>{r.potTidakAbsenSore}</td>
+                    {isAdmin1 && (
+                      <td style={{ textAlign: 'center' }}>
+                        {r.isLateRecord ? (
+                          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <button
+                              disabled={savingId === r.id || r.isApprovedLate}
+                              onClick={() => handleLateApproval(r.id, true)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              ACC
+                            </button>
+                            <button
+                              disabled={savingId === r.id || !r.isApprovedLate}
+                              onClick={() => handleLateApproval(r.id, false)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
