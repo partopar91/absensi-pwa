@@ -589,16 +589,17 @@ export default function Absen() {
       doc.text('REKAP HARIAN ABSENSI KARYAWAN', 14, 14)
 
       doc.setFontSize(9.5)
-      doc.text(`Nama / NIP : ${emp.nama} / ${emp.nip || '-'}`, 14, 21)
-      doc.text(`Periode    : ${formatNamaBulan(selectedMonth)}`, 14, 26)
+      doc.text(`Nama : ${emp.nama}`, 14, 21)
+      doc.text(`NIP      : ${emp.nip || '-'}`, 14, 26)
+      doc.text(`Periode    : ${formatNamaBulan(selectedMonth)}`, 14, 31)
       doc.text(
         `Sisa Cuti  : ${emp.sisa_cuti ?? '-'}   |   Total Potongan: Rp ${totalKeseluruhanPotongan.toLocaleString('id-ID')}`,
         14,
-        31
+        36
       )
 
       autoTable(doc, {
-        startY: 36,
+        startY: 41,
         theme: 'grid',
         styles: {
           fontSize: 8,
