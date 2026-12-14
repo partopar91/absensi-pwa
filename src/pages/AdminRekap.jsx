@@ -65,6 +65,59 @@ function parseTimeToSec(timeStr, fallbackSec = 17 * 3600) {
   return hh * 3600 + mm * 60 + ss
 }
 
+function getStatusCellStyle(statusText) {
+  const clean = String(statusText || '').trim().toLowerCase()
+  if (clean === 'terlambat acc') {
+    return {
+      fontWeight: 600,
+      color: 'green',
+      backgroundColor: '#f0fdf4',
+      border: '1px solid #86efac',
+    }
+  }
+  if (clean === 'terlambat') {
+    return {
+      fontWeight: 600,
+      color: 'crimson',
+      backgroundColor: '#fef2f2',
+      border: '1px solid #f87171',
+    }
+  }
+  if (clean === 'warning') {
+    return {
+      fontWeight: 600,
+      color: '#d97706',
+      backgroundColor: '#fffbeb',
+      border: '1px solid #fbbf24',
+    }
+  }
+  if (clean === 'lupa absen') {
+    return {
+      fontWeight: 600,
+      color: '#7c3aed',
+      backgroundColor: '#f5f3ff',
+      border: '1px solid #a78bfa',
+    }
+  }
+  if (clean === 'pulang cepat' || clean === 'pulang cepat acc') {
+    return {
+      fontWeight: 600,
+      color: clean === 'pulang cepat acc' ? 'green' : '#1d4ed8',
+      backgroundColor: clean === 'pulang cepat acc' ? '#f0fdf4' : '#eff6ff',
+      border: '1px solid #60a5fa',
+    }
+  }
+  if (clean === 'tidak absen') {
+    return {
+      fontWeight: 600,
+      color: '#9a3412',
+      backgroundColor: '#fff7ed',
+      border: '1px solid #fb923c',
+    }
+  }
+  return {}
+}
+
 export default function AdminRekap() {
   const navigate = useNavigate()
 
@@ -308,7 +361,7 @@ export default function AdminRekap() {
       const isUnapprovedEarlyOut = isEarlyOutRecord && !isApprovedEarlyOut
 
       const statusPulang = tidakAbsenSore
-        ? 'tidak absen'
+        ? 'Tidak absen'
         : isEarlyOutRecord
           ? 'Pulang cepat'
           : ''
@@ -570,28 +623,11 @@ export default function AdminRekap() {
                     <td>{r.pegawai}</td>
                     <td>{r.cabang}</td>
                     <td style={{ textAlign: 'center' }}>{r.masukJam}</td>
-                    <td
-                      style={{
-                        fontWeight: r.masukStatus ? 600 : 400,
-                        color:
-                          r.masukStatus === 'Terlambat ACC'
-                            ? 'green'
-                            : r.masukStatus === 'Terlambat'
-                              ? 'crimson'
-                              : r.masukStatus === 'Warning' || r.masukStatus === 'Lupa Absen'
-                                ? '#d97706'
-                                : 'inherit',
-                      }}
-                    >
+                    <td style={{ textAlign: 'center', ...getStatusCellStyle(r.masukStatus) }}>
                       {r.masukStatus}
                     </td>
                     <td style={{ textAlign: 'center' }}>{r.pulangJam}</td>
-                    <td
-                      style={{
-                        fontWeight: r.pulangStatus ? 600 : 400,
-                        color: r.pulangStatus === 'Pulang cepat' ? '#d97706' : 'inherit',
-                      }}
-                    >
+                    <td style={{ textAlign: 'center', ...getStatusCellStyle(r.pulangStatus) }}>
                       {r.pulangStatus}
                     </td>
                     <td style={{ textAlign: 'center' }}>{r.ijinSakit}</td>
