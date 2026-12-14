@@ -115,7 +115,6 @@ export default function Absen() {
     jenis: 'Sakit',
     tanggal_mulai: '',
     tanggal_selesai: '',
-    keterangan: '',
   })
 
   // State untuk download rekap harian PDF per bulan
@@ -320,7 +319,7 @@ export default function Absen() {
       jenis: izinForm.jenis,
       tanggal_mulai: izinForm.tanggal_mulai,
       tanggal_selesai: izinForm.tanggal_selesai,
-      keterangan: izinForm.keterangan,
+      keterangan: izinForm.jenis,
       status: 'Menunggu',
     })
 
@@ -332,7 +331,6 @@ export default function Absen() {
         jenis: 'Sakit',
         tanggal_mulai: '',
         tanggal_selesai: '',
-        keterangan: '',
       })
       await refreshMonthOptions(emp)
     }
@@ -446,8 +444,8 @@ export default function Absen() {
         const jenisIzin = String(izinHariIni?.jenis || '').trim().toLowerCase()
         const isSakit = jenisIzin === 'sakit'
         const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
-        const isTidakMasukIzin = jenisIzin === 'tidak masuk'
         const isCuti = jenisIzin === 'cuti'
+        const isTidakMasukIzin = jenisIzin === 'tidak masuk'
         const adaIzin = isSakit || isPerjadin || isCuti
 
         const rawStatus = String(r.status || '').trim()
@@ -892,7 +890,7 @@ export default function Absen() {
               <option value="Tidak masuk">Tidak masuk</option>
             </select>
           </div>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
             <div style={{ flex: 1 }}>
               <label>Mulai</label>
               <input
@@ -913,16 +911,6 @@ export default function Absen() {
                 style={fieldStyle}
               />
             </div>
-          </div>
-          <div style={{ marginBottom: 8 }}>
-            <label>Keterangan</label>
-            <input
-              type="text"
-              value={izinForm.keterangan}
-              onChange={(e) => setIzinForm({ ...izinForm, keterangan: e.target.value })}
-              required
-              style={fieldStyle}
-            />
           </div>
           <button type="submit" style={{ padding: '8px 14px' }}>
             Kirim Pengajuan
