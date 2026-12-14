@@ -154,21 +154,19 @@ export default function Absen() {
         }
 
         if (res?.forgot_prev_out) {
-          setStatusMsg(`${baseMsg}\nLupa absen kemarin`)
+          setStatusMsg(`${baseMsg}\nLupa absen kemarin.`)
         } else {
           setStatusMsg(baseMsg)
         }
       } else {
         const isEarly = Boolean(res?.early_out)
         const isForgotIn = res?.status === 'Lupa Absen'
-        if (isEarly && isForgotIn) {
-          setStatusMsg('Absen pulang berhasil\nPulang cepat & Lupa absen pagi')
-        } else if (isEarly) {
-          setStatusMsg('Absen pulang berhasil\nPulang cepat')
-        } else if (isForgotIn) {
-          setStatusMsg('Absen pulang berhasil\nLupa absen pagi')
+        const baseOutMsg = isEarly ? 'Absen pulang cepat berhasil' : 'Absen pulang berhasil.'
+
+        if (isForgotIn) {
+          setStatusMsg(`${baseOutMsg}\nLupa absen pagi`)
         } else {
-          setStatusMsg('Absen pulang berhasil.')
+          setStatusMsg(baseOutMsg)
         }
       }
 
@@ -220,7 +218,8 @@ export default function Absen() {
     statusMsg.includes('Warning') ||
     statusMsg.includes('Lupa absen pagi') ||
     statusMsg.includes('Pulang cepat') ||
-    statusMsg.includes('Kemarin lupa absen')
+    statusMsg.includes('pulang cepat') ||
+    statusMsg.includes('Lupa absen kemarin')
       ? '#d97706'
       : statusMsg.includes('Terlambat')
         ? 'crimson'
