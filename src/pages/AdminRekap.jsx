@@ -467,8 +467,9 @@ export default function AdminRekap() {
       const isPerjadin =
         jenisIzin.toLowerCase() === 'perjalanan dinas' ||
         jenisIzin.toLowerCase() === 'perjadin'
+      const isTidakMasukIjin = jenisIzin.toLowerCase() === 'tidak masuk'
       const isCuti = jenisIzin.toLowerCase() === 'cuti'
-      const adaIzin = isSakit || isPerjadin || isCuti
+      const adaIzin = isSakit || isPerjadin || isTidakMasukIjin || isCuti
 
       const jamMasuk = formatJamWib(r.masuk_at)
       const jamPulang = formatJamWib(r.pulang_at)
@@ -595,6 +596,7 @@ export default function AdminRekap() {
         isApprovedNoOut,
         ijinSakit: isSakit ? 1 : '',
         ijinPerjadin: isPerjadin ? 1 : '',
+        ijinTidakMasuk: isTidakMasukIjin ? 1 : '',
         ijinCuti: isCuti ? 1 : '',
         sisaCuti: empInfo?.sisa_cuti ?? '',
         potTerlambat: isUnapprovedLate ? 10000 : '',
@@ -671,6 +673,7 @@ export default function AdminRekap() {
         'Ijin',
         '',
         '',
+        '',
         'Sisa Cuti',
         'Potongan',
         '',
@@ -689,6 +692,7 @@ export default function AdminRekap() {
         'Status',
         'Sakit',
         'Perjalanan Dinas',
+        'Tidak masuk',
         'Cuti',
         '',
         'Terlambat',
@@ -708,6 +712,7 @@ export default function AdminRekap() {
         r.pulangStatus,
         r.ijinSakit,
         r.ijinPerjadin,
+        r.ijinTidakMasuk,
         r.ijinCuti,
         r.sisaCuti,
         r.potTerlambat,
@@ -725,9 +730,9 @@ export default function AdminRekap() {
         { s: { r: 0, c: 3 }, e: { r: 1, c: 3 } },
         { s: { r: 0, c: 4 }, e: { r: 0, c: 5 } },
         { s: { r: 0, c: 6 }, e: { r: 0, c: 7 } },
-        { s: { r: 0, c: 8 }, e: { r: 0, c: 10 } },
-        { s: { r: 0, c: 11 }, e: { r: 1, c: 11 } },
-        { s: { r: 0, c: 12 }, e: { r: 0, c: 16 } },
+        { s: { r: 0, c: 8 }, e: { r: 0, c: 11 } },
+        { s: { r: 0, c: 12 }, e: { r: 1, c: 12 } },
+        { s: { r: 0, c: 13 }, e: { r: 0, c: 17 } },
       ]
       applyBorders(ws)
       const wb = XLSX.utils.book_new()
@@ -795,7 +800,7 @@ export default function AdminRekap() {
                 <th rowSpan="2">Cabang</th>
                 <th colSpan="2">Masuk</th>
                 <th colSpan="2">Pulang</th>
-                <th colSpan="3">Ijin</th>
+                <th colSpan="4">Ijin</th>
                 <th rowSpan="2">Sisa Cuti</th>
                 <th colSpan="5">Potongan</th>
                 {isAdmin1 && <th colSpan="4">ACC</th>}
@@ -807,6 +812,7 @@ export default function AdminRekap() {
                 <th>Status</th>
                 <th>Sakit</th>
                 <th>Perjalanan Dinas</th>
+                <th>Tidak masuk</th>
                 <th>Cuti</th>
                 <th>Terlambat</th>
                 <th>Pulang cepat</th>
@@ -822,7 +828,7 @@ export default function AdminRekap() {
             <tbody>
               {harianRows.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdmin1 ? 21 : 17} style={{ textAlign: 'center' }}>
+                  <td colSpan={isAdmin1 ? 22 : 18} style={{ textAlign: 'center' }}>
                     Belum ada data absensi.
                   </td>
                 </tr>
@@ -843,6 +849,7 @@ export default function AdminRekap() {
                     </td>
                     <td style={{ textAlign: 'center' }}>{r.ijinSakit}</td>
                     <td style={{ textAlign: 'center' }}>{r.ijinPerjadin}</td>
+                    <td style={{ textAlign: 'center' }}>{r.ijinTidakMasuk}</td>
                     <td style={{ textAlign: 'center' }}>{r.ijinCuti}</td>
                     <td style={{ textAlign: 'center' }}>{r.sisaCuti}</td>
                     <td style={{ textAlign: 'right' }}>
