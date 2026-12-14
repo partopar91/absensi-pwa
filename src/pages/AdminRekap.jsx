@@ -207,6 +207,11 @@ export default function AdminRekap() {
 
       const isUnapprovedLate = isLateRecord && !isApprovedLate
 
+      const isLupaAbsenPagi =
+        !adaIzin &&
+        !r.masuk_at &&
+        (Boolean(r.pulang_at) || statusLower === 'lupa absen')
+
       const tidakAbsenPagi = !r.masuk_at && !adaIzin
       const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin
       const tidakMasuk = !r.masuk_at && !r.pulang_at && !adaIzin
@@ -222,9 +227,12 @@ export default function AdminRekap() {
         } else {
           statusMasuk = ''
         }
+      } else if (isLupaAbsenPagi) {
+        statusMasuk = 'Lupa Absen'
       }
 
       const statusPulang = tidakAbsenSore ? 'tidak absen' : ''
+      const potTidakAbsenPagiVal = isLupaAbsenPagi ? 5000 : tidakAbsenPagi ? 5000 : ''
 
       return {
         id: r.id,
@@ -245,7 +253,7 @@ export default function AdminRekap() {
         sisaCuti: r.employees?.sisa_cuti ?? '',
         potTerlambat: isUnapprovedLate ? 10000 : '',
         potTidakMasuk: tidakMasuk ? '✓' : '',
-        potTidakAbsenPagi: tidakAbsenPagi ? '✓' : '',
+        potTidakAbsenPagi: potTidakAbsenPagiVal,
         potTidakAbsenSore: tidakAbsenSore ? '✓' : '',
       }
     })
@@ -479,7 +487,7 @@ export default function AdminRekap() {
                             ? 'green'
                             : r.masukStatus === 'Terlambat'
                               ? 'crimson'
-                              : r.masukStatus === 'Warning'
+                              : r.masukStatus === 'Warning' || r.masukStatus === 'Lupa Absen'
                                 ? '#d97706'
                                 : 'inherit',
                       }}
@@ -496,7 +504,9 @@ export default function AdminRekap() {
                       {r.potTerlambat ? Number(r.potTerlambat).toLocaleString('id-ID') : ''}
                     </td>
                     <td style={{ textAlign: 'center' }}>{r.potTidakMasuk}</td>
-                    <td style={{ textAlign: 'center' }}>{r.potTidakAbsenPagi}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      {r.potTidakAbsenPagi ? Number(r.potTidakAbsenPagi).toLocaleString('id-ID') : ''}
+                    </td>
                     <td style={{ textAlign: 'center' }}>{r.potTidakAbsenSore}</td>
                     {isAdmin1 && (
                       <td style={{ textAlign: 'center' }}>
