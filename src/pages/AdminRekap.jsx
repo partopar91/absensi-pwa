@@ -40,7 +40,8 @@ export default function AdminRekap() {
       sb
         .from('attendance')
         .select('*, employees(nama, nip, sisa_cuti), branches(nama)')
-        .order('tanggal', { ascending: false }),
+        .order('tanggal', { ascending: true })
+        .order('masuk_at', { ascending: true }),
       sb.from('leave_requests').select('*'),
     ])
 
@@ -52,7 +53,14 @@ export default function AdminRekap() {
     }
 
     const leaves = lvData || []
-    setAtt(attData || [])
+    const sortedAtt = [...(attData || [])].sort((a, b) => {
+      const tglA = String(a.tanggal || '').split('T')[0]
+      const tglB = String(b.tanggal || '').split('T')[0]
+      if (tglA !== tglB) return tglA.localeCompare(tglB)
+      return String(a.masuk_at || '').localeCompare(String(b.masuk_at || ''))
+    })
+
+    setAtt(sortedAtt)
     setLvAll(leaves)
     setLvPendingCount(leaves.filter((x) => x.status === 'Menunggu').length)
   }
@@ -88,19 +96,23 @@ export default function AdminRekap() {
       const jamMasuk = formatJamWib(r.masuk_at)
       const jamPulang = formatJamWib(r.pulang_at)
 
-      const statusLower = String(r.status || '').toLowerCase()
-      const isTerlambat = (r.late_minutes || 0) > 0 || statusLower.includes('terlambat')
+      const rawStatus = String(r.status || '').trim()
+      const statusLower = rawStatus.toLowerCase()
+      const isTerlambat = (r.late_minutes || 0) > 0 || statusLower === 'terlambat'
       const tidakAbsenPagi = !r.masuk_at && !adaIzin
       const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin
       const tidakMasuk = !r.masuk_at && !r.pulang_at && !adaIzin
 
-      const statusMasuk = isTerlambat
-        ? 'terlambat'
-        : r.masuk_at
-          ? r.status && !statusLower.includes('hadir')
-            ? r.status
-            : ''
-          : ''
+      let statusMasuk = ''
+      if (r.masuk_at) {
+        if (isTerlambat) {
+          statusMasuk = 'Terlambat'
+        } else if (statusLower === 'warning') {
+          statusMasuk = 'Warning'
+        } else {
+          statusMasuk = ''
+        }
+      }
 
       const statusPulang = tidakAbsenSore ? 'tidak absen' : ''
 
@@ -226,15 +238,15 @@ export default function AdminRekap() {
 
       const ws = XLSX.utils.aoa_to_sheet([header1, header2, ...rows])
       ws['!merges'] = [
-        { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } }, // Tanggal
-        { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } }, // NIP
-        { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } }, // Pegawai
-        { s: { r: 0, c: 3 }, e: { r: 1, c: 3 } }, // Cabang
-        { s: { r: 0, c: 4 }, e: { r: 0, c: 5 } }, // Masuk
-        { s: { r: 0, c: 6 }, e: { r: 0, c: 7 } }, // Pulang
-        { s: { r: 0, c: 8 }, e: { r: 0, c: 10 } }, // Ijin
-        { s: { r: 0, c: 11 }, e: { r: 1, c: 11 } }, // Sisa Cuti
-        { s: { r: 0, c: 12 }, e: { r: 0, c: 15 } }, // Potongan
+        { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
+        { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } },
+        { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } },
+        { s: { r: 0, c: 3 }, e: { r: 1, c: 3 } },
+        { s: { r: 0, c: 4 }, e: { r: 0, c: 5 } },
+        { s: { r: 0, c: 6 }, e: { r: 0, c: 7 } },
+        { s: { r: 0, c: 8 }, e: { r: 0, c: 10 } },
+        { s: { r: 0, c: 11 }, e: { r: 1, c: 11 } },
+        { s: { r: 0, c: 12 }, e: { r: 0, c: 15 } },
       ]
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, 'Rekap')
