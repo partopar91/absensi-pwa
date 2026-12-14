@@ -3,6 +3,12 @@ import { useNavigate } from 'react-router-dom'
 import XLSX from 'xlsx-js-style'
 import { sb } from '../supabase'
 
+const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function isUuidString(val) {
+  return uuidRegex.test(String(val || '').trim())
+}
+
 const borderStyle = {
   top: { style: 'thin', color: { rgb: '000000' } },
   bottom: { style: 'thin', color: { rgb: '000000' } },
@@ -23,7 +29,12 @@ function applyBorders(ws) {
         border: borderStyle,
         alignment: {
           vertical: 'center',
-          horizontal: r < 2 ? 'center' : isNum ? 'right' : ws[addr].s?.alignment?.horizontal || 'left',
+          horizontal:
+            r < 2
+              ? 'center'
+              : isNum
+                ? 'right'
+                : ws[addr].s?.alignment?.horizontal || 'left',
         },
         font: {
           bold: r < 2,
@@ -234,7 +245,9 @@ export default function AdminRekap() {
         .order('masuk_at', { ascending: true }),
       sb.from('leave_requests').select('*'),
       sb.from('settings').select('out_from').maybeSingle(),
-      sb.from('employees').select('id, auth_user_id, nama, nip, sisa_cuti, branch_id, branches(nama)'),
+      sb
+        .from('employees')
+        .select('id, auth_user_id, nama, nip, sisa_cuti, branch_id, branches(nama)'),
       sb.from('branches').select('id, nama').order('nama', { ascending: true }),
     ])
 
@@ -409,7 +422,10 @@ export default function AdminRekap() {
     }
 
     const existingKeys = new Set(
-      att.map((r) => `${resolveEmpId(r.employees?.id || r.employee_id)}__${toIsoDateOnly(r.tanggal)}`)
+      att.map(
+        (r) =>
+          `${resolveEmpId(r.employees?.id || r.employee_id)}__${toIsoDateOnly(r.tanggal)}`
+      )
     )
 
     const syntheticLeaveRecords = []
@@ -466,7 +482,8 @@ export default function AdminRekap() {
     return mergedAtt.map((r) => {
       const tgl = toIsoDateOnly(r.tanggal)
       const bulanYm = tgl.slice(0, 7)
-      const empInfo = r.employees || findEmployeeByKey(r.employee_id, empList)
+      const empInfo =
+        r.employees || findEmployeeByKey(r.employee_id, empList) || null
       const rowEmpId = resolveEmpId(empInfo?.id || r.employee_id)
 
       const izinHariIni = lvAll.find((l) => {
@@ -504,7 +521,8 @@ export default function AdminRekap() {
         statusLower === 'terlambat acc'
 
       const isApprovedLate =
-        isLateRecord && (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
+        isLateRecord &&
+        (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
 
       const isUnapprovedLate = isLateRecord && !isApprovedLate
 
@@ -515,8 +533,10 @@ export default function AdminRekap() {
         (Boolean(r.pulang_at) || statusLower === 'lupa absen')
 
       const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIjin
-      const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIjin
-      const tidakMasuk = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIjin
+      const tidakAbsenSore =
+        Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIjin
+      const tidakMasuk =
+        (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIjin
 
       const noInStatusLower = String(r.no_in_status || '').trim().toLowerCase()
       const noInApprovalLower = String(r.no_in_approval || '').trim().toLowerCase()
@@ -526,7 +546,8 @@ export default function AdminRekap() {
         noInStatusLower === 'tidak absen pagi acc'
       const isApprovedNoIn =
         isNoInRecord &&
-        (noInApprovalLower === 'disetujui' || noInStatusLower === 'tidak absen pagi acc')
+        (noInApprovalLower === 'disetujui' ||
+          noInStatusLower === 'tidak absen pagi acc')
       const isUnapprovedNoIn = tidakAbsenPagi && !isApprovedNoIn
 
       const noOutStatusLower = String(r.no_out_status || '').trim().toLowerCase()
@@ -537,7 +558,8 @@ export default function AdminRekap() {
         noOutStatusLower === 'tidak absen sore acc'
       const isApprovedNoOut =
         isNoOutRecord &&
-        (noOutApprovalLower === 'disetujui' || noOutStatusLower === 'tidak absen sore acc')
+        (noOutApprovalLower === 'disetujui' ||
+          noOutStatusLower === 'tidak absen sore acc')
       const isUnapprovedNoOut = tidakAbsenSore && !isApprovedNoOut
 
       let statusMasuk = ''
@@ -567,7 +589,9 @@ export default function AdminRekap() {
           .format(new Date(r.pulang_at))
           .split(':')
         jamPulangDetik =
-          Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
+          Number(partsWib[0]) * 3600 +
+          Number(partsWib[1]) * 60 +
+          Number(partsWib[2] || 0)
       }
 
       const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
@@ -582,7 +606,8 @@ export default function AdminRekap() {
 
       const isApprovedEarlyOut =
         isEarlyOutRecord &&
-        (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
+        (earlyApprovalLower === 'disetujui' ||
+          earlyStatusLower === 'pulang cepat acc')
 
       const isUnapprovedEarlyOut = isEarlyOutRecord && !isApprovedEarlyOut
 
@@ -597,13 +622,16 @@ export default function AdminRekap() {
       const potTidakAbsenSoreVal = isUnapprovedNoOut ? 5000 : ''
       const potTidakMasukVal = tidakMasuk ? 50000 : ''
 
+      const rawPegawai = empInfo?.nama || r.employee_id || '-'
+      const pegawaiLabel = isUuidString(rawPegawai) ? '-' : rawPegawai
+
       return {
         id: r.id,
         canApproveDb: !r._isSyntheticLeave,
         bulanYm,
         tanggal: formatTanggalSlash(r.tanggal),
         nip: empInfo?.nip ?? '-',
-        pegawai: empInfo?.nama || r.employee_id || '-',
+        pegawai: pegawaiLabel,
         cabang: r.branches?.nama || r.branch_id || '-',
         masukJam: jamMasuk,
         masukStatus: statusMasuk,
@@ -644,10 +672,12 @@ export default function AdminRekap() {
   const branchOptions = useMemo(() => {
     const setBr = new Set()
     for (const b of branchList) {
-      if (b?.nama) setBr.add(String(b.nama).trim())
+      if (b?.nama && !isUuidString(b.nama)) setBr.add(String(b.nama).trim())
     }
     for (const r of harianRows) {
-      if (r.cabang && r.cabang !== '-') setBr.add(String(r.cabang).trim())
+      if (r.cabang && r.cabang !== '-' && !isUuidString(r.cabang)) {
+        setBr.add(String(r.cabang).trim())
+      }
     }
     return Array.from(setBr).sort((a, b) => a.localeCompare(b))
   }, [branchList, harianRows])
@@ -655,10 +685,12 @@ export default function AdminRekap() {
   const employeeOptions = useMemo(() => {
     const setEmp = new Set()
     for (const e of empList) {
-      if (e?.nama) setEmp.add(String(e.nama).trim())
+      const nama = String(e?.nama || '').trim()
+      if (nama && !isUuidString(nama)) setEmp.add(nama)
     }
     for (const r of harianRows) {
-      if (r.pegawai && r.pegawai !== '-') setEmp.add(String(r.pegawai).trim())
+      const nama = String(r.pegawai || '').trim()
+      if (nama && nama !== '-' && !isUuidString(nama)) setEmp.add(nama)
     }
     return Array.from(setEmp).sort((a, b) => a.localeCompare(b))
   }, [empList, harianRows])
@@ -666,8 +698,15 @@ export default function AdminRekap() {
   const filteredHarianRows = useMemo(() => {
     return harianRows.filter((r) => {
       if (selectedMonth !== 'ALL' && r.bulanYm !== selectedMonth) return false
-      if (selectedBranch !== 'ALL' && String(r.cabang).trim() !== selectedBranch) return false
-      if (selectedEmployee !== 'ALL' && String(r.pegawai).trim() !== selectedEmployee) return false
+      if (selectedBranch !== 'ALL' && String(r.cabang).trim() !== selectedBranch) {
+        return false
+      }
+      if (
+        selectedEmployee !== 'ALL' &&
+        String(r.pegawai).trim() !== selectedEmployee
+      ) {
+        return false
+      }
       return true
     })
   }, [harianRows, selectedMonth, selectedBranch, selectedEmployee])
@@ -684,7 +723,8 @@ export default function AdminRekap() {
     const total = att.length
     const terlambat = att.filter(
       (r) =>
-        ((r.late_minutes || 0) > 0 || String(r.status || '').toLowerCase().includes('terlambat')) &&
+        ((r.late_minutes || 0) > 0 ||
+          String(r.status || '').toLowerCase().includes('terlambat')) &&
         r.approval_status !== 'Disetujui' &&
         String(r.status || '').toLowerCase() !== 'terlambat acc'
     ).length
@@ -843,8 +883,9 @@ export default function AdminRekap() {
         <div>
           <h2 style={{ margin: 0 }}>Dashboard Admin - Rekap Absensi</h2>
           <small>
-            Total: <strong>{ringkasan.total}</strong> | Terlambat: <strong>{ringkasan.terlambat}</strong> |
-            Offline: <strong>{ringkasan.offline}</strong>
+            Total: <strong>{ringkasan.total}</strong> | Terlambat:{' '}
+            <strong>{ringkasan.terlambat}</strong> | Offline:{' '}
+            <strong>{ringkasan.offline}</strong>
           </small>
         </div>
         <button onClick={handleLogout}>Keluar</button>
@@ -860,7 +901,10 @@ export default function AdminRekap() {
         <button onClick={() => setMode('bulanan')} disabled={mode === 'bulanan'}>
           Bulanan
         </button>
-        <button onClick={() => setMode('rekap_karyawan')} disabled={mode === 'rekap_karyawan'}>
+        <button
+          onClick={() => setMode('rekap_karyawan')}
+          disabled={mode === 'rekap_karyawan'}
+        >
           Rekap Karyawan
         </button>
         <button onClick={handleExportExcel}>Ekspor Excel (.xlsx)</button>
@@ -984,11 +1028,21 @@ export default function AdminRekap() {
                       <td>{r.pegawai}</td>
                       <td>{r.cabang}</td>
                       <td style={{ textAlign: 'center' }}>{r.masukJam}</td>
-                      <td style={{ textAlign: 'center', ...getStatusCellStyle(r.masukStatus) }}>
+                      <td
+                        style={{
+                          textAlign: 'center',
+                          ...getStatusCellStyle(r.masukStatus),
+                        }}
+                      >
                         {r.masukStatus}
                       </td>
                       <td style={{ textAlign: 'center' }}>{r.pulangJam}</td>
-                      <td style={{ textAlign: 'center', ...getStatusCellStyle(r.pulangStatus) }}>
+                      <td
+                        style={{
+                          textAlign: 'center',
+                          ...getStatusCellStyle(r.pulangStatus),
+                        }}
+                      >
                         {r.pulangStatus}
                       </td>
                       <td style={{ textAlign: 'center' }}>{r.ijinSakit}</td>
@@ -997,24 +1051,40 @@ export default function AdminRekap() {
                       <td style={{ textAlign: 'center' }}>{r.ijinCuti}</td>
                       <td style={{ textAlign: 'center' }}>{r.sisaCuti}</td>
                       <td style={{ textAlign: 'right' }}>
-                        {r.potTerlambat ? Number(r.potTerlambat).toLocaleString('id-ID') : ''}
+                        {r.potTerlambat
+                          ? Number(r.potTerlambat).toLocaleString('id-ID')
+                          : ''}
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        {r.potPulangCepat ? Number(r.potPulangCepat).toLocaleString('id-ID') : ''}
+                        {r.potPulangCepat
+                          ? Number(r.potPulangCepat).toLocaleString('id-ID')
+                          : ''}
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        {r.potTidakMasuk ? Number(r.potTidakMasuk).toLocaleString('id-ID') : ''}
+                        {r.potTidakMasuk
+                          ? Number(r.potTidakMasuk).toLocaleString('id-ID')
+                          : ''}
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        {r.potTidakAbsenPagi ? Number(r.potTidakAbsenPagi).toLocaleString('id-ID') : ''}
+                        {r.potTidakAbsenPagi
+                          ? Number(r.potTidakAbsenPagi).toLocaleString('id-ID')
+                          : ''}
                       </td>
                       <td style={{ textAlign: 'right' }}>
-                        {r.potTidakAbsenSore ? Number(r.potTidakAbsenSore).toLocaleString('id-ID') : ''}
+                        {r.potTidakAbsenSore
+                          ? Number(r.potTidakAbsenSore).toLocaleString('id-ID')
+                          : ''}
                       </td>
                       {isAdmin1 && (
                         <td style={{ textAlign: 'center' }}>
                           {r.isLateRecord && r.canApproveDb ? (
-                            <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                gap: 4,
+                                justifyContent: 'center',
+                              }}
+                            >
                               <button
                                 disabled={savingId === r.id || r.isApprovedLate}
                                 onClick={() => handleLateApproval(r.id, true)}
@@ -1038,7 +1108,13 @@ export default function AdminRekap() {
                       {isAdmin1 && (
                         <td style={{ textAlign: 'center' }}>
                           {r.isEarlyOutRecord && r.canApproveDb ? (
-                            <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                gap: 4,
+                                justifyContent: 'center',
+                              }}
+                            >
                               <button
                                 disabled={savingId === r.id || r.isApprovedEarlyOut}
                                 onClick={() => handleEarlyOutApproval(r.id, true)}
@@ -1062,7 +1138,13 @@ export default function AdminRekap() {
                       {isAdmin1 && (
                         <td style={{ textAlign: 'center' }}>
                           {r.isNoInRecord && r.canApproveDb ? (
-                            <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                gap: 4,
+                                justifyContent: 'center',
+                              }}
+                            >
                               <button
                                 disabled={savingId === r.id || r.isApprovedNoIn}
                                 onClick={() => handleNoInApproval(r.id, true)}
@@ -1086,7 +1168,13 @@ export default function AdminRekap() {
                       {isAdmin1 && (
                         <td style={{ textAlign: 'center' }}>
                           {r.isNoOutRecord && r.canApproveDb ? (
-                            <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <div
+                              style={{
+                                display: 'flex',
+                                gap: 4,
+                                justifyContent: 'center',
+                              }}
+                            >
                               <button
                                 disabled={savingId === r.id || r.isApprovedNoOut}
                                 onClick={() => handleNoOutApproval(r.id, true)}
@@ -1117,7 +1205,11 @@ export default function AdminRekap() {
       )}
 
       {mode === 'bulanan' && (
-        <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse', width: '100%' }}>
+        <table
+          border="1"
+          cellPadding="6"
+          style={{ borderCollapse: 'collapse', width: '100%' }}
+        >
           <thead>
             <tr>
               <th>Bulan</th>
@@ -1146,7 +1238,11 @@ export default function AdminRekap() {
       )}
 
       {mode === 'rekap_karyawan' && (
-        <table border="1" cellPadding="6" style={{ borderCollapse: 'collapse', width: '100%' }}>
+        <table
+          border="1"
+          cellPadding="6"
+          style={{ borderCollapse: 'collapse', width: '100%' }}
+        >
           <thead>
             <tr>
               <th>NIP</th>
