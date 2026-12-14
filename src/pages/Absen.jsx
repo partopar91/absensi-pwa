@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { get, set } from 'idb-keyval'
+import jsPDF from 'jspdf'
+import autoTable from 'jspdf-autotable'
 import { sb } from '../supabase'
 import { kirimAbsen } from '../utils/absenClient'
 
@@ -9,6 +11,85 @@ const fieldStyle = {
   padding: 8,
   marginTop: 4,
   boxSizing: 'border-box',
+}
+
+function toIsoDateOnly(val) {
+  if (!val) return ''
+  if (val instanceof Date) {
+    if (Number.isNaN(val.getTime())) return ''
+    return val.toISOString().slice(0, 10)
+  }
+  return String(val).split('T')[0].trim()
+}
+
+function formatTanggalSlash(dateStr) {
+  const cleanDate = toIsoDateOnly(dateStr)
+  if (!cleanDate) return '-'
+  const parts = cleanDate.split('-')
+  if (parts.length !== 3) return dateStr
+  const [tahun, bulan, tanggal] = parts
+  return `${tanggal}/${bulan}/${tahun}`
+}
+
+function formatJamWib(isoStr) {
+  if (!isoStr) return '-'
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(isoStr))
+}
+
+function parseTimeToSec(timeStr, fallbackSec = 17 * 3600) {
+  if (!timeStr) return fallbackSec
+  const parts = String(timeStr).split(':')
+  const hh = Number(parts[0])
+  const mm = Number(parts[1] ?? 0)
+  const ss = Number(parts[2] ?? 0)
+  if (Number.isNaN(hh) || Number.isNaN(mm) || Number.isNaN(ss)) return fallbackSec
+  return hh * 3600 + mm * 60 + ss
+}
+
+function enumerateDatesInclusive(tglMulaiStr, tglSelesaiStr) {
+  const startIso = toIsoDateOnly(tglMulaiStr)
+  const endIso = toIsoDateOnly(tglSelesaiStr || tglMulaiStr)
+  const baseStart = startIso || endIso
+  const baseEnd = endIso || startIso
+  if (!baseStart || !baseEnd) return []
+
+  const startMs = new Date(`${baseStart}T00:00:00Z`).getTime()
+  const endMs = new Date(`${baseEnd}T00:00:00Z`).getTime()
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) {
+    return baseStart ? [baseStart] : []
+  }
+
+  const dates = []
+  for (let cur = startMs; cur <= endMs; cur += 86400000) {
+    dates.push(new Date(cur).toISOString().slice(0, 10))
+  }
+  return dates
+}
+
+function formatNamaBulan(ym) {
+  if (!ym || !ym.includes('-')) return ym || '-'
+  const [tahun, bulan] = ym.split('-')
+  const namaBulan = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+  ]
+  const idx = Number(bulan) - 1
+  return `${namaBulan[idx] || bulan} ${tahun}`
 }
 
 export default function Absen() {
@@ -36,6 +117,19 @@ export default function Absen() {
     tanggal_selesai: '',
     keterangan: '',
   })
+
+  // State untuk download rekap harian PDF per bulan
+  const currentMonthDefault = useMemo(() => {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Jakarta',
+      year: 'numeric',
+      month: '2-digit',
+    }).format(new Date())
+  }, [])
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthDefault)
+  const [monthOptions, setMonthOptions] = useState([currentMonthDefault])
+  const [downloadingPdf, setDownloadingPdf] = useState(false)
+
   const [statusMsg, setStatusMsg] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -49,6 +143,37 @@ export default function Absen() {
     return () => mq.removeEventListener('change', onChange)
   }, [])
 
+  async function refreshMonthOptions(employeeObj) {
+    if (!employeeObj?.id) return
+    const idCandidates = Array.from(
+      new Set([employeeObj.id, employeeObj.auth_user_id].filter(Boolean))
+    )
+
+    const [{ data: attDates }, { data: lvDates }] = await Promise.all([
+      sb.from('attendance').select('tanggal').in('employee_id', idCandidates),
+      sb
+        .from('leave_requests')
+        .select('tanggal_mulai, tanggal_selesai')
+        .in('employee_id', idCandidates),
+    ])
+
+    const monthsSet = new Set([currentMonthDefault])
+    for (const row of attDates || []) {
+      const ym = toIsoDateOnly(row.tanggal).slice(0, 7)
+      if (ym) monthsSet.add(ym)
+    }
+    for (const lv of lvDates || []) {
+      for (const dt of enumerateDatesInclusive(lv.tanggal_mulai, lv.tanggal_selesai)) {
+        const ym = dt.slice(0, 7)
+        if (ym) monthsSet.add(ym)
+      }
+    }
+
+    const sortedMonths = Array.from(monthsSet).sort((a, b) => b.localeCompare(a))
+    setMonthOptions(sortedMonths)
+    setSelectedMonth((prev) => (sortedMonths.includes(prev) ? prev : sortedMonths[0]))
+  }
+
   useEffect(() => {
     let mounted = true
 
@@ -60,7 +185,7 @@ export default function Absen() {
 
       const { data: empData, error: empErr } = await sb
         .from('employees')
-        .select('id, nama, nip, role, employee_branches(branch_id, branches(id, nama))')
+        .select('id, auth_user_id, nama, nip, role, sisa_cuti, employee_branches(branch_id, branches(id, nama))')
         .eq('auth_user_id', user.id)
         .single()
 
@@ -86,6 +211,8 @@ export default function Absen() {
         } else {
           setBranchId('')
         }
+
+        await refreshMonthOptions(empData)
       }
     }
 
@@ -115,7 +242,7 @@ export default function Absen() {
         streamRef.current.getTracks().forEach((t) => t.stop())
       }
     }
-  }, [])
+  }, [currentMonthDefault])
 
   async function handleBranchChange(val) {
     setErrorMsg('')
@@ -171,6 +298,7 @@ export default function Absen() {
       }
 
       setNote('')
+      if (emp) await refreshMonthOptions(emp)
     } catch (err) {
       setErrorMsg(err?.message || 'Gagal memproses absen')
     } finally {
@@ -206,6 +334,368 @@ export default function Absen() {
         tanggal_selesai: '',
         keterangan: '',
       })
+      await refreshMonthOptions(emp)
+    }
+  }
+
+  async function handleDownloadRekapPdf() {
+    setErrorMsg('')
+    if (!emp?.id) {
+      setErrorMsg('Data pegawai belum termuat.')
+      return
+    }
+    if (!selectedMonth) {
+      setErrorMsg('Pilih bulan terlebih dahulu.')
+      return
+    }
+
+    setDownloadingPdf(true)
+    try {
+      const idCandidates = Array.from(new Set([emp.id, emp.auth_user_id].filter(Boolean)))
+      const [yearStr, monthStr] = selectedMonth.split('-')
+      const lastDay = new Date(Number(yearStr), Number(monthStr), 0).getDate()
+      const startDate = `${selectedMonth}-01`
+      const endDate = `${selectedMonth}-${String(lastDay).padStart(2, '0')}`
+
+      const [{ data: attData, error: attErr }, { data: lvData, error: lvErr }, { data: setData }] =
+        await Promise.all([
+          sb
+            .from('attendance')
+            .select('*, branches(nama)')
+            .in('employee_id', idCandidates)
+            .gte('tanggal', startDate)
+            .lte('tanggal', endDate)
+            .order('tanggal', { ascending: true })
+            .order('masuk_at', { ascending: true }),
+          sb.from('leave_requests').select('*').in('employee_id', idCandidates),
+          sb.from('settings').select('out_from').maybeSingle(),
+        ])
+
+      if (attErr || lvErr) {
+        setErrorMsg(attErr?.message || lvErr?.message || 'Gagal mengambil data rekap harian.')
+        return
+      }
+
+      const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
+      const leaves = (lvData || []).filter(
+        (l) => String(l.status || '').trim().toLowerCase() !== 'ditolak'
+      )
+
+      const existingDates = new Set(
+        (attData || []).map((r) => toIsoDateOnly(r.tanggal))
+      )
+      const defaultBranchName =
+        branches.find((b) => b.id === branchId)?.nama || branches[0]?.nama || '-'
+
+      const syntheticLeaveRows = []
+      for (const l of leaves) {
+        const dates = enumerateDatesInclusive(l.tanggal_mulai, l.tanggal_selesai)
+        for (const dt of dates) {
+          if (dt.startsWith(selectedMonth) && !existingDates.has(dt)) {
+            existingDates.add(dt)
+            syntheticLeaveRows.push({
+              id: `leave-${l.id}-${dt}`,
+              tanggal: dt,
+              masuk_at: null,
+              pulang_at: null,
+              late_minutes: 0,
+              status: '',
+              approval_status: '',
+              early_out_status: '',
+              early_out_approval: '',
+              no_in_status: '',
+              no_in_approval: '',
+              no_out_status: '',
+              no_out_approval: '',
+              branches: { nama: defaultBranchName },
+            })
+          }
+        }
+      }
+
+      const merged = [...(attData || []), ...syntheticLeaveRows].sort((a, b) => {
+        const tglA = toIsoDateOnly(a.tanggal)
+        const tglB = toIsoDateOnly(b.tanggal)
+        if (tglA !== tglB) return tglA.localeCompare(tglB)
+        return String(a.masuk_at || '').localeCompare(String(b.masuk_at || ''))
+      })
+
+      if (merged.length === 0) {
+        setErrorMsg(`Tidak ada data absensi pada bulan ${formatNamaBulan(selectedMonth)}.`)
+        return
+      }
+
+      let totalSakit = 0
+      let totalPerjadin = 0
+      let totalCuti = 0
+      let totalPotTerlambat = 0
+      let totalPotPulangCepat = 0
+      let totalPotTidakAbsenPagi = 0
+      let totalPotTidakAbsenSore = 0
+
+      const bodyRows = merged.map((r) => {
+        const tgl = toIsoDateOnly(r.tanggal)
+        const izinHariIni = leaves.find((l) => {
+          const mulai = toIsoDateOnly(l.tanggal_mulai)
+          const selesai = toIsoDateOnly(l.tanggal_selesai || l.tanggal_mulai)
+          return tgl >= mulai && tgl <= selesai
+        })
+
+        const jenisIzin = String(izinHariIni?.jenis || '').trim().toLowerCase()
+        const isSakit = jenisIzin === 'sakit'
+        const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
+        const isCuti = jenisIzin === 'cuti'
+        const adaIzin = isSakit || isPerjadin || isCuti
+
+        const rawStatus = String(r.status || '').trim()
+        const statusLower = rawStatus.toLowerCase()
+        const approvalLower = String(r.approval_status || '').trim().toLowerCase()
+
+        const isLateRecord =
+          (r.late_minutes || 0) > 0 ||
+          statusLower === 'terlambat' ||
+          statusLower === 'terlambat acc'
+        const isApprovedLate =
+          isLateRecord && (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
+        const isUnapprovedLate = isLateRecord && !isApprovedLate
+
+        const isLupaAbsenPagi =
+          !adaIzin && !r.masuk_at && (Boolean(r.pulang_at) || statusLower === 'lupa absen')
+
+        const tidakAbsenPagi = !r.masuk_at && !adaIzin
+        const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin
+        const tidakMasuk = !r.masuk_at && !r.pulang_at && !adaIzin
+
+        const noInStatusLower = String(r.no_in_status || '').trim().toLowerCase()
+        const noInApprovalLower = String(r.no_in_approval || '').trim().toLowerCase()
+        const isNoInRecord =
+          tidakAbsenPagi ||
+          noInStatusLower === 'tidak absen pagi' ||
+          noInStatusLower === 'tidak absen pagi acc'
+        const isApprovedNoIn =
+          isNoInRecord &&
+          (noInApprovalLower === 'disetujui' || noInStatusLower === 'tidak absen pagi acc')
+        const isUnapprovedNoIn = tidakAbsenPagi && !isApprovedNoIn
+
+        const noOutStatusLower = String(r.no_out_status || '').trim().toLowerCase()
+        const noOutApprovalLower = String(r.no_out_approval || '').trim().toLowerCase()
+        const isNoOutRecord =
+          tidakAbsenSore ||
+          noOutStatusLower === 'tidak absen sore' ||
+          noOutStatusLower === 'tidak absen sore acc'
+        const isApprovedNoOut =
+          isNoOutRecord &&
+          (noOutApprovalLower === 'disetujui' || noOutStatusLower === 'tidak absen sore acc')
+        const isUnapprovedNoOut = tidakAbsenSore && !isApprovedNoOut
+
+        let statusMasuk = ''
+        if (r.masuk_at) {
+          if (isApprovedLate) statusMasuk = 'Terlambat ACC'
+          else if (isUnapprovedLate) statusMasuk = 'Terlambat'
+          else if (statusLower === 'warning') statusMasuk = 'Warning'
+        } else if (isLupaAbsenPagi) {
+          statusMasuk = 'Lupa Absen'
+        }
+
+        let jamPulangDetik = null
+        if (r.pulang_at) {
+          const partsWib = new Intl.DateTimeFormat('en-GB', {
+            timeZone: 'Asia/Jakarta',
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+            hour12: false,
+          })
+            .format(new Date(r.pulang_at))
+            .split(':')
+          jamPulangDetik =
+            Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
+        }
+
+        const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
+        const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
+        const isEarlyOutRecord =
+          !adaIzin &&
+          ((jamPulangDetik !== null && jamPulangDetik < outFromSec) ||
+            earlyStatusLower === 'pulang cepat' ||
+            earlyStatusLower === 'pulang cepat acc')
+        const isApprovedEarlyOut =
+          isEarlyOutRecord &&
+          (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
+        const isUnapprovedEarlyOut = isEarlyOutRecord && !isApprovedEarlyOut
+
+        const statusPulang = tidakAbsenSore
+          ? 'Tidak absen'
+          : isEarlyOutRecord
+            ? 'Pulang cepat'
+            : ''
+
+        const potTerlambat = isUnapprovedLate ? 10000 : 0
+        const potPulangCepat = isUnapprovedEarlyOut ? 10000 : 0
+        const potTidakAbsenPagi = isUnapprovedNoIn ? 5000 : 0
+        const potTidakAbsenSore = isUnapprovedNoOut ? 5000 : 0
+
+        if (isSakit) totalSakit += 1
+        if (isPerjadin) totalPerjadin += 1
+        if (isCuti) totalCuti += 1
+        totalPotTerlambat += potTerlambat
+        totalPotPulangCepat += potPulangCepat
+        totalPotTidakAbsenPagi += potTidakAbsenPagi
+        totalPotTidakAbsenSore += potTidakAbsenSore
+
+        return [
+          formatTanggalSlash(r.tanggal),
+          r.branches?.nama || defaultBranchName,
+          formatJamWib(r.masuk_at),
+          statusMasuk,
+          formatJamWib(r.pulang_at),
+          statusPulang,
+          isSakit ? '1' : '',
+          isPerjadin ? '1' : '',
+          isCuti ? '1' : '',
+          potTerlambat ? potTerlambat.toLocaleString('id-ID') : '',
+          potPulangCepat ? potPulangCepat.toLocaleString('id-ID') : '',
+          tidakMasuk ? 'Ya' : '',
+          potTidakAbsenPagi ? potTidakAbsenPagi.toLocaleString('id-ID') : '',
+          potTidakAbsenSore ? potTidakAbsenSore.toLocaleString('id-ID') : '',
+        ]
+      })
+
+      const totalKeseluruhanPotongan =
+        totalPotTerlambat +
+        totalPotPulangCepat +
+        totalPotTidakAbsenPagi +
+        totalPotTidakAbsenSore
+
+      bodyRows.push([
+        'TOTAL',
+        '',
+        '',
+        '',
+        '',
+        '',
+        totalSakit ? String(totalSakit) : '0',
+        totalPerjadin ? String(totalPerjadin) : '0',
+        totalCuti ? String(totalCuti) : '0',
+        totalPotTerlambat ? totalPotTerlambat.toLocaleString('id-ID') : '0',
+        totalPotPulangCepat ? totalPotPulangCepat.toLocaleString('id-ID') : '0',
+        '',
+        totalPotTidakAbsenPagi ? totalPotTidakAbsenPagi.toLocaleString('id-ID') : '0',
+        totalPotTidakAbsenSore ? totalPotTidakAbsenSore.toLocaleString('id-ID') : '0',
+      ])
+
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+      doc.setFontSize(13)
+      doc.text('REKAP HARIAN ABSENSI KARYAWAN', 14, 14)
+
+      doc.setFontSize(9.5)
+      doc.text(`Nama / NIP : ${emp.nama} / ${emp.nip || '-'}`, 14, 21)
+      doc.text(`Periode    : ${formatNamaBulan(selectedMonth)}`, 14, 26)
+      doc.text(
+        `Sisa Cuti  : ${emp.sisa_cuti ?? '-'}   |   Total Potongan: Rp ${totalKeseluruhanPotongan.toLocaleString('id-ID')}`,
+        14,
+        31
+      )
+
+      autoTable(doc, {
+        startY: 36,
+        theme: 'grid',
+        styles: {
+          fontSize: 8,
+          cellPadding: 2,
+          lineColor: [0, 0, 0],
+          lineWidth: 0.1,
+          textColor: [20, 20, 20],
+        },
+        headStyles: {
+          fillColor: [235, 238, 242],
+          textColor: [0, 0, 0],
+          fontStyle: 'bold',
+          halign: 'center',
+          valign: 'middle',
+        },
+        head: [
+          [
+            { content: 'Tanggal', rowSpan: 2 },
+            { content: 'Cabang', rowSpan: 2 },
+            { content: 'Masuk', colSpan: 2 },
+            { content: 'Pulang', colSpan: 2 },
+            { content: 'Ijin', colSpan: 3 },
+            { content: 'Potongan (Rp)', colSpan: 5 },
+          ],
+          [
+            'Jam',
+            'Status',
+            'Jam',
+            'Status',
+            'Sakit',
+            'Perjadin',
+            'Cuti',
+            'Terlambat',
+            'Pulang Cepat',
+            'Tidak Masuk',
+            'Tdk Absen Pagi',
+            'Tdk Absen Sore',
+          ],
+        ],
+        body: bodyRows,
+        columnStyles: {
+          0: { halign: 'center' },
+          2: { halign: 'center' },
+          3: { halign: 'center' },
+          4: { halign: 'center' },
+          5: { halign: 'center' },
+          6: { halign: 'center' },
+          7: { halign: 'center' },
+          8: { halign: 'center' },
+          9: { halign: 'right' },
+          10: { halign: 'right' },
+          11: { halign: 'center' },
+          12: { halign: 'right' },
+          13: { halign: 'right' },
+        },
+        didParseCell(data) {
+          if (data.section === 'body') {
+            const isTotalRow = data.row.index === bodyRows.length - 1
+            if (isTotalRow) {
+              data.cell.styles.fontStyle = 'bold'
+              data.cell.styles.fillColor = [243, 244, 246]
+              return
+            }
+            const val = String(data.cell.raw || '').trim().toLowerCase()
+            if (data.column.index === 3 || data.column.index === 5) {
+              if (val === 'terlambat') {
+                data.cell.styles.textColor = [220, 38, 38]
+                data.cell.styles.fontStyle = 'bold'
+              } else if (val === 'terlambat acc' || val === 'pulang cepat acc') {
+                data.cell.styles.textColor = [22, 163, 74]
+                data.cell.styles.fontStyle = 'bold'
+              } else if (val === 'warning') {
+                data.cell.styles.textColor = [217, 119, 6]
+                data.cell.styles.fontStyle = 'bold'
+              } else if (val === 'lupa absen') {
+                data.cell.styles.textColor = [124, 58, 237]
+                data.cell.styles.fontStyle = 'bold'
+              } else if (val === 'pulang cepat') {
+                data.cell.styles.textColor = [29, 78, 216]
+                data.cell.styles.fontStyle = 'bold'
+              } else if (val === 'tidak absen') {
+                data.cell.styles.textColor = [154, 52, 18]
+                data.cell.styles.fontStyle = 'bold'
+              }
+            }
+          }
+        },
+      })
+
+      const safeName = String(emp.nama || 'pegawai')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      doc.save(`Rekap_Harian_${safeName}_${selectedMonth}.pdf`)
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal membuat PDF rekap harian.')
+    } finally {
+      setDownloadingPdf(false)
     }
   }
 
@@ -402,6 +892,39 @@ export default function Absen() {
             Kirim Pengajuan
           </button>
         </form>
+      </div>
+
+      <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
+        <h3
+          style={{
+            marginTop: 0,
+            marginBottom: 8,
+            lineHeight: 1.2,
+          }}
+        >
+          Rekap Harian
+        </h3>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <select
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            style={{ flex: 1, padding: 8, boxSizing: 'border-box' }}
+          >
+            {monthOptions.map((ym) => (
+              <option key={ym} value={ym}>
+                {formatNamaBulan(ym)}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            disabled={downloadingPdf || !emp}
+            onClick={handleDownloadRekapPdf}
+            style={{ padding: '8px 14px', whiteSpace: 'nowrap' }}
+          >
+            {downloadingPdf ? 'Membuat PDF...' : 'Download PDF'}
+          </button>
+        </div>
       </div>
     </div>
   )
