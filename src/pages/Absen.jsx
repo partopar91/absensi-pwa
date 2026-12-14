@@ -154,7 +154,7 @@ export default function Absen() {
         }
 
         if (res?.forgot_prev_out) {
-          setStatusMsg(`${baseMsg}\nKemarin lupa absen`)
+          setStatusMsg(`${baseMsg}\nLupa absen kemarin`)
         } else {
           setStatusMsg(baseMsg)
         }
