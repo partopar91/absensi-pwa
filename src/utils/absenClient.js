@@ -13,11 +13,12 @@ export async function ambilSelfieDariKamera(videoEl) {
   if (!videoEl || !videoEl.videoWidth) {
     throw new Error('Kamera belum siap')
   }
+  const w = 480
+  const h = Math.round((w * videoEl.videoHeight) / videoEl.videoWidth)
   const canvas = document.createElement('canvas')
-  canvas.width = videoEl.videoWidth
-  canvas.height = videoEl.videoHeight
-  const ctx = canvas.getContext('2d')
-  ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height)
+  canvas.width = w
+  canvas.height = h
+  canvas.getContext('2d').drawImage(videoEl, 0, 0, w, h)
 
   return new Promise((resolve, reject) => {
     canvas.toBlob(
@@ -26,12 +27,12 @@ export async function ambilSelfieDariKamera(videoEl) {
         else resolve(blob)
       },
       'image/jpeg',
-      0.85
+      0.6
     )
   })
 }
 
-export async function kirimAbsen({ kind, branchId, videoEl, note = '' }) {
+export async function kirimAbsen({ kind, branchId, videoEl, note = '', simDateTime }) {
   // 1) GPS
   const pos = await new Promise((ok, err) =>
     navigator.geolocation.getCurrentPosition(ok, err, {
@@ -48,12 +49,12 @@ export async function kirimAbsen({ kind, branchId, videoEl, note = '' }) {
   const { data: { user } } = await sb.auth.getUser()
   if (!user) throw new Error('Sesi login tidak ditemukan')
 
-  const path = `${user.id}/${Date.now()}.jpg`
+  const path = `${user.id}/${Date.now()}_${kind}.jpg`
   const up = await sb.storage.from('selfies').upload(path, blob, {
     contentType: 'image/jpeg',
     upsert: false,
   })
-  if (up.error) throw up.error
+  if (up.error) throw new Error('Gagal unggah selfie: ' + up.error.message)
 
   // 3) Kirim ke Edge Function 'absen'
   const body = {
@@ -65,6 +66,7 @@ export async function kirimAbsen({ kind, branchId, videoEl, note = '' }) {
     device_id: getDeviceId(),
     mock: false,
     note,
+    sim_datetime: simDateTime, // hanya berlaku bila ALLOW_SIM=true di server
   }
 
   const { data, error } = await sb.functions.invoke('absen', { body })
