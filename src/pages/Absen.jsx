@@ -586,20 +586,34 @@ export default function Absen() {
 
       const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
       doc.setFontSize(13)
+      doc.setFont('helvetica', 'bold')
       doc.text('REKAP HARIAN ABSENSI KARYAWAN', 14, 14)
 
+      const labelX = 14
+      const colonX = 38
+      const valueX = 41
+
+      const headerItems = [
+        { label: 'Nama', value: emp.nama || '-' },
+        { label: 'NIP', value: emp.nip || '-' },
+        { label: 'Periode', value: formatNamaBulan(selectedMonth) },
+        {
+          label: 'Sisa Cuti',
+          value: `${emp.sisa_cuti ?? '-'}   |   Total Potongan: Rp ${totalKeseluruhanPotongan.toLocaleString('id-ID')}`,
+        },
+      ]
+
       doc.setFontSize(9.5)
-      doc.text(`Nama : ${emp.nama}`, 14, 21)
-      doc.text(`NIP      : ${emp.nip || '-'}`, 14, 26)
-      doc.text(`Periode    : ${formatNamaBulan(selectedMonth)}`, 14, 31)
-      doc.text(
-        `Sisa Cuti  : ${emp.sisa_cuti ?? '-'}   |   Total Potongan: Rp ${totalKeseluruhanPotongan.toLocaleString('id-ID')}`,
-        14,
-        36
-      )
+      headerItems.forEach((item, idx) => {
+        const y = 21 + idx * 5
+        doc.setFont('helvetica', 'normal')
+        doc.text(item.label, labelX, y)
+        doc.text(':', colonX, y)
+        doc.text(String(item.value), valueX, y)
+      })
 
       autoTable(doc, {
-        startY: 41,
+        startY: 44,
         theme: 'grid',
         styles: {
           fontSize: 8,
