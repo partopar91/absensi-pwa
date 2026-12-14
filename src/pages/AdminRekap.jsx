@@ -260,6 +260,68 @@ export default function AdminRekap() {
     }
   }
 
+  async function handleNoInApproval(rowId, isApprove) {
+    setErrMsg('')
+    setSavingId(rowId)
+    try {
+      const {
+        data: { user },
+      } = await sb.auth.getUser()
+
+      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
+      const nextStatus = isApprove ? 'Tidak Absen Pagi ACC' : 'Tidak Absen Pagi'
+
+      const { error } = await sb
+        .from('attendance')
+        .update({
+          no_in_approval: nextApproval,
+          no_in_status: nextStatus,
+          no_in_approved_by: user?.id || null,
+          no_in_approved_at: new Date().toISOString(),
+        })
+        .eq('id', rowId)
+
+      if (error) {
+        setErrMsg(error.message)
+        return
+      }
+      await loadData()
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  async function handleNoOutApproval(rowId, isApprove) {
+    setErrMsg('')
+    setSavingId(rowId)
+    try {
+      const {
+        data: { user },
+      } = await sb.auth.getUser()
+
+      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
+      const nextStatus = isApprove ? 'Tidak Absen Sore ACC' : 'Tidak Absen Sore'
+
+      const { error } = await sb
+        .from('attendance')
+        .update({
+          no_out_approval: nextApproval,
+          no_out_status: nextStatus,
+          no_out_approved_by: user?.id || null,
+          no_out_approved_at: new Date().toISOString(),
+        })
+        .eq('id', rowId)
+
+      if (error) {
+        setErrMsg(error.message)
+        return
+      }
+      await loadData()
+    } finally {
+      setSavingId(null)
+    }
+  }
+
   function stat(rows = att) {
     const total = rows.length
     const terlambat = rows.filter(
@@ -315,6 +377,28 @@ export default function AdminRekap() {
       const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin
       const tidakMasuk = !r.masuk_at && !r.pulang_at && !adaIzin
 
+      const noInStatusLower = String(r.no_in_status || '').trim().toLowerCase()
+      const noInApprovalLower = String(r.no_in_approval || '').trim().toLowerCase()
+      const isNoInRecord =
+        tidakAbsenPagi ||
+        noInStatusLower === 'tidak absen pagi' ||
+        noInStatusLower === 'tidak absen pagi acc'
+      const isApprovedNoIn =
+        isNoInRecord &&
+        (noInApprovalLower === 'disetujui' || noInStatusLower === 'tidak absen pagi acc')
+      const isUnapprovedNoIn = tidakAbsenPagi && !isApprovedNoIn
+
+      const noOutStatusLower = String(r.no_out_status || '').trim().toLowerCase()
+      const noOutApprovalLower = String(r.no_out_approval || '').trim().toLowerCase()
+      const isNoOutRecord =
+        tidakAbsenSore ||
+        noOutStatusLower === 'tidak absen sore' ||
+        noOutStatusLower === 'tidak absen sore acc'
+      const isApprovedNoOut =
+        isNoOutRecord &&
+        (noOutApprovalLower === 'disetujui' || noOutStatusLower === 'tidak absen sore acc')
+      const isUnapprovedNoOut = tidakAbsenSore && !isApprovedNoOut
+
       let statusMasuk = ''
       if (r.masuk_at) {
         if (isApprovedLate) {
@@ -366,8 +450,9 @@ export default function AdminRekap() {
           ? 'Pulang cepat'
           : ''
 
-      const potTidakAbsenPagiVal = isLupaAbsenPagi ? 5000 : tidakAbsenPagi ? 5000 : ''
+      const potTidakAbsenPagiVal = isUnapprovedNoIn ? 5000 : ''
       const potPulangCepatVal = isUnapprovedEarlyOut ? 10000 : ''
+      const potTidakAbsenSoreVal = isUnapprovedNoOut ? 5000 : ''
 
       return {
         id: r.id,
@@ -384,6 +469,10 @@ export default function AdminRekap() {
         pulangStatus: statusPulang,
         isEarlyOutRecord,
         isApprovedEarlyOut,
+        isNoInRecord,
+        isApprovedNoIn,
+        isNoOutRecord,
+        isApprovedNoOut,
         ijinSakit: isSakit ? '✓' : '',
         ijinPerjadin: isPerjadin ? '✓' : '',
         ijinCuti: isCuti ? '✓' : '',
@@ -392,7 +481,7 @@ export default function AdminRekap() {
         potPulangCepat: potPulangCepatVal,
         potTidakMasuk: tidakMasuk ? '✓' : '',
         potTidakAbsenPagi: potTidakAbsenPagiVal,
-        potTidakAbsenSore: tidakAbsenSore ? 5000 : '',
+        potTidakAbsenSore: potTidakAbsenSoreVal,
       }
     })
   }, [att, lvAll, outFromSec])
@@ -542,7 +631,7 @@ export default function AdminRekap() {
   const ringkasan = stat(att)
 
   return (
-    <div style={{ maxWidth: 1450, margin: '0 auto', padding: 16 }}>
+    <div style={{ maxWidth: 1650, margin: '0 auto', padding: 16 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h2 style={{ margin: 0 }}>Dashboard Admin - Rekap Absensi</h2>
@@ -589,7 +678,7 @@ export default function AdminRekap() {
                 <th colSpan="3">Ijin</th>
                 <th rowSpan="2">Sisa Cuti</th>
                 <th colSpan="5">Potongan</th>
-                {isAdmin1 && <th colSpan="2">ACC</th>}
+                {isAdmin1 && <th colSpan="4">ACC</th>}
               </tr>
               <tr>
                 <th>Jam</th>
@@ -606,12 +695,14 @@ export default function AdminRekap() {
                 <th>Tidak Absen Sore</th>
                 {isAdmin1 && <th>Terlambat</th>}
                 {isAdmin1 && <th>Pulang Cepat</th>}
+                {isAdmin1 && <th>Tidak Absen Pagi</th>}
+                {isAdmin1 && <th>Tidak Absen Sore</th>}
               </tr>
             </thead>
             <tbody>
               {harianRows.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdmin1 ? 19 : 17} style={{ textAlign: 'center' }}>
+                  <td colSpan={isAdmin1 ? 21 : 17} style={{ textAlign: 'center' }}>
                     Belum ada data absensi.
                   </td>
                 </tr>
@@ -695,6 +786,54 @@ export default function AdminRekap() {
                         )}
                       </td>
                     )}
+                    {isAdmin1 && (
+                      <td style={{ textAlign: 'center' }}>
+                        {r.isNoInRecord ? (
+                          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <button
+                              disabled={savingId === r.id || r.isApprovedNoIn}
+                              onClick={() => handleNoInApproval(r.id, true)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              ACC
+                            </button>
+                            <button
+                              disabled={savingId === r.id || !r.isApprovedNoIn}
+                              onClick={() => handleNoInApproval(r.id, false)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    )}
+                    {isAdmin1 && (
+                      <td style={{ textAlign: 'center' }}>
+                        {r.isNoOutRecord ? (
+                          <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
+                            <button
+                              disabled={savingId === r.id || r.isApprovedNoOut}
+                              onClick={() => handleNoOutApproval(r.id, true)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              ACC
+                            </button>
+                            <button
+                              disabled={savingId === r.id || !r.isApprovedNoOut}
+                              onClick={() => handleNoOutApproval(r.id, false)}
+                              style={{ padding: '2px 8px' }}
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -765,3 +904,18 @@ export default function AdminRekap() {
     </div>
   )
 }
+```
+
+### Langkah Pasang & Uji
+
+1. **Siapkan Kolom di Tabel `attendance` (jika belum ada):** Jalankan SQL berikut di Supabase **SQL Editor** agar update `no_in_*` dan `no_out_*` tersimpan di database:
+   ```sql
+   alter table public.attendance
+     add column if not exists no_in_approval text default '',
+     add column if not exists no_in_status text default '',
+     add column if not exists no_in_approved_by uuid,
+     add column if not exists no_in_approved_at timestamptz,
+     add column if not exists no_out_approval text default '',
+     add column if not exists no_out_status text default '',
+     add column if not exists no_out_approved_by uuid,
+     add column if not exists no_out_approved_at timestamptz;
