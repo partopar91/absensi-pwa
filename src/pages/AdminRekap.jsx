@@ -46,13 +46,53 @@ function formatJamWib(isoStr) {
   }).format(new Date(isoStr))
 }
 
+function toIsoDateOnly(val) {
+  if (!val) return ''
+  if (val instanceof Date) {
+    if (Number.isNaN(val.getTime())) return ''
+    return val.toISOString().slice(0, 10)
+  }
+  return String(val).split('T')[0].trim()
+}
+
 function formatTanggalSlash(dateStr) {
-  if (!dateStr) return '-'
-  const cleanDate = String(dateStr).split('T')[0]
+  const cleanDate = toIsoDateOnly(dateStr)
+  if (!cleanDate) return '-'
   const parts = cleanDate.split('-')
   if (parts.length !== 3) return dateStr
   const [tahun, bulan, tanggal] = parts
   return `${tanggal}/${bulan}/${tahun}`
+}
+
+function hitungHariIzin(tglMulaiStr, tglSelesaiStr) {
+  const startIso = toIsoDateOnly(tglMulaiStr)
+  const endIso = toIsoDateOnly(tglSelesaiStr)
+  if (!startIso && !endIso) return 1
+  const s = new Date(`${startIso || endIso}T00:00:00Z`).getTime()
+  const e = new Date(`${endIso || startIso}T00:00:00Z`).getTime()
+  if (Number.isNaN(s) || Number.isNaN(e)) return 1
+  const diffDays = Math.floor((e - s) / 86400000) + 1
+  return diffDays > 0 ? diffDays : 1
+}
+
+function enumerateDatesInclusive(tglMulaiStr, tglSelesaiStr) {
+  const startIso = toIsoDateOnly(tglMulaiStr)
+  const endIso = toIsoDateOnly(tglSelesaiStr || tglMulaiStr)
+  const baseStart = startIso || endIso
+  const baseEnd = endIso || startIso
+  if (!baseStart || !baseEnd) return []
+
+  const startMs = new Date(`${baseStart}T00:00:00Z`).getTime()
+  const endMs = new Date(`${baseEnd}T00:00:00Z`).getTime()
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) {
+    return baseStart ? [baseStart] : []
+  }
+
+  const dates = []
+  for (let cur = startMs; cur <= endMs; cur += 86400000) {
+    dates.push(new Date(cur).toISOString().slice(0, 10))
+  }
+  return dates
 }
 
 function parseTimeToSec(timeStr, fallbackSec = 17 * 3600) {
@@ -123,6 +163,7 @@ export default function AdminRekap() {
 
   const [currentUserEmp, setCurrentUserEmp] = useState(null)
   const [att, setAtt] = useState([])
+  const [empList, setEmpList] = useState([])
   const [lvAll, setLvAll] = useState([])
   const [lvPendingCount, setLvPendingCount] = useState(0)
   const [outFromSec, setOutFromSec] = useState(17 * 3600)
@@ -148,16 +189,21 @@ export default function AdminRekap() {
       setCurrentUserEmp(me || null)
     }
 
-    const [{ data: attData, error: attErr }, { data: lvData, error: lvErr }, { data: setData }] =
-      await Promise.all([
-        sb
-          .from('attendance')
-          .select('*, employees(nama, nip, sisa_cuti), branches(nama)')
-          .order('tanggal', { ascending: true })
-          .order('masuk_at', { ascending: true }),
-        sb.from('leave_requests').select('*'),
-        sb.from('settings').select('out_from').maybeSingle(),
-      ])
+    const [
+      { data: attData, error: attErr },
+      { data: lvData, error: lvErr },
+      { data: setData },
+      { data: empData },
+    ] = await Promise.all([
+      sb
+        .from('attendance')
+        .select('*, employees(nama, nip, sisa_cuti), branches(nama)')
+        .order('tanggal', { ascending: true })
+        .order('masuk_at', { ascending: true }),
+      sb.from('leave_requests').select('*'),
+      sb.from('settings').select('out_from').maybeSingle(),
+      sb.from('employees').select('id, nama, nip, sisa_cuti, branch_id, branches(nama)'),
+    ])
 
     setLoading(false)
 
@@ -170,13 +216,14 @@ export default function AdminRekap() {
 
     const leaves = lvData || []
     const sortedAtt = [...(attData || [])].sort((a, b) => {
-      const tglA = String(a.tanggal || '').split('T')[0]
-      const tglB = String(b.tanggal || '').split('T')[0]
+      const tglA = toIsoDateOnly(a.tanggal)
+      const tglB = toIsoDateOnly(b.tanggal)
       if (tglA !== tglB) return tglA.localeCompare(tglB)
       return String(a.masuk_at || '').localeCompare(String(b.masuk_at || ''))
     })
 
     setAtt(sortedAtt)
+    setEmpList(empData || [])
     setLvAll(leaves)
     setLvPendingCount(leaves.filter((x) => x.status === 'Menunggu').length)
   }
@@ -335,20 +382,82 @@ export default function AdminRekap() {
   }
 
   const harianRows = useMemo(() => {
-    return att.map((r) => {
-      const tgl = String(r.tanggal || '').split('T')[0]
-      const izinHariIni = lvAll.find(
-        (l) =>
-          l.employee_id === r.employee_id &&
-          l.status !== 'Ditolak' &&
-          tgl >= String(l.tanggal_mulai || '').split('T')[0] &&
-          tgl <= String(l.tanggal_selesai || '').split('T')[0]
-      )
+    const empById = new Map(empList.map((e) => [String(e.id), e]))
+    const existingKeys = new Set(
+      att.map((r) => `${String(r.employee_id)}__${toIsoDateOnly(r.tanggal)}`)
+    )
 
-      const jenisIzin = izinHariIni?.jenis || ''
-      const isSakit = jenisIzin === 'Sakit'
-      const isPerjadin = jenisIzin === 'Perjalanan Dinas'
-      const isCuti = jenisIzin === 'Cuti'
+    const syntheticLeaveRecords = []
+    for (const l of lvAll) {
+      const statusIzin = String(l.status || '').trim().toLowerCase()
+      if (statusIzin === 'ditolak') continue
+      const dates = enumerateDatesInclusive(l.tanggal_mulai, l.tanggal_selesai)
+      const empInfo = empById.get(String(l.employee_id))
+      for (const dt of dates) {
+        const key = `${String(l.employee_id)}__${dt}`
+        if (!existingKeys.has(key)) {
+          existingKeys.add(key)
+          syntheticLeaveRecords.push({
+            id: `leave-${l.id}-${dt}`,
+            employee_id: l.employee_id,
+            branch_id: empInfo?.branch_id || '',
+            tanggal: dt,
+            masuk_at: null,
+            pulang_at: null,
+            late_minutes: 0,
+            status: '',
+            approval_status: '',
+            early_out_status: '',
+            early_out_approval: '',
+            no_in_status: '',
+            no_in_approval: '',
+            no_out_status: '',
+            no_out_approval: '',
+            employees: empInfo
+              ? {
+                  nama: empInfo.nama,
+                  nip: empInfo.nip,
+                  sisa_cuti: empInfo.sisa_cuti,
+                }
+              : null,
+            branches: empInfo?.branches || null,
+            _isSyntheticLeave: true,
+          })
+        }
+      }
+    }
+
+    const mergedAtt = [...att, ...syntheticLeaveRecords].sort((a, b) => {
+      const tglA = toIsoDateOnly(a.tanggal)
+      const tglB = toIsoDateOnly(b.tanggal)
+      if (tglA !== tglB) return tglA.localeCompare(tglB)
+      return String(a.masuk_at || '').localeCompare(String(b.masuk_at || ''))
+    })
+
+    return mergedAtt.map((r) => {
+      const tgl = toIsoDateOnly(r.tanggal)
+      const izinHariIni = lvAll.find((l) => {
+        const mulai = toIsoDateOnly(l.tanggal_mulai)
+        const selesai = toIsoDateOnly(l.tanggal_selesai || l.tanggal_mulai)
+        const statusIzin = String(l.status || '').trim().toLowerCase()
+        return (
+          String(l.employee_id) === String(r.employee_id) &&
+          statusIzin !== 'ditolak' &&
+          tgl >= mulai &&
+          tgl <= selesai
+        )
+      })
+
+      const jenisIzin = String(izinHariIni?.jenis || '').trim()
+      const jumlahHariIzin = izinHariIni
+        ? hitungHariIzin(izinHariIni.tanggal_mulai, izinHariIni.tanggal_selesai)
+        : 0
+
+      const isSakit = jenisIzin.toLowerCase() === 'sakit'
+      const isPerjadin =
+        jenisIzin.toLowerCase() === 'perjalanan dinas' ||
+        jenisIzin.toLowerCase() === 'perjadin'
+      const isCuti = jenisIzin.toLowerCase() === 'cuti'
       const adaIzin = isSakit || isPerjadin || isCuti
 
       const jamMasuk = formatJamWib(r.masuk_at)
@@ -456,6 +565,7 @@ export default function AdminRekap() {
 
       return {
         id: r.id,
+        canApproveDb: !r._isSyntheticLeave,
         tanggal: formatTanggalSlash(r.tanggal),
         nip: r.employees?.nip ?? '-',
         pegawai: r.employees?.nama || r.employee_id || '-',
@@ -473,9 +583,9 @@ export default function AdminRekap() {
         isApprovedNoIn,
         isNoOutRecord,
         isApprovedNoOut,
-        ijinSakit: isSakit ? '✓' : '',
-        ijinPerjadin: isPerjadin ? '✓' : '',
-        ijinCuti: isCuti ? '✓' : '',
+        ijinSakit: isSakit ? jumlahHariIzin : '',
+        ijinPerjadin: isPerjadin ? jumlahHariIzin : '',
+        ijinCuti: isCuti ? jumlahHariIzin : '',
         sisaCuti: r.employees?.sisa_cuti ?? '',
         potTerlambat: isUnapprovedLate ? 10000 : '',
         potPulangCepat: potPulangCepatVal,
@@ -484,7 +594,7 @@ export default function AdminRekap() {
         potTidakAbsenSore: potTidakAbsenSoreVal,
       }
     })
-  }, [att, lvAll, outFromSec])
+  }, [att, empList, lvAll, outFromSec])
 
   const rekapRows = useMemo(() => {
     if (mode === 'harian') return harianRows
@@ -492,7 +602,7 @@ export default function AdminRekap() {
     if (mode === 'bulanan') {
       const map = new Map()
       for (const r of att) {
-        const bulan = (r.tanggal || '').slice(0, 7) || '-'
+        const bulan = toIsoDateOnly(r.tanggal).slice(0, 7) || '-'
         const cur = map.get(bulan) || {
           bulan,
           jumlah_absen: 0,
@@ -740,7 +850,7 @@ export default function AdminRekap() {
                     </td>
                     {isAdmin1 && (
                       <td style={{ textAlign: 'center' }}>
-                        {r.isLateRecord ? (
+                        {r.isLateRecord && r.canApproveDb ? (
                           <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
                             <button
                               disabled={savingId === r.id || r.isApprovedLate}
@@ -764,7 +874,7 @@ export default function AdminRekap() {
                     )}
                     {isAdmin1 && (
                       <td style={{ textAlign: 'center' }}>
-                        {r.isEarlyOutRecord ? (
+                        {r.isEarlyOutRecord && r.canApproveDb ? (
                           <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
                             <button
                               disabled={savingId === r.id || r.isApprovedEarlyOut}
@@ -788,7 +898,7 @@ export default function AdminRekap() {
                     )}
                     {isAdmin1 && (
                       <td style={{ textAlign: 'center' }}>
-                        {r.isNoInRecord ? (
+                        {r.isNoInRecord && r.canApproveDb ? (
                           <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
                             <button
                               disabled={savingId === r.id || r.isApprovedNoIn}
@@ -812,7 +922,7 @@ export default function AdminRekap() {
                     )}
                     {isAdmin1 && (
                       <td style={{ textAlign: 'center' }}>
-                        {r.isNoOutRecord ? (
+                        {r.isNoOutRecord && r.canApproveDb ? (
                           <div style={{ display: 'flex', gap: 4, justifyContent: 'center' }}>
                             <button
                               disabled={savingId === r.id || r.isApprovedNoOut}
