@@ -427,6 +427,7 @@ export default function Absen() {
 
       let totalSakit = 0
       let totalPerjadin = 0
+      let totalIjinTidakMasuk = 0
       let totalCuti = 0
       let totalPotTerlambat = 0
       let totalPotPulangCepat = 0
@@ -445,8 +446,8 @@ export default function Absen() {
         const jenisIzin = String(izinHariIni?.jenis || '').trim().toLowerCase()
         const isSakit = jenisIzin === 'sakit'
         const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
-        const isCuti = jenisIzin === 'cuti'
         const isTidakMasukIzin = jenisIzin === 'tidak masuk'
+        const isCuti = jenisIzin === 'cuti'
         const adaIzin = isSakit || isPerjadin || isCuti
 
         const rawStatus = String(r.status || '').trim()
@@ -544,6 +545,7 @@ export default function Absen() {
 
         if (isSakit) totalSakit += 1
         if (isPerjadin) totalPerjadin += 1
+        if (isTidakMasukIzin) totalIjinTidakMasuk += 1
         if (isCuti) totalCuti += 1
         totalPotTerlambat += potTerlambat
         totalPotPulangCepat += potPulangCepat
@@ -560,6 +562,7 @@ export default function Absen() {
           statusPulang,
           isSakit ? '1' : '',
           isPerjadin ? '1' : '',
+          isTidakMasukIzin ? '1' : '',
           isCuti ? '1' : '',
           potTerlambat ? potTerlambat.toLocaleString('id-ID') : '',
           potPulangCepat ? potPulangCepat.toLocaleString('id-ID') : '',
@@ -585,6 +588,7 @@ export default function Absen() {
         '',
         totalSakit ? String(totalSakit) : '0',
         totalPerjadin ? String(totalPerjadin) : '0',
+        totalIjinTidakMasuk ? String(totalIjinTidakMasuk) : '0',
         totalCuti ? String(totalCuti) : '0',
         totalPotTerlambat ? totalPotTerlambat.toLocaleString('id-ID') : '0',
         totalPotPulangCepat ? totalPotPulangCepat.toLocaleString('id-ID') : '0',
@@ -649,7 +653,7 @@ export default function Absen() {
             { content: 'Cabang', rowSpan: 2 },
             { content: 'Masuk', colSpan: 2 },
             { content: 'Pulang', colSpan: 2 },
-            { content: 'Ijin', colSpan: 3 },
+            { content: 'Ijin', colSpan: 4 },
             { content: 'Potongan (Rp)', colSpan: 5 },
           ],
           [
@@ -659,6 +663,7 @@ export default function Absen() {
             'Status',
             'Sakit',
             'Perjadin',
+            'Tidak Masuk',
             'Cuti',
             'Terlambat',
             'Pulang Cepat',
@@ -677,11 +682,12 @@ export default function Absen() {
           6: { halign: 'center' },
           7: { halign: 'center' },
           8: { halign: 'center' },
-          9: { halign: 'right' },
+          9: { halign: 'center' },
           10: { halign: 'right' },
           11: { halign: 'right' },
           12: { halign: 'right' },
           13: { halign: 'right' },
+          14: { halign: 'right' },
         },
         didParseCell(data) {
           if (data.section === 'body') {
