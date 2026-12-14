@@ -142,7 +142,7 @@ function findEmployeeByKey(keyVal, empList) {
   )
 }
 
-function resolveBranchName(r, empInfo, branchList) {
+function resolveBranchName(r, branchList) {
   const direct = String(r?.branches?.nama || '').trim()
   if (direct && !isUuidString(direct)) return direct
 
@@ -169,7 +169,9 @@ function formatTwoDecimalsComma(val) {
 
 function formatHariMasukSummary(val) {
   const num = typeof val === 'number' && !Number.isNaN(val) ? val : 0
-  const formatted = Number.isInteger(num) ? String(num) : num.toFixed(1).replace('.', ',')
+  const formatted = Number.isInteger(num)
+    ? String(num)
+    : num.toFixed(1).replace('.', ',')
   return `${formatted} hari`
 }
 
@@ -463,7 +465,9 @@ export default function AdminRekap() {
       if (statusIzin === 'ditolak') continue
       const dates = enumerateDatesInclusive(l.tanggal_mulai, l.tanggal_selesai)
       const empInfo = findEmployeeByKey(l.employee_id, empList)
-      const canonicalEmpId = empInfo ? String(empInfo.id) : String(l.employee_id || '').trim()
+      const canonicalEmpId = empInfo
+        ? String(empInfo.id)
+        : String(l.employee_id || '').trim()
 
       for (const dt of dates) {
         const key = `${canonicalEmpId}__${dt}`
@@ -656,7 +660,7 @@ export default function AdminRekap() {
 
       const rawPegawai = empInfo?.nama || r.employee_id || '-'
       const pegawaiLabel = isUuidString(rawPegawai) ? '-' : rawPegawai
-      const cabangLabel = resolveBranchName(r, empInfo, branchList)
+      const cabangLabel = resolveBranchName(r, branchList)
       const isAdaIjinApapun = isSakit || isPerjadin || isCuti || isTidakMasukIjin
       const isHariMasuk = Boolean(r.masuk_at) || isAdaIjinApapun
 
@@ -738,7 +742,9 @@ export default function AdminRekap() {
   const filteredHarianRows = useMemo(() => {
     return harianRows.filter((r) => {
       if (selectedMonth !== 'ALL' && r.bulanYm !== selectedMonth) return false
-      if (selectedBranch !== 'ALL' && String(r.cabang).trim() !== selectedBranch) return false
+      if (selectedBranch !== 'ALL' && String(r.cabang).trim() !== selectedBranch) {
+        return false
+      }
       if (
         selectedEmployee !== 'ALL' &&
         String(r.pegawai).trim() !== selectedEmployee
@@ -835,13 +841,12 @@ export default function AdminRekap() {
       }
     )
 
-    const monthCount = rows.length
     const empCount =
       selectedEmployee !== 'ALL' ? 1 : Math.max(uniqueEmployees.size, 1)
-    const avgHariMasukVal =
-      monthCount > 0 ? total.hariMasuk / (monthCount * empCount) : 0
+    const avgHariMasukVal = total.hariMasuk / empCount
 
-    const pembagiPerHari = Math.max(total.hariMasuk, 1)
+    // Pembagi baris Average /hari memakai rata-rata hari masuk per karyawan
+    const pembagiPerHari = Math.max(avgHariMasukVal, 1)
     const avgPerHari = {
       warning: formatTwoDecimalsComma(total.warning / pembagiPerHari),
       terlambat: formatTwoDecimalsComma(total.terlambat / pembagiPerHari),
@@ -1092,7 +1097,13 @@ export default function AdminRekap() {
 
   return (
     <div style={{ maxWidth: 1650, margin: '0 auto', padding: 16 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+        }}
+      >
         <div>
           <h2 style={{ margin: 0 }}>Dashboard Admin - Rekap Absensi</h2>
           <small>
