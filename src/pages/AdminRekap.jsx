@@ -717,13 +717,6 @@ export default function AdminRekap() {
 
   const bulananRows = useMemo(() => {
     const map = new Map()
-    const empSisaCutiMap = new Map()
-
-    for (const e of empList) {
-      if (e?.id && e.sisa_cuti !== undefined && e.sisa_cuti !== null) {
-        empSisaCutiMap.set(String(e.id), Number(e.sisa_cuti))
-      }
-    }
 
     for (const r of filteredHarianRows) {
       const bulan = r.bulanYm || '-'
@@ -738,8 +731,6 @@ export default function AdminRekap() {
         perjadin: 0,
         tidakMasuk: 0,
         cuti: 0,
-        sisaCutiSet: new Set(),
-        sisaCutiFallback: 0,
       }
 
       if (r.isWarningMasuk) cur.warning += 1
@@ -752,40 +743,25 @@ export default function AdminRekap() {
       if (r.ijinTidakMasuk) cur.tidakMasuk += 1
       if (r.ijinCuti) cur.cuti += 1
 
-      if (r.empKey) {
-        cur.sisaCutiSet.add(r.empKey)
-      } else if (r.sisaCuti !== '' && r.sisaCuti !== null && r.sisaCuti !== undefined) {
-        cur.sisaCutiFallback += Number(r.sisaCuti) || 0
-      }
-
       map.set(bulan, cur)
     }
 
     return Array.from(map.values())
       .sort((a, b) => b.bulan.localeCompare(a.bulan))
-      .map((item) => {
-        let totalSisaCuti = item.sisaCutiFallback
-        if (item.sisaCutiSet.size > 0) {
-          totalSisaCuti = Array.from(item.sisaCutiSet).reduce((sum, empId) => {
-            return sum + (empSisaCutiMap.get(empId) ?? 0)
-          }, 0)
-        }
-        return {
-          bulan: item.bulan,
-          bulanLabel: formatNamaBulan(item.bulan),
-          warning: item.warning,
-          terlambat: item.terlambat,
-          lupaAbsen: item.lupaAbsen,
-          pulangCepat: item.pulangCepat,
-          tidakAbsen: item.tidakAbsen,
-          sakit: item.sakit,
-          perjadin: item.perjadin,
-          tidakMasuk: item.tidakMasuk,
-          cuti: item.cuti,
-          sisaCuti: totalSisaCuti,
-        }
-      })
-  }, [empList, filteredHarianRows])
+      .map((item) => ({
+        bulan: item.bulan,
+        bulanLabel: formatNamaBulan(item.bulan),
+        warning: item.warning,
+        terlambat: item.terlambat,
+        lupaAbsen: item.lupaAbsen,
+        pulangCepat: item.pulangCepat,
+        tidakAbsen: item.tidakAbsen,
+        sakit: item.sakit,
+        perjadin: item.perjadin,
+        tidakMasuk: item.tidakMasuk,
+        cuti: item.cuti,
+      }))
+  }, [filteredHarianRows])
 
   const ringkasan = useMemo(() => {
     if (mode === 'harian' || mode === 'bulanan') {
@@ -931,7 +907,6 @@ export default function AdminRekap() {
         '',
         '',
         '',
-        'Sisa cuti',
       ]
       const header2 = [
         '',
@@ -944,7 +919,6 @@ export default function AdminRekap() {
         'Perjalanan Dinas',
         'Tidak masuk',
         'Cuti',
-        '',
       ]
       const rows = bulananRows.map((r) => [
         r.bulanLabel,
@@ -957,7 +931,6 @@ export default function AdminRekap() {
         r.perjadin,
         r.tidakMasuk,
         r.cuti,
-        r.sisaCuti,
       ])
 
       const ws = XLSX.utils.aoa_to_sheet([header1, header2, ...rows])
@@ -966,7 +939,6 @@ export default function AdminRekap() {
         { s: { r: 0, c: 1 }, e: { r: 0, c: 3 } },
         { s: { r: 0, c: 4 }, e: { r: 0, c: 5 } },
         { s: { r: 0, c: 6 }, e: { r: 0, c: 9 } },
-        { s: { r: 0, c: 10 }, e: { r: 1, c: 10 } },
       ]
       applyBorders(ws)
       const wb = XLSX.utils.book_new()
@@ -1327,7 +1299,6 @@ export default function AdminRekap() {
                 <th colSpan="3">Masuk</th>
                 <th colSpan="2">Pulang</th>
                 <th colSpan="4">Ijin</th>
-                <th rowSpan="2">Sisa cuti</th>
               </tr>
               <tr>
                 <th>Warning</th>
@@ -1344,7 +1315,7 @@ export default function AdminRekap() {
             <tbody>
               {bulananRows.length === 0 ? (
                 <tr>
-                  <td colSpan="11" style={{ textAlign: 'center' }}>
+                  <td colSpan="10" style={{ textAlign: 'center' }}>
                     Tidak ada data rekap bulanan sesuai filter yang dipilih.
                   </td>
                 </tr>
@@ -1361,7 +1332,6 @@ export default function AdminRekap() {
                     <td style={{ textAlign: 'center' }}>{row.perjadin}</td>
                     <td style={{ textAlign: 'center' }}>{row.tidakMasuk}</td>
                     <td style={{ textAlign: 'center' }}>{row.cuti}</td>
-                    <td style={{ textAlign: 'center' }}>{row.sisaCuti}</td>
                   </tr>
                 ))
               )}
