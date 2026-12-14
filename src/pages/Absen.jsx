@@ -154,7 +154,11 @@ export default function Absen() {
           setStatusMsg('Absen masuk berhasil. Tepat waktu.')
         }
       } else {
-        setStatusMsg('Absen pulang berhasil.')
+        if (res?.status === 'Lupa Absen') {
+          setStatusMsg('Absen pulang berhasil\nLupa absen pagi')
+        } else {
+          setStatusMsg('Absen pulang berhasil.')
+        }
       }
 
       setNote('')
@@ -201,11 +205,12 @@ export default function Absen() {
     navigate('/login', { replace: true })
   }
 
-  const statusColor = statusMsg.includes('Warning')
-    ? '#d97706'
-    : statusMsg.includes('Terlambat')
-      ? 'crimson'
-      : 'green'
+  const statusColor =
+    statusMsg.includes('Warning') || statusMsg.includes('Lupa absen pagi')
+      ? '#d97706'
+      : statusMsg.includes('Terlambat')
+        ? 'crimson'
+        : 'green'
 
   return (
     <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
@@ -227,7 +232,11 @@ export default function Absen() {
         <button onClick={handleLogout}>Keluar</button>
       </div>
 
-      {statusMsg && <p style={{ color: statusColor, fontWeight: 600 }}>{statusMsg}</p>}
+      {statusMsg && (
+        <p style={{ color: statusColor, fontWeight: 600, whiteSpace: 'pre-line' }}>
+          {statusMsg}
+        </p>
+      )}
       {errorMsg && <p style={{ color: 'crimson', fontWeight: 600 }}>{errorMsg}</p>}
 
       <div style={{ marginTop: 14, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
