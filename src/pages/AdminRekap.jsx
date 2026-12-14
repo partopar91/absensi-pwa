@@ -64,17 +64,6 @@ function formatTanggalSlash(dateStr) {
   return `${tanggal}/${bulan}/${tahun}`
 }
 
-function hitungHariIzin(tglMulaiStr, tglSelesaiStr) {
-  const startIso = toIsoDateOnly(tglMulaiStr)
-  const endIso = toIsoDateOnly(tglSelesaiStr)
-  if (!startIso && !endIso) return 1
-  const s = new Date(`${startIso || endIso}T00:00:00Z`).getTime()
-  const e = new Date(`${endIso || startIso}T00:00:00Z`).getTime()
-  if (Number.isNaN(s) || Number.isNaN(e)) return 1
-  const diffDays = Math.floor((e - s) / 86400000) + 1
-  return diffDays > 0 ? diffDays : 1
-}
-
 function enumerateDatesInclusive(tglMulaiStr, tglSelesaiStr) {
   const startIso = toIsoDateOnly(tglMulaiStr)
   const endIso = toIsoDateOnly(tglSelesaiStr || tglMulaiStr)
@@ -449,10 +438,6 @@ export default function AdminRekap() {
       })
 
       const jenisIzin = String(izinHariIni?.jenis || '').trim()
-      const jumlahHariIzin = izinHariIni
-        ? hitungHariIzin(izinHariIni.tanggal_mulai, izinHariIni.tanggal_selesai)
-        : 0
-
       const isSakit = jenisIzin.toLowerCase() === 'sakit'
       const isPerjadin =
         jenisIzin.toLowerCase() === 'perjalanan dinas' ||
@@ -583,9 +568,9 @@ export default function AdminRekap() {
         isApprovedNoIn,
         isNoOutRecord,
         isApprovedNoOut,
-        ijinSakit: isSakit ? jumlahHariIzin : '',
-        ijinPerjadin: isPerjadin ? jumlahHariIzin : '',
-        ijinCuti: isCuti ? jumlahHariIzin : '',
+        ijinSakit: isSakit ? 1 : '',
+        ijinPerjadin: isPerjadin ? 1 : '',
+        ijinCuti: isCuti ? 1 : '',
         sisaCuti: r.employees?.sisa_cuti ?? '',
         potTerlambat: isUnapprovedLate ? 10000 : '',
         potPulangCepat: potPulangCepatVal,
