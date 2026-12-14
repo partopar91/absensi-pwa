@@ -143,10 +143,10 @@ function findEmployeeByKey(keyVal, empList) {
 }
 
 function resolveBranchName(r, empInfo, branchList) {
-  const direct = String(r?.branches?.nama || empInfo?.branches?.nama || '').trim()
+  const direct = String(r?.branches?.nama || '').trim()
   if (direct && !isUuidString(direct)) return direct
 
-  const brId = String(r?.branch_id || empInfo?.branch_id || '').trim()
+  const brId = String(r?.branch_id || '').trim()
   if (brId) {
     const foundBranch = branchList.find(
       (b) =>
@@ -162,9 +162,15 @@ function resolveBranchName(r, empInfo, branchList) {
   return '-'
 }
 
-function formatAverageDisplay(val) {
-  if (typeof val !== 'number' || Number.isNaN(val)) return '0'
-  return Number.isInteger(val) ? String(val) : val.toFixed(1).replace('.', ',')
+function formatTwoDecimalsComma(val) {
+  const num = typeof val === 'number' && !Number.isNaN(val) ? val : 0
+  return num.toFixed(2).replace('.', ',')
+}
+
+function formatHariMasukSummary(val) {
+  const num = typeof val === 'number' && !Number.isNaN(val) ? val : 0
+  const formatted = Number.isInteger(num) ? String(num) : num.toFixed(1).replace('.', ',')
+  return `${formatted} hari`
 }
 
 function getStatusCellStyle(statusText) {
@@ -270,9 +276,7 @@ export default function AdminRekap() {
         .order('masuk_at', { ascending: true }),
       sb.from('leave_requests').select('*'),
       sb.from('settings').select('out_from').maybeSingle(),
-      sb
-        .from('employees')
-        .select('id, auth_user_id, nama, nip, sisa_cuti, branch_id, branches(nama)'),
+      sb.from('employees').select('id, auth_user_id, nama, nip, sisa_cuti'),
       sb.from('branches').select('id, nama').order('nama', { ascending: true }),
     ])
 
@@ -468,7 +472,7 @@ export default function AdminRekap() {
           syntheticLeaveRecords.push({
             id: `leave-${l.id}-${dt}`,
             employee_id: canonicalEmpId,
-            branch_id: empInfo?.branch_id || '',
+            branch_id: '',
             tanggal: dt,
             masuk_at: null,
             pulang_at: null,
@@ -488,11 +492,9 @@ export default function AdminRekap() {
                   nama: empInfo.nama,
                   nip: empInfo.nip,
                   sisa_cuti: empInfo.sisa_cuti,
-                  branch_id: empInfo.branch_id,
-                  branches: empInfo.branches,
                 }
               : null,
-            branches: empInfo?.branches || null,
+            branches: null,
             _isSyntheticLeave: true,
           })
         }
@@ -836,14 +838,27 @@ export default function AdminRekap() {
     const monthCount = rows.length
     const empCount =
       selectedEmployee !== 'ALL' ? 1 : Math.max(uniqueEmployees.size, 1)
-    const avgHariMasuk =
+    const avgHariMasukVal =
       monthCount > 0 ? total.hariMasuk / (monthCount * empCount) : 0
+
+    const pembagiPerHari = Math.max(total.hariMasuk, 1)
+    const avgPerHari = {
+      warning: formatTwoDecimalsComma(total.warning / pembagiPerHari),
+      terlambat: formatTwoDecimalsComma(total.terlambat / pembagiPerHari),
+      lupaAbsen: formatTwoDecimalsComma(total.lupaAbsen / pembagiPerHari),
+      pulangCepat: formatTwoDecimalsComma(total.pulangCepat / pembagiPerHari),
+      tidakAbsen: formatTwoDecimalsComma(total.tidakAbsen / pembagiPerHari),
+      sakit: formatTwoDecimalsComma(total.sakit / pembagiPerHari),
+      perjadin: formatTwoDecimalsComma(total.perjadin / pembagiPerHari),
+      tidakMasuk: formatTwoDecimalsComma(total.tidakMasuk / pembagiPerHari),
+      cuti: formatTwoDecimalsComma(total.cuti / pembagiPerHari),
+    }
 
     return {
       rows,
       total,
-      avgHariMasuk,
-      avgHariMasukLabel: formatAverageDisplay(avgHariMasuk),
+      avgHariMasukLabel: formatHariMasukSummary(avgHariMasukVal),
+      avgPerHari,
     }
   }, [filteredHarianRows, selectedEmployee])
 
@@ -1030,20 +1045,26 @@ export default function AdminRekap() {
         bulananSummary.total.cuti,
       ]
 
-      const avgRow = [
-        'Average Hari Masuk',
-        bulananSummary.avgHariMasukLabel,
-        '',
-        '',
-        '',
-        '',
-        '',
-        '',
-        '',
-        '',
+      const avgPerHariRow = [
+        'Average /hari',
+        bulananSummary.avgPerHari.warning,
+        bulananSummary.avgPerHari.terlambat,
+        bulananSummary.avgPerHari.lupaAbsen,
+        bulananSummary.avgPerHari.pulangCepat,
+        bulananSummary.avgPerHari.tidakAbsen,
+        bulananSummary.avgPerHari.sakit,
+        bulananSummary.avgPerHari.perjadin,
+        bulananSummary.avgPerHari.tidakMasuk,
+        bulananSummary.avgPerHari.cuti,
       ]
 
-      const ws = XLSX.utils.aoa_to_sheet([header1, header2, ...rows, totalRow, avgRow])
+      const ws = XLSX.utils.aoa_to_sheet([
+        header1,
+        header2,
+        ...rows,
+        totalRow,
+        avgPerHariRow,
+      ])
       ws['!merges'] = [
         { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
         { s: { r: 0, c: 1 }, e: { r: 0, c: 3 } },
@@ -1107,7 +1128,7 @@ export default function AdminRekap() {
         <div
           style={{
             display: 'flex',
-            gap: 10,
+            gap: 12,
             flexWrap: 'wrap',
             alignItems: 'center',
             marginBottom: 12,
@@ -1163,6 +1184,30 @@ export default function AdminRekap() {
               ))}
             </select>
           </label>
+
+          {mode === 'bulanan' && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                marginLeft: 8,
+              }}
+            >
+              <span style={{ fontWeight: 600 }}>Average Hari Masuk</span>
+              <span
+                style={{
+                  padding: '6px 12px',
+                  backgroundColor: '#f1f5f9',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: 4,
+                  fontWeight: 700,
+                }}
+              >
+                {bulananSummary.avgHariMasukLabel}
+              </span>
+            </div>
+          )}
         </div>
       )}
 
@@ -1457,10 +1502,34 @@ export default function AdminRekap() {
                     <td style={{ textAlign: 'center' }}>{bulananSummary.total.tidakMasuk}</td>
                     <td style={{ textAlign: 'center' }}>{bulananSummary.total.cuti}</td>
                   </tr>
-                  <tr style={{ fontWeight: 600, backgroundColor: '#f1f5f9' }}>
-                    <td style={{ textAlign: 'center' }}>Average Hari Masuk</td>
-                    <td colSpan="9" style={{ textAlign: 'left' }}>
-                      {bulananSummary.avgHariMasukLabel} hari
+                  <tr style={{ fontWeight: 600, backgroundColor: '#f8fafc' }}>
+                    <td style={{ textAlign: 'center' }}>Average /hari</td>
+                    <td style={{ textAlign: 'center' }}>
+                      {bulananSummary.avgPerHari.warning}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      {bulananSummary.avgPerHari.terlambat}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      {bulananSummary.avgPerHari.lupaAbsen}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      {bulananSummary.avgPerHari.pulangCepat}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      {bulananSummary.avgPerHari.tidakAbsen}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      {bulananSummary.avgPerHari.sakit}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      {bulananSummary.avgPerHari.perjadin}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      {bulananSummary.avgPerHari.tidakMasuk}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      {bulananSummary.avgPerHari.cuti}
                     </td>
                   </tr>
                 </>
