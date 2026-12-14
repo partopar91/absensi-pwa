@@ -20,6 +20,11 @@ export default function Absen() {
   const [branches, setBranches] = useState([])
   const [branchId, setBranchId] = useState('')
   const [note, setNote] = useState('')
+
+  // Mode simulasi untuk uji coba lintas hari, bulan, tahun, dan jam
+  const [simEnabled, setSimEnabled] = useState(false)
+  const [simDateTime, setSimDateTime] = useState('2026-12-14T08:15')
+
   const [isDark, setIsDark] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia
       ? window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -137,6 +142,7 @@ export default function Absen() {
         branchId: activeBranchId,
         videoEl: videoRef.current,
         note,
+        simDateTime: simEnabled && simDateTime ? simDateTime : undefined,
       })
       setStatusMsg(
         kind === 'in'
@@ -225,6 +231,35 @@ export default function Absen() {
               </option>
             ))}
           </select>
+        </div>
+
+        <div
+          style={{
+            marginBottom: 10,
+            padding: 8,
+            border: '1px dashed #999',
+            borderRadius: 6,
+          }}
+        >
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={simEnabled}
+              onChange={(e) => setSimEnabled(e.target.checked)}
+            />
+            <span>Mode Simulasi Tanggal &amp; Jam (Uji Coba)</span>
+          </label>
+          {simEnabled && (
+            <div style={{ marginTop: 8 }}>
+              <label>Tanggal &amp; Jam Simulasi</label>
+              <input
+                type="datetime-local"
+                value={simDateTime}
+                onChange={(e) => setSimDateTime(e.target.value)}
+                style={fieldStyle}
+              />
+            </div>
+          )}
         </div>
 
         <video
