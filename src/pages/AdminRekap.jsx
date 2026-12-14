@@ -339,7 +339,7 @@ export default function AdminRekap() {
         potPulangCepat: potPulangCepatVal,
         potTidakMasuk: tidakMasuk ? '✓' : '',
         potTidakAbsenPagi: potTidakAbsenPagiVal,
-        potTidakAbsenSore: tidakAbsenSore ? '✓' : '',
+        potTidakAbsenSore: tidakAbsenSore ? 5000 : '',
       }
     })
   }, [att, lvAll, outFromSec])
@@ -608,7 +608,9 @@ export default function AdminRekap() {
                     <td style={{ textAlign: 'right' }}>
                       {r.potTidakAbsenPagi ? Number(r.potTidakAbsenPagi).toLocaleString('id-ID') : ''}
                     </td>
-                    <td style={{ textAlign: 'center' }}>{r.potTidakAbsenSore}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      {r.potTidakAbsenSore ? Number(r.potTidakAbsenSore).toLocaleString('id-ID') : ''}
+                    </td>
                     {isAdmin1 && (
                       <td style={{ textAlign: 'center' }}>
                         {r.isLateRecord ? (
