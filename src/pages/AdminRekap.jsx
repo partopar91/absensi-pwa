@@ -440,7 +440,7 @@ export default function AdminRekap() {
                 <th colSpan="3">Ijin</th>
                 <th rowSpan="2">Sisa Cuti</th>
                 <th colSpan="4">Potongan</th>
-                {isAdmin1 && <th rowSpan="2">Approval Admin 1</th>}
+                {isAdmin1 && <th rowSpan="2">ACC Terlambat</th>}
               </tr>
               <tr>
                 <th>Jam</th>
