@@ -594,39 +594,44 @@ export default function Absen() {
       ])
 
       const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
-      doc.setFontSize(13)
+      doc.setFontSize(12.5)
       doc.setFont('helvetica', 'bold')
-      doc.text('REKAP HARIAN ABSENSI KARYAWAN', 14, 14)
-
-      const labelX = 14
-      const colonX = 38
-      const valueX = 41
-
-      const headerItems = [
-        { label: 'Nama', value: emp.nama || '-' },
-        { label: 'NIP', value: emp.nip || '-' },
-        { label: 'Periode', value: formatNamaBulan(selectedMonth) },
-        {
-          label: 'Sisa Cuti',
-          value: `${emp.sisa_cuti ?? '-'}   |   Total Potongan: Rp ${totalKeseluruhanPotongan.toLocaleString('id-ID')}`,
-        },
-      ]
+      doc.text('REKAP HARIAN ABSENSI KARYAWAN', 14, 12)
 
       doc.setFontSize(9.5)
-      headerItems.forEach((item, idx) => {
-        const y = 21 + idx * 5
-        doc.setFont('helvetica', 'normal')
-        doc.text(item.label, labelX, y)
-        doc.text(':', colonX, y)
-        doc.text(String(item.value), valueX, y)
+      doc.setFont('helvetica', 'normal')
+
+      const leftItems = [
+        { label: 'Nama', value: emp.nama || '-', y: 18 },
+        { label: 'NIP', value: emp.nip || '-', y: 22.5 },
+        { label: 'Periode', value: formatNamaBulan(selectedMonth), y: 27 },
+      ]
+      leftItems.forEach((item) => {
+        doc.text(item.label, 14, item.y)
+        doc.text(':', 34, item.y)
+        doc.text(String(item.value), 37, item.y)
+      })
+
+      const rightItems = [
+        { label: 'Sisa Cuti', value: String(emp.sisa_cuti ?? '-'), y: 18 },
+        {
+          label: 'Total Potongan',
+          value: `Rp ${totalKeseluruhanPotongan.toLocaleString('id-ID')}`,
+          y: 22.5,
+        },
+      ]
+      rightItems.forEach((item) => {
+        doc.text(item.label, 145, item.y)
+        doc.text(':', 175, item.y)
+        doc.text(item.value, 178, item.y)
       })
 
       autoTable(doc, {
-        startY: 44,
+        startY: 32,
         theme: 'grid',
         styles: {
           fontSize: 8,
-          cellPadding: 2,
+          cellPadding: 1.8,
           lineColor: [0, 0, 0],
           lineWidth: 0.1,
           textColor: [20, 20, 20],
