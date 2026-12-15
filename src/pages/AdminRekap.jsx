@@ -452,6 +452,33 @@ export default function AdminRekap() {
       return found ? String(found.id) : String(val || '').trim()
     }
 
+    const lastBranchByEmp = new Map()
+    for (const r of att) {
+      const empId = resolveEmpId(r.employees?.id || r.employee_id)
+      const brName = resolveBranchName(r, branchList)
+      if (empId && brName && brName !== '-') {
+        lastBranchByEmp.set(empId, brName)
+      }
+    }
+
+    // Hitung total hari cuti yang tercatat di leave_requests (bukan ditolak) per pegawai
+    const totalCutiDaysByEmp = new Map()
+    for (const l of lvAll) {
+      const statusIzin = String(l.status || '').trim().toLowerCase()
+      if (statusIzin === 'ditolak') continue
+      const jenisLower = String(l.jenis || '').trim().toLowerCase()
+      if (jenisLower !== 'cuti') continue
+      const empInfo = findEmployeeByKey(l.employee_id, empList)
+      const canonicalEmpId = empInfo
+        ? String(empInfo.id)
+        : String(l.employee_id || '').trim()
+      const dates = enumerateDatesInclusive(l.tanggal_mulai, l.tanggal_selesai)
+      totalCutiDaysByEmp.set(
+        canonicalEmpId,
+        (totalCutiDaysByEmp.get(canonicalEmpId) || 0) + dates.length
+      )
+    }
+
     const existingKeys = new Set(
       att.map(
         (r) =>
@@ -468,6 +495,10 @@ export default function AdminRekap() {
       const canonicalEmpId = empInfo
         ? String(empInfo.id)
         : String(l.employee_id || '').trim()
+      const fallbackBranch =
+        lastBranchByEmp.get(canonicalEmpId) ||
+        String(l.branch_id || l.cabang || '').trim() ||
+        ''
 
       for (const dt of dates) {
         const key = `${canonicalEmpId}__${dt}`
@@ -476,7 +507,7 @@ export default function AdminRekap() {
           syntheticLeaveRecords.push({
             id: `leave-${l.id}-${dt}`,
             employee_id: canonicalEmpId,
-            branch_id: '',
+            branch_id: fallbackBranch,
             tanggal: dt,
             masuk_at: null,
             pulang_at: null,
@@ -498,7 +529,7 @@ export default function AdminRekap() {
                   sisa_cuti: empInfo.sisa_cuti,
                 }
               : null,
-            branches: null,
+            branches: fallbackBranch ? { nama: fallbackBranch } : null,
             _isSyntheticLeave: true,
           })
         }
@@ -662,6 +693,12 @@ export default function AdminRekap() {
       const pegawaiLabel = isUuidString(rawPegawai) ? '-' : rawPegawai
       const cabangLabel = resolveBranchName(r, branchList)
 
+      const baseSisaCuti = Number(empInfo?.sisa_cuti)
+      const cutiTerpakai = totalCutiDaysByEmp.get(rowEmpId) || 0
+      const sisaCutiEfektif = Number.isNaN(baseSisaCuti)
+        ? ''
+        : Math.max(0, baseSisaCuti - cutiTerpakai)
+
       // Setiap baris aktivitas absensi/ijin yang tercatat dihitung sebagai 1 hari kerja
       const isHariKerja = true
 
@@ -695,7 +732,7 @@ export default function AdminRekap() {
         ijinPerjadin: isPerjadin ? 1 : '',
         ijinTidakMasuk: isTidakMasukIjin ? 1 : '',
         ijinCuti: isCuti ? 1 : '',
-        sisaCuti: empInfo?.sisa_cuti ?? '',
+        sisaCuti: sisaCutiEfektif,
         potTerlambat: isUnapprovedLate ? 10000 : '',
         potPulangCepat: potPulangCepatVal,
         potTidakMasuk: potTidakMasukVal,
