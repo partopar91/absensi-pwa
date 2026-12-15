@@ -146,7 +146,7 @@ function resolveBranchName(r, branchList) {
   const direct = String(r?.branches?.nama || '').trim()
   if (direct && !isUuidString(direct)) return direct
 
-  const brId = String(r?.branch_id || '').trim()
+  const brId = String(r?.branch_id || r?.cabang || '').trim()
   if (brId) {
     const foundBranch = branchList.find(
       (b) =>
@@ -234,6 +234,7 @@ export default function AdminRekap() {
   const [currentUserEmp, setCurrentUserEmp] = useState(null)
   const [att, setAtt] = useState([])
   const [empList, setEmpList] = useState([])
+  const [empBranchList, setEmpBranchList] = useState([])
   const [branchList, setBranchList] = useState([])
   const [lvAll, setLvAll] = useState([])
   const [outFromSec, setOutFromSec] = useState(17 * 3600)
@@ -269,6 +270,7 @@ export default function AdminRekap() {
       { data: lvData, error: lvErr },
       { data: setData },
       { data: empData },
+      { data: empBrData },
       { data: brData },
     ] = await Promise.all([
       sb
@@ -278,7 +280,8 @@ export default function AdminRekap() {
         .order('masuk_at', { ascending: true }),
       sb.from('leave_requests').select('*'),
       sb.from('settings').select('out_from').maybeSingle(),
-      sb.from('employees').select('id, auth_user_id, nama, nip, sisa_cuti'),
+      sb.from('employees').select('*'),
+      sb.from('employee_branches').select('*'),
       sb.from('branches').select('id, nama').order('nama', { ascending: true }),
     ])
 
@@ -301,6 +304,7 @@ export default function AdminRekap() {
 
     setAtt(sortedAtt)
     setEmpList(empData || [])
+    setEmpBranchList(empBrData || [])
     setBranchList(brData || [])
     setLvAll(leaves)
   }
@@ -452,16 +456,33 @@ export default function AdminRekap() {
       return found ? String(found.id) : String(val || '').trim()
     }
 
-    const lastBranchByEmp = new Map()
+    const defaultBranchByEmp = new Map()
+
+    for (const eb of empBranchList) {
+      const empInfo = findEmployeeByKey(eb.employee_id, empList)
+      const empId = empInfo ? String(empInfo.id) : String(eb.employee_id || '').trim()
+      const brName = resolveBranchName(eb, branchList)
+      if (empId && brName && brName !== '-' && !defaultBranchByEmp.has(empId)) {
+        defaultBranchByEmp.set(empId, brName)
+      }
+    }
+
+    for (const e of empList) {
+      const empId = String(e.id || '').trim()
+      const brName = resolveBranchName(e, branchList)
+      if (empId && brName && brName !== '-' && !defaultBranchByEmp.has(empId)) {
+        defaultBranchByEmp.set(empId, brName)
+      }
+    }
+
     for (const r of att) {
       const empId = resolveEmpId(r.employees?.id || r.employee_id)
       const brName = resolveBranchName(r, branchList)
       if (empId && brName && brName !== '-') {
-        lastBranchByEmp.set(empId, brName)
+        defaultBranchByEmp.set(empId, brName)
       }
     }
 
-    // Hitung total hari cuti yang tercatat di leave_requests (bukan ditolak) per pegawai
     const totalCutiDaysByEmp = new Map()
     for (const l of lvAll) {
       const statusIzin = String(l.status || '').trim().toLowerCase()
@@ -496,8 +517,8 @@ export default function AdminRekap() {
         ? String(empInfo.id)
         : String(l.employee_id || '').trim()
       const fallbackBranch =
-        lastBranchByEmp.get(canonicalEmpId) ||
         String(l.branch_id || l.cabang || '').trim() ||
+        defaultBranchByEmp.get(canonicalEmpId) ||
         ''
 
       for (const dt of dates) {
@@ -691,7 +712,11 @@ export default function AdminRekap() {
 
       const rawPegawai = empInfo?.nama || r.employee_id || '-'
       const pegawaiLabel = isUuidString(rawPegawai) ? '-' : rawPegawai
-      const cabangLabel = resolveBranchName(r, branchList)
+      const resolvedBr = resolveBranchName(r, branchList)
+      const cabangLabel =
+        resolvedBr !== '-'
+          ? resolvedBr
+          : defaultBranchByEmp.get(rowEmpId) || '-'
 
       const baseSisaCuti = Number(empInfo?.sisa_cuti)
       const cutiTerpakai = totalCutiDaysByEmp.get(rowEmpId) || 0
@@ -699,7 +724,6 @@ export default function AdminRekap() {
         ? ''
         : Math.max(0, baseSisaCuti - cutiTerpakai)
 
-      // Setiap baris aktivitas absensi/ijin yang tercatat dihitung sebagai 1 hari kerja
       const isHariKerja = true
 
       return {
@@ -741,7 +765,7 @@ export default function AdminRekap() {
         sumber: r.sumber || '',
       }
     })
-  }, [att, branchList, empList, lvAll, outFromSec])
+  }, [att, branchList, empBranchList, empList, lvAll, outFromSec])
 
   const monthOptions = useMemo(() => {
     const setYm = new Set()
@@ -764,8 +788,6 @@ export default function AdminRekap() {
     return Array.from(setBr).sort((a, b) => a.localeCompare(b))
   }, [branchList, harianRows])
 
-  // Jika Semua Cabang dipilih, drop list karyawan hanya memuat opsi "Semua Karyawan".
-  // Jika Cabang spesifik dipilih, hanya nama karyawan yang tercatat di cabang tersebut yang muncul.
   const employeeOptions = useMemo(() => {
     if (selectedBranch === 'ALL') return []
     const setEmp = new Set()
