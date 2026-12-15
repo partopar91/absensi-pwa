@@ -167,7 +167,7 @@ function formatTwoDecimalsComma(val) {
   return num.toFixed(2).replace('.', ',')
 }
 
-function formatHariMasukSummary(val) {
+function formatHariKerjaSummary(val) {
   const num = typeof val === 'number' && !Number.isNaN(val) ? val : 0
   const formatted = Number.isInteger(num)
     ? String(num)
@@ -661,8 +661,9 @@ export default function AdminRekap() {
       const rawPegawai = empInfo?.nama || r.employee_id || '-'
       const pegawaiLabel = isUuidString(rawPegawai) ? '-' : rawPegawai
       const cabangLabel = resolveBranchName(r, branchList)
-      const isAdaIjinApapun = isSakit || isPerjadin || isCuti || isTidakMasukIjin
-      const isHariMasuk = Boolean(r.masuk_at) || isAdaIjinApapun
+
+      // Setiap baris aktivitas absensi/ijin yang tercatat dihitung sebagai 1 hari kerja
+      const isHariKerja = true
 
       return {
         id: r.id,
@@ -679,7 +680,7 @@ export default function AdminRekap() {
         isLateRecord,
         isApprovedLate,
         isLupaAbsenPagi,
-        isHariMasuk,
+        isHariKerja,
         approvalStatus: r.approval_status || '',
         pulangJam: jamPulang,
         pulangStatus: statusPulang,
@@ -793,7 +794,7 @@ export default function AdminRekap() {
         perjadin: 0,
         tidakMasuk: 0,
         cuti: 0,
-        hariMasuk: 0,
+        hariKerja: 0,
       }
 
       if (r.isWarningMasuk) cur.warning += 1
@@ -805,7 +806,7 @@ export default function AdminRekap() {
       if (r.ijinPerjadin) cur.perjadin += 1
       if (r.ijinTidakMasuk) cur.tidakMasuk += 1
       if (r.ijinCuti) cur.cuti += 1
-      if (r.isHariMasuk) cur.hariMasuk += 1
+      if (r.isHariKerja) cur.hariKerja += 1
 
       map.set(bulan, cur)
     }
@@ -824,7 +825,7 @@ export default function AdminRekap() {
         perjadin: item.perjadin,
         tidakMasuk: item.tidakMasuk,
         cuti: item.cuti,
-        hariMasuk: item.hariMasuk,
+        hariKerja: item.hariKerja,
       }))
 
     const total = rows.reduce(
@@ -838,7 +839,7 @@ export default function AdminRekap() {
         perjadin: acc.perjadin + r.perjadin,
         tidakMasuk: acc.tidakMasuk + r.tidakMasuk,
         cuti: acc.cuti + r.cuti,
-        hariMasuk: acc.hariMasuk + r.hariMasuk,
+        hariKerja: acc.hariKerja + r.hariKerja,
       }),
       {
         warning: 0,
@@ -850,7 +851,7 @@ export default function AdminRekap() {
         perjadin: 0,
         tidakMasuk: 0,
         cuti: 0,
-        hariMasuk: 0,
+        hariKerja: 0,
       }
     )
 
@@ -858,9 +859,9 @@ export default function AdminRekap() {
       selectedBranch !== 'ALL' && selectedEmployee !== 'ALL'
         ? 1
         : Math.max(uniqueEmployees.size, 1)
-    const avgHariMasukVal = total.hariMasuk / empCount
+    const avgHariKerjaVal = total.hariKerja / empCount
 
-    const pembagiPerHari = Math.max(avgHariMasukVal, 1)
+    const pembagiPerHari = Math.max(avgHariKerjaVal, 1)
     const avgPerHari = {
       warning: formatTwoDecimalsComma(total.warning / pembagiPerHari),
       terlambat: formatTwoDecimalsComma(total.terlambat / pembagiPerHari),
@@ -876,7 +877,7 @@ export default function AdminRekap() {
     return {
       rows,
       total,
-      avgHariMasukLabel: formatHariMasukSummary(avgHariMasukVal),
+      avgHariKerjaLabel: formatHariKerjaSummary(avgHariKerjaVal),
       avgPerHari,
     }
   }, [filteredHarianRows, selectedBranch, selectedEmployee])
@@ -1195,7 +1196,7 @@ export default function AdminRekap() {
                 marginLeft: 8,
               }}
             >
-              <span style={{ fontWeight: 600 }}>Average Hari Masuk</span>
+              <span style={{ fontWeight: 600 }}>Average Hari Kerja</span>
               <span
                 style={{
                   padding: '6px 12px',
@@ -1205,7 +1206,7 @@ export default function AdminRekap() {
                   fontWeight: 700,
                 }}
               >
-                {bulananSummary.avgHariMasukLabel}
+                {bulananSummary.avgHariKerjaLabel}
               </span>
             </div>
           )}
