@@ -139,6 +139,20 @@ function parseTimeToSec(timeStr, fallbackSec = 17 * 3600) {
   return hh * 3600 + mm * 60 + ss
 }
 
+function resolveOutFromSecForDate(tgl, schedules, defaultOutFromSec) {
+  if (!tgl || !Array.isArray(schedules) || schedules.length === 0) {
+    return defaultOutFromSec
+  }
+  const matched = schedules.find((sc) => {
+    const start = toIsoDateOnly(sc.start_date)
+    const end = toIsoDateOnly(sc.end_date)
+    return start && end && tgl >= start && tgl <= end
+  })
+  return matched?.out_from
+    ? parseTimeToSec(matched.out_from, defaultOutFromSec)
+    : defaultOutFromSec
+}
+
 function findEmployeeByKey(keyVal, empList) {
   const raw = String(keyVal || '').trim()
   if (!raw) return null
@@ -249,6 +263,7 @@ export default function AdminRekap() {
   const [empBranchList, setEmpBranchList] = useState([])
   const [branchList, setBranchList] = useState([])
   const [lvAll, setLvAll] = useState([])
+  const [outSchedules, setOutSchedules] = useState([])
   const [outFromSec, setOutFromSec] = useState(17 * 3600)
   const [mode, setMode] = useState('harian')
   const [loading, setLoading] = useState(false)
@@ -282,6 +297,7 @@ export default function AdminRekap() {
       { data: leavesData, error: leavesErr },
       { data: lvReqData },
       { data: setData },
+      { data: schedData },
       { data: empData },
       { data: empBrData },
       { data: brData },
@@ -294,6 +310,10 @@ export default function AdminRekap() {
       sb.from('leaves').select('*'),
       sb.from('leave_requests').select('*'),
       sb.from('settings').select('out_from').maybeSingle(),
+      sb
+        .from('out_schedules')
+        .select('start_date, end_date, out_from')
+        .order('start_date', { ascending: false }),
       sb.from('employees').select('*'),
       sb.from('employee_branches').select('*'),
       sb.from('branches').select('id, nama').order('nama', { ascending: true }),
@@ -307,6 +327,7 @@ export default function AdminRekap() {
     }
 
     setOutFromSec(parseTimeToSec(setData?.out_from, 17 * 3600))
+    setOutSchedules(schedData || [])
 
     const combinedLeaves = [...(leavesData || []), ...(lvReqData || [])]
     const sortedAtt = [...(attData || [])].sort((a, b) => {
@@ -692,13 +713,15 @@ export default function AdminRekap() {
           Number(partsWib[2] || 0)
       }
 
+      const rowOutFromSec = resolveOutFromSecForDate(tgl, outSchedules, outFromSec)
+
       const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
       const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
 
       const isEarlyOutRecord =
         !adaIzin &&
         !isTidakMasukIjin &&
-        ((jamPulangDetik !== null && jamPulangDetik < outFromSec) ||
+        ((jamPulangDetik !== null && jamPulangDetik < rowOutFromSec) ||
           earlyStatusLower === 'pulang cepat' ||
           earlyStatusLower === 'pulang cepat acc')
 
@@ -781,7 +804,7 @@ export default function AdminRekap() {
         sumber: r.sumber || '',
       }
     })
-  }, [att, branchList, empBranchList, empList, lvAll, outFromSec])
+  }, [att, branchList, empBranchList, empList, lvAll, outFromSec, outSchedules])
 
   const monthOptions = useMemo(() => {
     const setYm = new Set()
