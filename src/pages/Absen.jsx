@@ -184,7 +184,9 @@ export default function Absen() {
 
       const { data: empData, error: empErr } = await sb
         .from('employees')
-        .select('id, auth_user_id, nama, nip, role, sisa_cuti, employee_branches(branch_id, branches(id, nama))')
+        .select(
+          'id, auth_user_id, nama, nip, role, sisa_cuti, employee_branches(branch_id, branches(id, nama))'
+        )
         .eq('auth_user_id', user.id)
         .single()
 
@@ -577,6 +579,11 @@ export default function Absen() {
         totalPotTidakAbsenPagi +
         totalPotTidakAbsenSore
 
+      const baseSisaCuti = Number(emp.sisa_cuti)
+      const sisaCutiPdf = Number.isNaN(baseSisaCuti)
+        ? '-'
+        : String(Math.max(0, baseSisaCuti - totalCuti))
+
       bodyRows.push([
         'TOTAL',
         '',
@@ -615,7 +622,7 @@ export default function Absen() {
       })
 
       const rightItems = [
-        { label: 'Sisa Cuti', value: String(emp.sisa_cuti ?? '-'), y: 18 },
+        { label: 'Sisa Cuti', value: sisaCutiPdf, y: 18 },
         {
           label: 'Total Potongan',
           value: `Rp ${totalKeseluruhanPotongan.toLocaleString('id-ID')}`,
@@ -953,3 +960,4 @@ export default function Absen() {
     </div>
   )
 }
+```[cite: 16]
