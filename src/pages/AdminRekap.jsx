@@ -1148,6 +1148,10 @@ export default function AdminRekap() {
     navigate('/login', { replace: true })
   }
 
+  const thHarianStyle = { padding: '4px 6px' }
+  const tdHarianStyle = { padding: '4px 6px' }
+  const accBtnStyle = { padding: '1px 6px', fontSize: 11.5 }
+
   return (
     <div style={{ maxWidth: 1650, margin: '0 auto', padding: 16 }}>
       <div
@@ -1276,125 +1280,152 @@ export default function AdminRekap() {
         <div style={{ overflowX: 'auto' }}>
           <table
             border="1"
-            cellPadding="6"
-            style={{ borderCollapse: 'collapse', width: '100%', whiteSpace: 'nowrap' }}
+            style={{
+              borderCollapse: 'collapse',
+              width: '100%',
+              whiteSpace: 'nowrap',
+              fontSize: 12.5,
+            }}
           >
             <thead>
               <tr>
-                <th rowSpan="2">Tanggal</th>
-                <th rowSpan="2">NIP</th>
-                <th rowSpan="2">Pegawai</th>
-                <th rowSpan="2">Cabang</th>
-                <th colSpan="2">Masuk</th>
-                <th colSpan="2">Pulang</th>
-                <th colSpan="4">Ijin</th>
-                <th rowSpan="2">Sisa Cuti</th>
-                <th colSpan="5">Potongan</th>
-                {isAdmin1 && <th colSpan="4">ACC</th>}
+                <th rowSpan="2" style={thHarianStyle}>Tanggal</th>
+                <th rowSpan="2" style={thHarianStyle}>NIP</th>
+                <th rowSpan="2" style={thHarianStyle}>Pegawai</th>
+                <th rowSpan="2" style={thHarianStyle}>Cabang</th>
+                <th colSpan="2" style={thHarianStyle}>Masuk</th>
+                <th colSpan="2" style={thHarianStyle}>Pulang</th>
+                <th colSpan="4" style={thHarianStyle}>Ijin</th>
+                <th rowSpan="2" style={thHarianStyle}>Sisa Cuti</th>
+                <th colSpan="5" style={thHarianStyle}>Potongan</th>
+                {isAdmin1 && <th colSpan="4" style={thHarianStyle}>ACC</th>}
               </tr>
               <tr>
-                <th>Jam</th>
-                <th>Status</th>
-                <th>Jam</th>
-                <th>Status</th>
-                <th>Sakit</th>
-                <th>Perjalanan Dinas</th>
-                <th>Tidak masuk</th>
-                <th>Cuti</th>
-                <th>Terlambat</th>
-                <th>Pulang cepat</th>
-                <th>Tidak masuk</th>
-                <th>Tidak Absen Pagi</th>
-                <th>Tidak Absen Sore</th>
-                {isAdmin1 && <th>Terlambat</th>}
-                {isAdmin1 && <th>Pulang Cepat</th>}
-                {isAdmin1 && <th>Tidak Absen Pagi</th>}
-                {isAdmin1 && <th>Tidak Absen Sore</th>}
+                <th style={thHarianStyle}>Jam</th>
+                <th style={thHarianStyle}>Status</th>
+                <th style={thHarianStyle}>Jam</th>
+                <th style={thHarianStyle}>Status</th>
+                <th style={thHarianStyle}>Sakit</th>
+                <th style={thHarianStyle}>Perjadin</th>
+                <th style={thHarianStyle}>Tdk Masuk</th>
+                <th style={thHarianStyle}>Cuti</th>
+                <th style={thHarianStyle}>Terlambat</th>
+                <th style={thHarianStyle}>Plg Cepat</th>
+                <th style={thHarianStyle}>Tdk Masuk</th>
+                <th style={thHarianStyle}>Tdk Absen Pagi</th>
+                <th style={thHarianStyle}>Tdk Absen Sore</th>
+                {isAdmin1 && <th style={thHarianStyle}>Terlambat</th>}
+                {isAdmin1 && <th style={thHarianStyle}>Plg Cepat</th>}
+                {isAdmin1 && <th style={thHarianStyle}>Tdk Absen Pagi</th>}
+                {isAdmin1 && <th style={thHarianStyle}>Tdk Absen Sore</th>}
               </tr>
             </thead>
             <tbody>
               {filteredHarianRows.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdmin1 ? 22 : 18} style={{ textAlign: 'center' }}>
+                  <td
+                    colSpan={isAdmin1 ? 22 : 18}
+                    style={{ ...tdHarianStyle, textAlign: 'center' }}
+                  >
                     Tidak ada data absensi sesuai filter yang dipilih.
                   </td>
                 </tr>
               ) : (
                 filteredHarianRows.map((r) => (
                   <tr key={r.id}>
-                    <td style={{ textAlign: 'center' }}>{r.tanggal}</td>
-                    <td style={{ textAlign: 'right' }}>{r.nip}</td>
-                    <td>{r.pegawai}</td>
-                    <td>{r.cabang}</td>
-                    <td style={{ textAlign: 'center' }}>{r.masukJam}</td>
+                    <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
+                      {r.tanggal}
+                    </td>
+                    <td style={{ ...tdHarianStyle, textAlign: 'right' }}>
+                      {r.nip}
+                    </td>
+                    <td style={tdHarianStyle}>{r.pegawai}</td>
+                    <td style={tdHarianStyle}>{r.cabang}</td>
+                    <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
+                      {r.masukJam}
+                    </td>
                     <td
                       style={{
+                        ...tdHarianStyle,
                         textAlign: 'center',
                         ...getStatusCellStyle(r.masukStatus),
                       }}
                     >
                       {r.masukStatus}
                     </td>
-                    <td style={{ textAlign: 'center' }}>{r.pulangJam}</td>
+                    <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
+                      {r.pulangJam}
+                    </td>
                     <td
                       style={{
+                        ...tdHarianStyle,
                         textAlign: 'center',
                         ...getStatusCellStyle(r.pulangStatus),
                       }}
                     >
                       {r.pulangStatus}
                     </td>
-                    <td style={{ textAlign: 'center' }}>{r.ijinSakit}</td>
-                    <td style={{ textAlign: 'center' }}>{r.ijinPerjadin}</td>
-                    <td style={{ textAlign: 'center' }}>{r.ijinTidakMasuk}</td>
-                    <td style={{ textAlign: 'center' }}>{r.ijinCuti}</td>
-                    <td style={{ textAlign: 'center' }}>{r.sisaCuti}</td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
+                      {r.ijinSakit}
+                    </td>
+                    <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
+                      {r.ijinPerjadin}
+                    </td>
+                    <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
+                      {r.ijinTidakMasuk}
+                    </td>
+                    <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
+                      {r.ijinCuti}
+                    </td>
+                    <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
+                      {r.sisaCuti}
+                    </td>
+                    <td style={{ ...tdHarianStyle, textAlign: 'right' }}>
                       {r.potTerlambat
                         ? Number(r.potTerlambat).toLocaleString('id-ID')
                         : ''}
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td style={{ ...tdHarianStyle, textAlign: 'right' }}>
                       {r.potPulangCepat
                         ? Number(r.potPulangCepat).toLocaleString('id-ID')
                         : ''}
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td style={{ ...tdHarianStyle, textAlign: 'right' }}>
                       {r.potTidakMasuk
                         ? Number(r.potTidakMasuk).toLocaleString('id-ID')
                         : ''}
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td style={{ ...tdHarianStyle, textAlign: 'right' }}>
                       {r.potTidakAbsenPagi
                         ? Number(r.potTidakAbsenPagi).toLocaleString('id-ID')
                         : ''}
                     </td>
-                    <td style={{ textAlign: 'right' }}>
+                    <td style={{ ...tdHarianStyle, textAlign: 'right' }}>
                       {r.potTidakAbsenSore
                         ? Number(r.potTidakAbsenSore).toLocaleString('id-ID')
                         : ''}
                     </td>
                     {isAdmin1 && (
-                      <td style={{ textAlign: 'center' }}>
+                      <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
                         {r.isLateRecord && r.canApproveDb ? (
                           <div
                             style={{
                               display: 'flex',
-                              gap: 4,
+                              gap: 3,
                               justifyContent: 'center',
                             }}
                           >
                             <button
                               disabled={savingId === r.id || r.isApprovedLate}
                               onClick={() => handleLateApproval(r.id, true)}
-                              style={{ padding: '2px 8px' }}
+                              style={accBtnStyle}
                             >
                               ACC
                             </button>
                             <button
                               disabled={savingId === r.id || !r.isApprovedLate}
                               onClick={() => handleLateApproval(r.id, false)}
-                              style={{ padding: '2px 8px' }}
+                              style={accBtnStyle}
                             >
                               Tolak
                             </button>
@@ -1405,26 +1436,26 @@ export default function AdminRekap() {
                       </td>
                     )}
                     {isAdmin1 && (
-                      <td style={{ textAlign: 'center' }}>
+                      <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
                         {r.isEarlyOutRecord && r.canApproveDb ? (
                           <div
                             style={{
                               display: 'flex',
-                              gap: 4,
+                              gap: 3,
                               justifyContent: 'center',
                             }}
                           >
                             <button
                               disabled={savingId === r.id || r.isApprovedEarlyOut}
                               onClick={() => handleEarlyOutApproval(r.id, true)}
-                              style={{ padding: '2px 8px' }}
+                              style={accBtnStyle}
                             >
                               ACC
                             </button>
                             <button
                               disabled={savingId === r.id || !r.isApprovedEarlyOut}
                               onClick={() => handleEarlyOutApproval(r.id, false)}
-                              style={{ padding: '2px 8px' }}
+                              style={accBtnStyle}
                             >
                               Tolak
                             </button>
@@ -1435,26 +1466,26 @@ export default function AdminRekap() {
                       </td>
                     )}
                     {isAdmin1 && (
-                      <td style={{ textAlign: 'center' }}>
+                      <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
                         {r.isNoInRecord && r.canApproveDb ? (
                           <div
                             style={{
                               display: 'flex',
-                              gap: 4,
+                              gap: 3,
                               justifyContent: 'center',
                             }}
                           >
                             <button
                               disabled={savingId === r.id || r.isApprovedNoIn}
                               onClick={() => handleNoInApproval(r.id, true)}
-                              style={{ padding: '2px 8px' }}
+                              style={accBtnStyle}
                             >
                               ACC
                             </button>
                             <button
                               disabled={savingId === r.id || !r.isApprovedNoIn}
                               onClick={() => handleNoInApproval(r.id, false)}
-                              style={{ padding: '2px 8px' }}
+                              style={accBtnStyle}
                             >
                               Tolak
                             </button>
@@ -1465,26 +1496,26 @@ export default function AdminRekap() {
                       </td>
                     )}
                     {isAdmin1 && (
-                      <td style={{ textAlign: 'center' }}>
+                      <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
                         {r.isNoOutRecord && r.canApproveDb ? (
                           <div
                             style={{
                               display: 'flex',
-                              gap: 4,
+                              gap: 3,
                               justifyContent: 'center',
                             }}
                           >
                             <button
                               disabled={savingId === r.id || r.isApprovedNoOut}
                               onClick={() => handleNoOutApproval(r.id, true)}
-                              style={{ padding: '2px 8px' }}
+                              style={accBtnStyle}
                             >
                               ACC
                             </button>
                             <button
                               disabled={savingId === r.id || !r.isApprovedNoOut}
                               onClick={() => handleNoOutApproval(r.id, false)}
-                              style={{ padding: '2px 8px' }}
+                              style={accBtnStyle}
                             >
                               Tolak
                             </button>
