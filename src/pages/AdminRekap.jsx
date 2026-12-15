@@ -483,7 +483,7 @@ export default function AdminRekap() {
       }
     }
 
-    const totalCutiDaysByEmp = new Map()
+    const cutiDatesByEmp = new Map()
     for (const l of lvAll) {
       const statusIzin = String(l.status || '').trim().toLowerCase()
       if (statusIzin === 'ditolak') continue
@@ -494,10 +494,9 @@ export default function AdminRekap() {
         ? String(empInfo.id)
         : String(l.employee_id || '').trim()
       const dates = enumerateDatesInclusive(l.tanggal_mulai, l.tanggal_selesai)
-      totalCutiDaysByEmp.set(
-        canonicalEmpId,
-        (totalCutiDaysByEmp.get(canonicalEmpId) || 0) + dates.length
-      )
+      const curSet = cutiDatesByEmp.get(canonicalEmpId) || new Set()
+      for (const dt of dates) curSet.add(dt)
+      cutiDatesByEmp.set(canonicalEmpId, curSet)
     }
 
     const existingKeys = new Set(
@@ -719,10 +718,16 @@ export default function AdminRekap() {
           : defaultBranchByEmp.get(rowEmpId) || '-'
 
       const baseSisaCuti = Number(empInfo?.sisa_cuti)
-      const cutiTerpakai = totalCutiDaysByEmp.get(rowEmpId) || 0
+      const empCutiDates = cutiDatesByEmp.get(rowEmpId)
+      let cutiTerpakaiSampaiTgl = 0
+      if (empCutiDates && tgl) {
+        for (const dt of empCutiDates) {
+          if (dt <= tgl) cutiTerpakaiSampaiTgl += 1
+        }
+      }
       const sisaCutiEfektif = Number.isNaN(baseSisaCuti)
         ? ''
-        : Math.max(0, baseSisaCuti - cutiTerpakai)
+        : Math.max(0, baseSisaCuti - cutiTerpakaiSampaiTgl)
 
       const isHariKerja = true
 
