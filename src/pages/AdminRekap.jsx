@@ -881,27 +881,6 @@ export default function AdminRekap() {
     }
   }, [filteredHarianRows, selectedBranch, selectedEmployee])
 
-  const ringkasan = useMemo(() => {
-    if (mode === 'harian' || mode === 'bulanan') {
-      const total = filteredHarianRows.length
-      const terlambat = filteredHarianRows.filter(
-        (r) => r.isLateRecord && !r.isApprovedLate
-      ).length
-      const offline = filteredHarianRows.filter((r) => r.sumber === 'offline').length
-      return { total, terlambat, offline }
-    }
-    const total = att.length
-    const terlambat = att.filter(
-      (r) =>
-        ((r.late_minutes || 0) > 0 ||
-          String(r.status || '').toLowerCase().includes('terlambat')) &&
-        r.approval_status !== 'Disetujui' &&
-        String(r.status || '').toLowerCase() !== 'terlambat acc'
-    ).length
-    const offline = att.filter((r) => r.sumber === 'offline').length
-    return { total, terlambat, offline }
-  }, [att, filteredHarianRows, mode])
-
   const rekapRows = useMemo(() => {
     if (mode === 'harian') return filteredHarianRows
     if (mode === 'bulanan') return bulananSummary.rows
@@ -1118,14 +1097,7 @@ export default function AdminRekap() {
           alignItems: 'center',
         }}
       >
-        <div>
-          <h2 style={{ margin: 0 }}>Dashboard Admin - Rekap Absensi</h2>
-          <small>
-            Total: <strong>{ringkasan.total}</strong> | Terlambat:{' '}
-            <strong>{ringkasan.terlambat}</strong> | Offline:{' '}
-            <strong>{ringkasan.offline}</strong>
-          </small>
-        </div>
+        <h2 style={{ margin: 0 }}>Dashboard Admin - Rekap Absensi</h2>
         <button onClick={handleLogout}>Keluar</button>
       </div>
 
