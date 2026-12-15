@@ -71,6 +71,18 @@ function enumerateDatesInclusive(tglMulaiStr, tglSelesaiStr) {
   return dates
 }
 
+function getLeaveEntryDates(leaveRow) {
+  if (leaveRow?.tanggal) {
+    const iso = toIsoDateOnly(leaveRow.tanggal)
+    return iso ? [iso] : []
+  }
+  return enumerateDatesInclusive(leaveRow?.tanggal_mulai, leaveRow?.tanggal_selesai)
+}
+
+function getLeaveEntryCategory(leaveRow) {
+  return String(leaveRow?.kategori || leaveRow?.jenis || '').trim()
+}
+
 function formatNamaBulan(ym) {
   if (!ym || !ym.includes('-')) return ym || '-'
   const [tahun, bulan] = ym.split('-')
@@ -150,10 +162,7 @@ export default function Absen() {
 
     const [{ data: attDates }, { data: lvDates }] = await Promise.all([
       sb.from('attendance').select('tanggal').in('employee_id', idCandidates),
-      sb
-        .from('leave_requests')
-        .select('tanggal_mulai, tanggal_selesai')
-        .in('employee_id', idCandidates),
+      sb.from('leaves').select('tanggal').in('employee_id', idCandidates),
     ])
 
     const monthsSet = new Set([currentMonthDefault])
@@ -162,7 +171,7 @@ export default function Absen() {
       if (ym) monthsSet.add(ym)
     }
     for (const lv of lvDates || []) {
-      for (const dt of enumerateDatesInclusive(lv.tanggal_mulai, lv.tanggal_selesai)) {
+      for (const dt of getLeaveEntryDates(lv)) {
         const ym = dt.slice(0, 7)
         if (ym) monthsSet.add(ym)
       }
@@ -316,19 +325,29 @@ export default function Absen() {
       return
     }
 
-    const { error } = await sb.from('leave_requests').insert({
+    const dates = enumerateDatesInclusive(
+      izinForm.tanggal_mulai,
+      izinForm.tanggal_selesai
+    )
+    if (dates.length === 0) {
+      setErrorMsg('Tanggal mulai dan selesai tidak valid.')
+      return
+    }
+
+    const rowsToInsert = dates.map((dt) => ({
       employee_id: emp.id,
-      jenis: izinForm.jenis,
-      tanggal_mulai: izinForm.tanggal_mulai,
-      tanggal_selesai: izinForm.tanggal_selesai,
-      keterangan: izinForm.jenis,
-      status: 'Menunggu',
-    })
+      tanggal: dt,
+      kategori: izinForm.jenis,
+      status: null,
+      catatan: izinForm.jenis,
+    }))
+
+    const { error } = await sb.from('leaves').insert(rowsToInsert)
 
     if (error) {
       setErrorMsg(error.message)
     } else {
-      setStatusMsg('Pengajuan ijin berhasil dikirim.')
+      setStatusMsg('Pengajuan ijin berhasil tersimpan.')
       setIzinForm({
         jenis: 'Sakit',
         tanggal_mulai: '',
@@ -367,7 +386,7 @@ export default function Absen() {
             .lte('tanggal', endDate)
             .order('tanggal', { ascending: true })
             .order('masuk_at', { ascending: true }),
-          sb.from('leave_requests').select('*').in('employee_id', idCandidates),
+          sb.from('leaves').select('*').in('employee_id', idCandidates),
           sb.from('settings').select('out_from').maybeSingle(),
         ])
 
@@ -381,6 +400,16 @@ export default function Absen() {
         (l) => String(l.status || '').trim().toLowerCase() !== 'ditolak'
       )
 
+      const leaveByDate = new Map()
+      for (const l of leaves) {
+        const cat = getLeaveEntryCategory(l)
+        for (const dt of getLeaveEntryDates(l)) {
+          if (!leaveByDate.has(dt)) {
+            leaveByDate.set(dt, { ...l, _date: dt, _kategori: cat })
+          }
+        }
+      }
+
       const existingDates = new Set(
         (attData || []).map((r) => toIsoDateOnly(r.tanggal))
       )
@@ -388,28 +417,25 @@ export default function Absen() {
         branches.find((b) => b.id === branchId)?.nama || branches[0]?.nama || '-'
 
       const syntheticLeaveRows = []
-      for (const l of leaves) {
-        const dates = enumerateDatesInclusive(l.tanggal_mulai, l.tanggal_selesai)
-        for (const dt of dates) {
-          if (dt.startsWith(selectedMonth) && !existingDates.has(dt)) {
-            existingDates.add(dt)
-            syntheticLeaveRows.push({
-              id: `leave-${l.id}-${dt}`,
-              tanggal: dt,
-              masuk_at: null,
-              pulang_at: null,
-              late_minutes: 0,
-              status: '',
-              approval_status: '',
-              early_out_status: '',
-              early_out_approval: '',
-              no_in_status: '',
-              no_in_approval: '',
-              no_out_status: '',
-              no_out_approval: '',
-              branches: { nama: defaultBranchName },
-            })
-          }
+      for (const [dt] of leaveByDate.entries()) {
+        if (dt.startsWith(selectedMonth) && !existingDates.has(dt)) {
+          existingDates.add(dt)
+          syntheticLeaveRows.push({
+            id: `leave-${dt}`,
+            tanggal: dt,
+            masuk_at: null,
+            pulang_at: null,
+            late_minutes: 0,
+            status: '',
+            approval_status: '',
+            early_out_status: '',
+            early_out_approval: '',
+            no_in_status: '',
+            no_in_approval: '',
+            no_out_status: '',
+            no_out_approval: '',
+            branches: { nama: defaultBranchName },
+          })
         }
       }
 
@@ -437,13 +463,9 @@ export default function Absen() {
 
       const bodyRows = merged.map((r) => {
         const tgl = toIsoDateOnly(r.tanggal)
-        const izinHariIni = leaves.find((l) => {
-          const mulai = toIsoDateOnly(l.tanggal_mulai)
-          const selesai = toIsoDateOnly(l.tanggal_selesai || l.tanggal_mulai)
-          return tgl >= mulai && tgl <= selesai
-        })
+        const izinHariIni = leaveByDate.get(tgl)
 
-        const jenisIzin = String(izinHariIni?.jenis || '').trim().toLowerCase()
+        const jenisIzin = String(izinHariIni?._kategori || '').trim().toLowerCase()
         const isSakit = jenisIzin === 'sakit'
         const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
         const isCuti = jenisIzin === 'cuti'

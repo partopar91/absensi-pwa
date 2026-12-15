@@ -117,6 +117,18 @@ function enumerateDatesInclusive(tglMulaiStr, tglSelesaiStr) {
   return dates
 }
 
+function getLeaveRowDates(leaveRow) {
+  if (leaveRow?.tanggal) {
+    const iso = toIsoDateOnly(leaveRow.tanggal)
+    return iso ? [iso] : []
+  }
+  return enumerateDatesInclusive(leaveRow?.tanggal_mulai, leaveRow?.tanggal_selesai)
+}
+
+function getLeaveRowCategory(leaveRow) {
+  return String(leaveRow?.kategori || leaveRow?.jenis || '').trim()
+}
+
 function parseTimeToSec(timeStr, fallbackSec = 17 * 3600) {
   if (!timeStr) return fallbackSec
   const parts = String(timeStr).split(':')
@@ -267,7 +279,8 @@ export default function AdminRekap() {
 
     const [
       { data: attData, error: attErr },
-      { data: lvData, error: lvErr },
+      { data: leavesData, error: leavesErr },
+      { data: lvReqData },
       { data: setData },
       { data: empData },
       { data: empBrData },
@@ -278,6 +291,7 @@ export default function AdminRekap() {
         .select('*, employees(id, auth_user_id, nama, nip, sisa_cuti), branches(nama)')
         .order('tanggal', { ascending: true })
         .order('masuk_at', { ascending: true }),
+      sb.from('leaves').select('*'),
       sb.from('leave_requests').select('*'),
       sb.from('settings').select('out_from').maybeSingle(),
       sb.from('employees').select('*'),
@@ -287,14 +301,14 @@ export default function AdminRekap() {
 
     setLoading(false)
 
-    if (attErr || lvErr) {
-      setErrMsg(attErr?.message || lvErr?.message || 'Gagal memuat data rekap')
+    if (attErr || leavesErr) {
+      setErrMsg(attErr?.message || leavesErr?.message || 'Gagal memuat data rekap')
       return
     }
 
     setOutFromSec(parseTimeToSec(setData?.out_from, 17 * 3600))
 
-    const leaves = lvData || []
+    const combinedLeaves = [...(leavesData || []), ...(lvReqData || [])]
     const sortedAtt = [...(attData || [])].sort((a, b) => {
       const tglA = toIsoDateOnly(a.tanggal)
       const tglB = toIsoDateOnly(b.tanggal)
@@ -306,7 +320,7 @@ export default function AdminRekap() {
     setEmpList(empData || [])
     setEmpBranchList(empBrData || [])
     setBranchList(brData || [])
-    setLvAll(leaves)
+    setLvAll(combinedLeaves)
   }
 
   useEffect(() => {
@@ -483,20 +497,30 @@ export default function AdminRekap() {
       }
     }
 
+    const leaveByEmpDate = new Map()
     const cutiDatesByEmp = new Map()
+
     for (const l of lvAll) {
       const statusIzin = String(l.status || '').trim().toLowerCase()
       if (statusIzin === 'ditolak') continue
-      const jenisLower = String(l.jenis || '').trim().toLowerCase()
-      if (jenisLower !== 'cuti') continue
+      const jenisVal = getLeaveRowCategory(l)
+      const jenisLower = jenisVal.toLowerCase()
       const empInfo = findEmployeeByKey(l.employee_id, empList)
       const canonicalEmpId = empInfo
         ? String(empInfo.id)
         : String(l.employee_id || '').trim()
-      const dates = enumerateDatesInclusive(l.tanggal_mulai, l.tanggal_selesai)
-      const curSet = cutiDatesByEmp.get(canonicalEmpId) || new Set()
-      for (const dt of dates) curSet.add(dt)
-      cutiDatesByEmp.set(canonicalEmpId, curSet)
+
+      for (const dt of getLeaveRowDates(l)) {
+        const key = `${canonicalEmpId}__${dt}`
+        if (!leaveByEmpDate.has(key)) {
+          leaveByEmpDate.set(key, jenisVal)
+        }
+        if (jenisLower === 'cuti') {
+          const curSet = cutiDatesByEmp.get(canonicalEmpId) || new Set()
+          curSet.add(dt)
+          cutiDatesByEmp.set(canonicalEmpId, curSet)
+        }
+      }
     }
 
     const existingKeys = new Set(
@@ -510,7 +534,7 @@ export default function AdminRekap() {
     for (const l of lvAll) {
       const statusIzin = String(l.status || '').trim().toLowerCase()
       if (statusIzin === 'ditolak') continue
-      const dates = enumerateDatesInclusive(l.tanggal_mulai, l.tanggal_selesai)
+      const dates = getLeaveRowDates(l)
       const empInfo = findEmployeeByKey(l.employee_id, empList)
       const canonicalEmpId = empInfo
         ? String(empInfo.id)
@@ -525,7 +549,7 @@ export default function AdminRekap() {
         if (!existingKeys.has(key)) {
           existingKeys.add(key)
           syntheticLeaveRecords.push({
-            id: `leave-${l.id}-${dt}`,
+            id: `leave-${l.id || canonicalEmpId}-${dt}`,
             employee_id: canonicalEmpId,
             branch_id: fallbackBranch,
             tanggal: dt,
@@ -570,20 +594,7 @@ export default function AdminRekap() {
         r.employees || findEmployeeByKey(r.employee_id, empList) || null
       const rowEmpId = resolveEmpId(empInfo?.id || r.employee_id)
 
-      const izinHariIni = lvAll.find((l) => {
-        const mulai = toIsoDateOnly(l.tanggal_mulai)
-        const selesai = toIsoDateOnly(l.tanggal_selesai || l.tanggal_mulai)
-        const statusIzin = String(l.status || '').trim().toLowerCase()
-        const leaveEmpId = resolveEmpId(l.employee_id)
-        return (
-          leaveEmpId === rowEmpId &&
-          statusIzin !== 'ditolak' &&
-          tgl >= mulai &&
-          tgl <= selesai
-        )
-      })
-
-      const jenisIzin = String(izinHariIni?.jenis || '').trim()
+      const jenisIzin = String(leaveByEmpDate.get(`${rowEmpId}__${tgl}`) || '').trim()
       const isSakit = jenisIzin.toLowerCase() === 'sakit'
       const isPerjadin =
         jenisIzin.toLowerCase() === 'perjalanan dinas' ||
