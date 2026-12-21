@@ -838,14 +838,14 @@ export default function AdminRekap() {
   }, [selectedMonth, selectedYear, yearOptions])
 
   useEffect(() => {
-    if (mode !== 'harian' || selectedMonth === 'ALL') {
+    if (selectedMonth === 'ALL') {
       if (selectedDay !== 'ALL') setSelectedDay('ALL')
       return
     }
     if (selectedDay !== 'ALL' && !dayOptions.includes(selectedDay)) {
       setSelectedDay('ALL')
     }
-  }, [mode, selectedMonth, selectedDay, dayOptions])
+  }, [selectedMonth, selectedDay, dayOptions])
 
   const branchOptions = useMemo(() => {
     const setBr = new Set()
@@ -888,7 +888,6 @@ export default function AdminRekap() {
       if (selectedYear !== 'ALL' && r.tahunStr !== selectedYear) return false
       if (selectedMonth !== 'ALL' && r.bulanStr !== selectedMonth) return false
       if (
-        mode === 'harian' &&
         selectedMonth !== 'ALL' &&
         selectedDay !== 'ALL' &&
         r.hariStr !== selectedDay
@@ -909,7 +908,6 @@ export default function AdminRekap() {
     })
   }, [
     harianRows,
-    mode,
     selectedYear,
     selectedMonth,
     selectedDay,
@@ -1287,26 +1285,24 @@ export default function AdminRekap() {
             borderRadius: 6,
           }}
         >
-          {mode === 'harian' && (
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span>Hari</span>
-              <select
-                value={selectedMonth === 'ALL' ? 'ALL' : selectedDay}
-                disabled={selectedMonth === 'ALL'}
-                onChange={(e) => setSelectedDay(e.target.value)}
-                style={{ padding: '6px 10px' }}
-              >
-                <option value="ALL">
-                  {selectedMonth === 'ALL' ? 'Pilih Bulan dulu' : 'Semua Hari'}
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>Hari</span>
+            <select
+              value={selectedMonth === 'ALL' ? 'ALL' : selectedDay}
+              disabled={selectedMonth === 'ALL'}
+              onChange={(e) => setSelectedDay(e.target.value)}
+              style={{ padding: '6px 10px' }}
+            >
+              <option value="ALL">
+                {selectedMonth === 'ALL' ? 'Pilih Bulan dulu' : 'Semua Hari'}
+              </option>
+              {dayOptions.map((d) => (
+                <option key={d} value={d}>
+                  {d}
                 </option>
-                {dayOptions.map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+              ))}
+            </select>
+          </label>
 
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span>Bulan</span>
