@@ -853,35 +853,56 @@ export default function AdminRekap() {
       if (b?.nama && !isUuidString(b.nama)) setBr.add(String(b.nama).trim())
     }
     for (const r of harianRows) {
+      if (selectedYear !== 'ALL' && r.tahunStr !== selectedYear) continue
+      if (selectedMonth !== 'ALL' && r.bulanStr !== selectedMonth) continue
+      if (
+        selectedMonth !== 'ALL' &&
+        selectedDay !== 'ALL' &&
+        r.hariStr !== selectedDay
+      ) {
+        continue
+      }
       if (r.cabang && r.cabang !== '-' && !isUuidString(r.cabang)) {
         setBr.add(String(r.cabang).trim())
       }
     }
     return Array.from(setBr).sort((a, b) => a.localeCompare(b))
-  }, [branchList, harianRows])
+  }, [branchList, harianRows, selectedYear, selectedMonth, selectedDay])
+
+  useEffect(() => {
+    if (selectedBranch !== 'ALL' && !branchOptions.includes(selectedBranch)) {
+      setSelectedBranch('ALL')
+    }
+  }, [selectedBranch, branchOptions])
 
   const employeeOptions = useMemo(() => {
-    if (selectedBranch === 'ALL') return []
     const setEmp = new Set()
     for (const r of harianRows) {
-      const br = String(r.cabang || '').trim()
+      if (selectedYear !== 'ALL' && r.tahunStr !== selectedYear) continue
+      if (selectedMonth !== 'ALL' && r.bulanStr !== selectedMonth) continue
+      if (
+        selectedMonth !== 'ALL' &&
+        selectedDay !== 'ALL' &&
+        r.hariStr !== selectedDay
+      ) {
+        continue
+      }
+      if (selectedBranch !== 'ALL' && String(r.cabang).trim() !== selectedBranch) {
+        continue
+      }
       const nama = String(r.pegawai || '').trim()
-      if (br === selectedBranch && nama && nama !== '-' && !isUuidString(nama)) {
+      if (nama && nama !== '-' && !isUuidString(nama)) {
         setEmp.add(nama)
       }
     }
     return Array.from(setEmp).sort((a, b) => a.localeCompare(b))
-  }, [harianRows, selectedBranch])
+  }, [harianRows, selectedYear, selectedMonth, selectedDay, selectedBranch])
 
   useEffect(() => {
-    if (selectedBranch === 'ALL') {
-      if (selectedEmployee !== 'ALL') setSelectedEmployee('ALL')
-      return
-    }
     if (selectedEmployee !== 'ALL' && !employeeOptions.includes(selectedEmployee)) {
       setSelectedEmployee('ALL')
     }
-  }, [selectedBranch, selectedEmployee, employeeOptions])
+  }, [selectedEmployee, employeeOptions])
 
   const filteredHarianRows = useMemo(() => {
     return harianRows.filter((r) => {
@@ -898,7 +919,6 @@ export default function AdminRekap() {
         return false
       }
       if (
-        selectedBranch !== 'ALL' &&
         selectedEmployee !== 'ALL' &&
         String(r.pegawai).trim() !== selectedEmployee
       ) {
@@ -1002,9 +1022,7 @@ export default function AdminRekap() {
     )
 
     const empCount =
-      selectedBranch !== 'ALL' && selectedEmployee !== 'ALL'
-        ? 1
-        : Math.max(uniqueEmployees.size, 1)
+      selectedEmployee !== 'ALL' ? 1 : Math.max(uniqueEmployees.size, 1)
     const avgHariKerjaVal = total.hariKerja / empCount
 
     const pembagiPerHari = Math.max(avgHariKerjaVal, 1)
@@ -1026,7 +1044,7 @@ export default function AdminRekap() {
       avgHariKerjaLabel: formatHariKerjaSummary(avgHariKerjaVal),
       avgPerHari,
     }
-  }, [filteredHarianRows, selectedBranch, selectedEmployee])
+  }, [filteredHarianRows, selectedEmployee])
 
   const rekapRows = useMemo(() => {
     if (mode === 'harian') return filteredHarianRows
@@ -1350,8 +1368,7 @@ export default function AdminRekap() {
             <select
               value={selectedBranch}
               onChange={(e) => {
-                const nextBr = e.target.value
-                setSelectedBranch(nextBr)
+                setSelectedBranch(e.target.value)
                 setSelectedEmployee('ALL')
               }}
               style={{ padding: '6px 10px' }}
@@ -1368,7 +1385,7 @@ export default function AdminRekap() {
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span>Nama Karyawan</span>
             <select
-              value={selectedBranch === 'ALL' ? 'ALL' : selectedEmployee}
+              value={selectedEmployee}
               onChange={(e) => setSelectedEmployee(e.target.value)}
               style={{ padding: '6px 10px' }}
             >
