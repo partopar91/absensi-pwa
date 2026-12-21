@@ -1046,34 +1046,56 @@ export default function AdminRekap() {
     }
   }, [filteredHarianRows, selectedEmployee])
 
-  const rekapRows = useMemo(() => {
-    if (mode === 'harian') return filteredHarianRows
-    if (mode === 'bulanan') return bulananSummary.rows
-
+  // Karyawan Absen: hanya pegawai yang status masuk, status pulang, atau ijin ada isinya
+  const karyawanAbsenRows = useMemo(() => {
     const map = new Map()
-    for (const r of att) {
-      const nip = r.employees?.nip || '-'
-      const nama = r.employees?.nama || r.employee_id || '-'
-      const key = `${nip}__${nama}`
+
+    for (const r of filteredHarianRows) {
+      const hasMasukStatus = Boolean(String(r.masukStatus || '').trim())
+      const hasPulangStatus = Boolean(String(r.pulangStatus || '').trim())
+      const hasIjin = Boolean(
+        r.ijinSakit || r.ijinPerjadin || r.ijinTidakMasuk || r.ijinCuti
+      )
+
+      if (!hasMasukStatus && !hasPulangStatus && !hasIjin) continue
+
+      const key = `${r.nip}__${r.pegawai}__${r.cabang}`
       const cur = map.get(key) || {
-        nip,
-        nama,
-        hadir: 0,
+        nip: r.nip,
+        nama: r.pegawai,
+        cabang: r.cabang,
+        warning: 0,
         terlambat: 0,
-        offline: 0,
+        lupaAbsen: 0,
+        pulangCepat: 0,
+        tidakAbsenSore: 0,
+        sakit: 0,
+        perjadin: 0,
+        tidakMasuk: 0,
+        cuti: 0,
+        totalCatatan: 0,
       }
-      cur.hadir += 1
-      const statusLower = String(r.status || '').toLowerCase()
-      const isUnapprovedLate =
-        ((r.late_minutes || 0) > 0 || statusLower.includes('terlambat')) &&
-        r.approval_status !== 'Disetujui' &&
-        statusLower !== 'terlambat acc'
-      if (isUnapprovedLate) cur.terlambat += 1
-      if (r.sumber === 'offline') cur.offline += 1
+
+      if (r.isWarningMasuk) cur.warning += 1
+      if (r.isLateRecord) cur.terlambat += 1
+      if (r.isLupaAbsenPagi) cur.lupaAbsen += 1
+      if (r.isEarlyOutRecord) cur.pulangCepat += 1
+      if (r.tidakAbsenSore) cur.tidakAbsenSore += 1
+      if (r.ijinSakit) cur.sakit += 1
+      if (r.ijinPerjadin) cur.perjadin += 1
+      if (r.ijinTidakMasuk) cur.tidakMasuk += 1
+      if (r.ijinCuti) cur.cuti += 1
+      cur.totalCatatan += 1
+
       map.set(key, cur)
     }
-    return Array.from(map.values())
-  }, [att, bulananSummary.rows, filteredHarianRows, mode])
+
+    return Array.from(map.values()).sort(
+      (a, b) =>
+        b.totalCatatan - a.totalCatatan ||
+        String(a.nama).localeCompare(String(b.nama))
+    )
+  }, [filteredHarianRows])
 
   function handleExportExcel() {
     if (mode === 'harian') {
@@ -1241,11 +1263,65 @@ export default function AdminRekap() {
       return
     }
 
-    const ws = XLSX.utils.json_to_sheet(rekapRows)
+    const header1 = [
+      'NIP',
+      'Nama Karyawan',
+      'Cabang',
+      'Status Masuk',
+      '',
+      '',
+      'Status Pulang',
+      '',
+      'Ijin',
+      '',
+      '',
+      '',
+      'Total Catatan',
+    ]
+    const header2 = [
+      '',
+      '',
+      '',
+      'Warning',
+      'Terlambat',
+      'Lupa Absen',
+      'Pulang Cepat',
+      'Tdk Absen Sore',
+      'Sakit',
+      'Perjadin',
+      'Tdk Masuk',
+      'Cuti',
+      '',
+    ]
+    const rows = karyawanAbsenRows.map((r) => [
+      r.nip,
+      r.nama,
+      r.cabang,
+      r.warning,
+      r.terlambat,
+      r.lupaAbsen,
+      r.pulangCepat,
+      r.tidakAbsenSore,
+      r.sakit,
+      r.perjadin,
+      r.tidakMasuk,
+      r.cuti,
+      r.totalCatatan,
+    ])
+    const ws = XLSX.utils.aoa_to_sheet([header1, header2, ...rows])
+    ws['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
+      { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } },
+      { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } },
+      { s: { r: 0, c: 3 }, e: { r: 0, c: 5 } },
+      { s: { r: 0, c: 6 }, e: { r: 0, c: 7 } },
+      { s: { r: 0, c: 8 }, e: { r: 0, c: 11 } },
+      { s: { r: 0, c: 12 }, e: { r: 1, c: 12 } },
+    ]
     applyBorders(ws)
     const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Rekap')
-    XLSX.writeFile(wb, `rekap-absensi-${mode}.xlsx`)
+    XLSX.utils.book_append_sheet(wb, ws, 'Karyawan Absen')
+    XLSX.writeFile(wb, 'karyawan-absen.xlsx')
   }
 
   async function handleLogout() {
@@ -1281,16 +1357,16 @@ export default function AdminRekap() {
           Bulanan
         </button>
         <button
-          onClick={() => setMode('rekap_karyawan')}
-          disabled={mode === 'rekap_karyawan'}
+          onClick={() => setMode('karyawan_absen')}
+          disabled={mode === 'karyawan_absen'}
         >
-          Rekap Karyawan
+          Karyawan Absen
         </button>
         <button onClick={handleExportExcel}>Ekspor Excel (.xlsx)</button>
         <button onClick={loadData}>Muat Ulang</button>
       </div>
 
-      {(mode === 'harian' || mode === 'bulanan') && (
+      {(mode === 'harian' || mode === 'bulanan' || mode === 'karyawan_absen') && (
         <div
           style={{
             display: 'flex',
@@ -1779,39 +1855,66 @@ export default function AdminRekap() {
         </div>
       )}
 
-      {mode === 'rekap_karyawan' && (
-        <table
-          border="1"
-          cellPadding="6"
-          style={{ borderCollapse: 'collapse', width: '100%' }}
-        >
-          <thead>
-            <tr>
-              <th>NIP</th>
-              <th>Nama Karyawan</th>
-              <th>Hadir</th>
-              <th>Terlambat</th>
-              <th>Offline</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rekapRows.length === 0 ? (
+      {mode === 'karyawan_absen' && (
+        <div style={{ overflowX: 'auto' }}>
+          <table
+            border="1"
+            cellPadding="6"
+            style={{ borderCollapse: 'collapse', width: '100%', whiteSpace: 'nowrap' }}
+          >
+            <thead>
               <tr>
-                <td colSpan="5">Belum ada data rekap karyawan.</td>
+                <th rowSpan="2">NIP</th>
+                <th rowSpan="2">Nama Karyawan</th>
+                <th rowSpan="2">Cabang</th>
+                <th colSpan="3">Status Masuk</th>
+                <th colSpan="2">Status Pulang</th>
+                <th colSpan="4">Ijin</th>
+                <th rowSpan="2">Total Catatan</th>
               </tr>
-            ) : (
-              rekapRows.map((row) => (
-                <tr key={`${row.nip}-${row.nama}`}>
-                  <td>{row.nip}</td>
-                  <td>{row.nama}</td>
-                  <td>{row.hadir}</td>
-                  <td>{row.terlambat}</td>
-                  <td>{row.offline}</td>
+              <tr>
+                <th>Warning</th>
+                <th>Terlambat</th>
+                <th>Lupa Absen</th>
+                <th>Pulang Cepat</th>
+                <th>Tdk Absen Sore</th>
+                <th>Sakit</th>
+                <th>Perjadin</th>
+                <th>Tdk Masuk</th>
+                <th>Cuti</th>
+              </tr>
+            </thead>
+            <tbody>
+              {karyawanAbsenRows.length === 0 ? (
+                <tr>
+                  <td colSpan="13" style={{ textAlign: 'center' }}>
+                    Tidak ada karyawan dengan status masuk, status pulang, atau ijin pada filter ini.
+                  </td>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+              ) : (
+                karyawanAbsenRows.map((row) => (
+                  <tr key={`${row.nip}-${row.nama}-${row.cabang}`}>
+                    <td style={{ textAlign: 'right' }}>{row.nip}</td>
+                    <td>{row.nama}</td>
+                    <td>{row.cabang}</td>
+                    <td style={{ textAlign: 'center' }}>{row.warning || ''}</td>
+                    <td style={{ textAlign: 'center' }}>{row.terlambat || ''}</td>
+                    <td style={{ textAlign: 'center' }}>{row.lupaAbsen || ''}</td>
+                    <td style={{ textAlign: 'center' }}>{row.pulangCepat || ''}</td>
+                    <td style={{ textAlign: 'center' }}>{row.tidakAbsenSore || ''}</td>
+                    <td style={{ textAlign: 'center' }}>{row.sakit || ''}</td>
+                    <td style={{ textAlign: 'center' }}>{row.perjadin || ''}</td>
+                    <td style={{ textAlign: 'center' }}>{row.tidakMasuk || ''}</td>
+                    <td style={{ textAlign: 'center' }}>{row.cuti || ''}</td>
+                    <td style={{ textAlign: 'center', fontWeight: 700 }}>
+                      {row.totalCatatan}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   )
