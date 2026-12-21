@@ -5,6 +5,21 @@ import { sb } from '../supabase'
 
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+const NAMA_BULAN = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+]
+
 function isUuidString(val) {
   return uuidRegex.test(String(val || '').trim())
 }
@@ -79,22 +94,8 @@ function formatNamaBulan(ym) {
   if (!ym || ym === 'ALL') return 'Semua Bulan'
   if (!ym.includes('-')) return ym
   const [tahun, bulan] = ym.split('-')
-  const namaBulan = [
-    'Januari',
-    'Februari',
-    'Maret',
-    'April',
-    'Mei',
-    'Juni',
-    'Juli',
-    'Agustus',
-    'September',
-    'Oktober',
-    'November',
-    'Desember',
-  ]
   const idx = Number(bulan) - 1
-  return `${namaBulan[idx] || bulan} ${tahun}`
+  return `${NAMA_BULAN[idx] || bulan} ${tahun}`
 }
 
 function enumerateDatesInclusive(tglMulaiStr, tglSelesaiStr) {
@@ -270,8 +271,10 @@ export default function AdminRekap() {
   const [savingId, setSavingId] = useState(null)
   const [errMsg, setErrMsg] = useState('')
 
-  // Filter drop list untuk mode Harian dan Bulanan
+  // Filter drop list: Hari - Bulan - Tahun - Cabang - Nama Karyawan
+  const [selectedDay, setSelectedDay] = useState('ALL')
   const [selectedMonth, setSelectedMonth] = useState('ALL')
+  const [selectedYear, setSelectedYear] = useState('ALL')
   const [selectedBranch, setSelectedBranch] = useState('ALL')
   const [selectedEmployee, setSelectedEmployee] = useState('ALL')
 
@@ -611,6 +614,9 @@ export default function AdminRekap() {
     return mergedAtt.map((r) => {
       const tgl = toIsoDateOnly(r.tanggal)
       const bulanYm = tgl.slice(0, 7)
+      const tahunStr = tgl.slice(0, 4)
+      const bulanStr = tgl.slice(5, 7)
+      const hariStr = tgl.slice(8, 10)
       const empInfo =
         r.employees || findEmployeeByKey(r.employee_id, empList) || null
       const rowEmpId = resolveEmpId(empInfo?.id || r.employee_id)
@@ -770,6 +776,9 @@ export default function AdminRekap() {
         empKey: rowEmpId,
         canApproveDb: !r._isSyntheticLeave,
         bulanYm,
+        tahunStr,
+        bulanStr,
+        hariStr,
         tanggal: formatTanggalSlash(r.tanggal),
         nip: empInfo?.nip ?? '-',
         pegawai: pegawaiLabel,
@@ -806,13 +815,37 @@ export default function AdminRekap() {
     })
   }, [att, branchList, empBranchList, empList, lvAll, outFromSec, outSchedules])
 
-  const monthOptions = useMemo(() => {
-    const setYm = new Set()
+  const yearOptions = useMemo(() => {
+    const setYr = new Set()
     for (const r of harianRows) {
-      if (r.bulanYm) setYm.add(r.bulanYm)
+      if (r.tahunStr) setYr.add(r.tahunStr)
     }
-    return Array.from(setYm).sort((a, b) => b.localeCompare(a))
+    return Array.from(setYr).sort((a, b) => b.localeCompare(a))
   }, [harianRows])
+
+  const dayOptions = useMemo(() => {
+    if (selectedMonth === 'ALL') return []
+    const monthNum = Number(selectedMonth)
+    if (!monthNum) return []
+    const yearNum =
+      selectedYear !== 'ALL'
+        ? Number(selectedYear)
+        : Number(yearOptions[0]) || 2028
+    const daysInMonth = new Date(yearNum, monthNum, 0).getDate()
+    return Array.from({ length: daysInMonth }, (_, i) =>
+      String(i + 1).padStart(2, '0')
+    )
+  }, [selectedMonth, selectedYear, yearOptions])
+
+  useEffect(() => {
+    if (mode !== 'harian' || selectedMonth === 'ALL') {
+      if (selectedDay !== 'ALL') setSelectedDay('ALL')
+      return
+    }
+    if (selectedDay !== 'ALL' && !dayOptions.includes(selectedDay)) {
+      setSelectedDay('ALL')
+    }
+  }, [mode, selectedMonth, selectedDay, dayOptions])
 
   const branchOptions = useMemo(() => {
     const setBr = new Set()
@@ -852,7 +885,16 @@ export default function AdminRekap() {
 
   const filteredHarianRows = useMemo(() => {
     return harianRows.filter((r) => {
-      if (selectedMonth !== 'ALL' && r.bulanYm !== selectedMonth) return false
+      if (selectedYear !== 'ALL' && r.tahunStr !== selectedYear) return false
+      if (selectedMonth !== 'ALL' && r.bulanStr !== selectedMonth) return false
+      if (
+        mode === 'harian' &&
+        selectedMonth !== 'ALL' &&
+        selectedDay !== 'ALL' &&
+        r.hariStr !== selectedDay
+      ) {
+        return false
+      }
       if (selectedBranch !== 'ALL' && String(r.cabang).trim() !== selectedBranch) {
         return false
       }
@@ -865,7 +907,15 @@ export default function AdminRekap() {
       }
       return true
     })
-  }, [harianRows, selectedMonth, selectedBranch, selectedEmployee])
+  }, [
+    harianRows,
+    mode,
+    selectedYear,
+    selectedMonth,
+    selectedDay,
+    selectedBranch,
+    selectedEmployee,
+  ])
 
   const bulananSummary = useMemo(() => {
     const map = new Map()
@@ -1237,17 +1287,63 @@ export default function AdminRekap() {
             borderRadius: 6,
           }}
         >
+          {mode === 'harian' && (
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>Hari</span>
+              <select
+                value={selectedMonth === 'ALL' ? 'ALL' : selectedDay}
+                disabled={selectedMonth === 'ALL'}
+                onChange={(e) => setSelectedDay(e.target.value)}
+                style={{ padding: '6px 10px' }}
+              >
+                <option value="ALL">
+                  {selectedMonth === 'ALL' ? 'Pilih Bulan dulu' : 'Semua Hari'}
+                </option>
+                {dayOptions.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span>Bulan</span>
             <select
               value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
+              onChange={(e) => {
+                setSelectedMonth(e.target.value)
+                setSelectedDay('ALL')
+              }}
               style={{ padding: '6px 10px' }}
             >
               <option value="ALL">Semua Bulan</option>
-              {monthOptions.map((ym) => (
-                <option key={ym} value={ym}>
-                  {formatNamaBulan(ym)}
+              {NAMA_BULAN.map((nama, idx) => {
+                const val = String(idx + 1).padStart(2, '0')
+                return (
+                  <option key={val} value={val}>
+                    {nama}
+                  </option>
+                )
+              })}
+            </select>
+          </label>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span>Tahun</span>
+            <select
+              value={selectedYear}
+              onChange={(e) => {
+                setSelectedYear(e.target.value)
+                setSelectedDay('ALL')
+              }}
+              style={{ padding: '6px 10px' }}
+            >
+              <option value="ALL">Semua Tahun</option>
+              {yearOptions.map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}
                 </option>
               ))}
             </select>
