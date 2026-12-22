@@ -788,14 +788,14 @@ export default function Absen() {
   const inShadowRest = inDisabled
     ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
     : isDark
-      ? 'inset 0 1px 0 rgba(134, 239, 172, 0.35), 0 4px 0 #042010, 0 8px 14px rgba(0, 0, 0, 0.35)'
-      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -2px 0 rgba(21, 128, 61, 0.16), 0 4px 0 #86efac, 0 8px 14px rgba(21, 128, 61, 0.14)'
+      ? 'inset 0 1px 0 rgba(134, 239, 172, 0.3), 0 2px 0 #042010, 0 4px 8px rgba(0, 0, 0, 0.28)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 0 #86efac, 0 4px 8px rgba(21, 128, 61, 0.12)'
 
   const outShadowRest = outDisabled
     ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
     : isDark
-      ? 'inset 0 1px 0 rgba(226, 232, 240, 0.25), 0 4px 0 #0f172a, 0 8px 14px rgba(0, 0, 0, 0.35)'
-      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -2px 0 rgba(71, 85, 105, 0.16), 0 4px 0 #cbd5e1, 0 8px 14px rgba(15, 23, 42, 0.12)'
+      ? 'inset 0 1px 0 rgba(226, 232, 240, 0.25), 0 2px 0 #0f172a, 0 4px 8px rgba(0, 0, 0, 0.28)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 0 #cbd5e1, 0 4px 8px rgba(15, 23, 42, 0.1)'
 
   return (
     <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
@@ -899,13 +899,12 @@ export default function Absen() {
             aria-label="Absen Masuk"
             style={{
               display: 'flex',
-              flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 6,
-              minHeight: 86,
-              padding: '12px 14px',
-              borderRadius: 12,
+              gap: 8,
+              minHeight: 54,
+              padding: '10px 12px',
+              borderRadius: 10,
               border: inDisabled
                 ? '1px solid #cbd5e1'
                 : isDark
@@ -922,14 +921,14 @@ export default function Absen() {
               cursor: inDisabled ? 'not-allowed' : 'pointer',
               opacity: inDisabled ? 0.72 : 1,
               boxShadow: inShadowRest,
-              transition: 'transform 90ms ease, box-shadow 90ms ease, background 150ms ease',
+              transition: 'transform 90ms ease, box-shadow 90ms ease',
             }}
             onPointerDown={(e) => {
               if (inDisabled) return
-              e.currentTarget.style.transform = 'translateY(3px)'
+              e.currentTarget.style.transform = 'translateY(2px)'
               e.currentTarget.style.boxShadow = isDark
-                ? 'inset 0 2px 5px rgba(0, 0, 0, 0.45), 0 1px 0 #042010'
-                : 'inset 0 2px 5px rgba(21, 128, 61, 0.28), 0 1px 0 #86efac'
+                ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
+                : 'inset 0 2px 4px rgba(21, 128, 61, 0.25)'
             }}
             onPointerUp={(e) => {
               e.currentTarget.style.transform = 'translateY(0)'
@@ -941,8 +940,8 @@ export default function Absen() {
             }}
           >
             <svg
-              width="26"
-              height="26"
+              width="20"
+              height="20"
               viewBox="0 0 24 24"
               fill="none"
               stroke={inDisabled ? '#9ca3af' : '#15803d'}
@@ -955,7 +954,7 @@ export default function Absen() {
               <path d="M10 17l5-5-5-5" />
               <path d="M15 12H3" />
             </svg>
-            <span style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.2 }}>
+            <span style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>
               {submitting && activeKind === 'in' ? 'Memproses...' : 'Absen Masuk'}
             </span>
           </button>
@@ -967,13 +966,12 @@ export default function Absen() {
             aria-label="Absen Pulang"
             style={{
               display: 'flex',
-              flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
-              gap: 6,
-              minHeight: 86,
-              padding: '12px 14px',
-              borderRadius: 12,
+              gap: 8,
+              minHeight: 54,
+              padding: '10px 12px',
+              borderRadius: 10,
               border: outDisabled
                 ? '1px solid #cbd5e1'
                 : isDark
@@ -990,14 +988,14 @@ export default function Absen() {
               cursor: outDisabled ? 'not-allowed' : 'pointer',
               opacity: outDisabled ? 0.72 : 1,
               boxShadow: outShadowRest,
-              transition: 'transform 90ms ease, box-shadow 90ms ease, background 150ms ease',
+              transition: 'transform 90ms ease, box-shadow 90ms ease',
             }}
             onPointerDown={(e) => {
               if (outDisabled) return
-              e.currentTarget.style.transform = 'translateY(3px)'
+              e.currentTarget.style.transform = 'translateY(2px)'
               e.currentTarget.style.boxShadow = isDark
-                ? 'inset 0 2px 5px rgba(0, 0, 0, 0.45), 0 1px 0 #0f172a'
-                : 'inset 0 2px 5px rgba(15, 23, 42, 0.22), 0 1px 0 #cbd5e1'
+                ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
+                : 'inset 0 2px 4px rgba(15, 23, 42, 0.2)'
             }}
             onPointerUp={(e) => {
               e.currentTarget.style.transform = 'translateY(0)'
@@ -1009,8 +1007,8 @@ export default function Absen() {
             }}
           >
             <svg
-              width="26"
-              height="26"
+              width="20"
+              height="20"
               viewBox="0 0 24 24"
               fill="none"
               stroke={outDisabled ? '#9ca3af' : '#6b7280'}
@@ -1023,7 +1021,7 @@ export default function Absen() {
               <path d="M16 17l5-5-5-5" />
               <path d="M21 12H9" />
             </svg>
-            <span style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.2 }}>
+            <span style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>
               {submitting && activeKind === 'out' ? 'Memproses...' : 'Absen Pulang'}
             </span>
           </button>
@@ -1032,7 +1030,7 @@ export default function Absen() {
         <div
           style={{
             textAlign: 'right',
-            marginTop: 9,
+            marginTop: 7,
             marginBottom: -4,
             fontSize: 9.5,
             lineHeight: 1,
