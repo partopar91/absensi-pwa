@@ -32,6 +32,10 @@ export async function ambilSelfieDariKamera(videoEl) {
   })
 }
 
+function isValidCoord(val) {
+  return typeof val === 'number' && Number.isFinite(val)
+}
+
 export async function kirimAbsen({
   kind,
   branchId,
@@ -43,16 +47,33 @@ export async function kirimAbsen({
   coords = null,
   address = '',
 }) {
-  // 1) GPS
-  const pos = await new Promise((ok, err) =>
-    navigator.geolocation.getCurrentPosition(ok, err, {
-      enableHighAccuracy: true,
-      timeout: 15000,
-      maximumAge: 0,
-    })
-  ).catch(() => {
+  // 1) GPS dengan fallback ke coords cache dari watchPosition
+  let lat = isValidCoord(coords?.lat) ? coords.lat : null
+  let lng = isValidCoord(coords?.lng) ? coords.lng : null
+  let accuracy = isValidCoord(coords?.accuracy) ? coords.accuracy : null
+
+  if (typeof navigator !== 'undefined' && navigator.geolocation) {
+    try {
+      const pos = await new Promise((ok, err) =>
+        navigator.geolocation.getCurrentPosition(ok, err, {
+          enableHighAccuracy: true,
+          timeout: 8000,
+          maximumAge: 30000,
+        })
+      )
+      if (isValidCoord(pos?.coords?.latitude) && isValidCoord(pos?.coords?.longitude)) {
+        lat = pos.coords.latitude
+        lng = pos.coords.longitude
+        accuracy = isValidCoord(pos?.coords?.accuracy) ? pos.coords.accuracy : accuracy
+      }
+    } catch (_) {
+      if (lat === null || lng === null) {
+        throw new Error('GPS mati / izin lokasi ditolak')
+      }
+    }
+  } else if (lat === null || lng === null) {
     throw new Error('GPS mati / izin lokasi ditolak')
-  })
+  }
 
   // 2) Selfie langsung dari kamera (bukan input file)
   const blob = await ambilSelfieDariKamera(videoEl)
@@ -71,22 +92,13 @@ export async function kirimAbsen({
   })
   if (up.error) throw new Error('Gagal unggah selfie: ' + up.error.message)
 
-  const lat =
-    typeof coords?.lat === 'number' && !Number.isNaN(coords.lat)
-      ? coords.lat
-      : pos.coords.latitude
-  const lng =
-    typeof coords?.lng === 'number' && !Number.isNaN(coords.lng)
-      ? coords.lng
-      : pos.coords.longitude
-
   // 3) Kirim ke Edge Function 'absen'
   const body = {
     kind,
     branch_id: branchId,
     lat,
     lng,
-    accuracy: coords?.accuracy ?? pos.coords.accuracy ?? null,
+    accuracy,
     selfie_path: path,
     device_id: getDeviceId(),
     mock: false,
