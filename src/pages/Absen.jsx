@@ -1264,7 +1264,7 @@ export default function Absen() {
     fontSize: 13.5,
   })
 
-  return (
+return (
     <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ textAlign: 'left' }}>
@@ -1278,7 +1278,7 @@ export default function Absen() {
               width: '100%',
             }}
           >
-            {emp ? `${emp.nama} / ${emp.nip || '-'}` : 'Memuat profil...'}
+            {emp ? emp.nama : 'Memuat profil...'}
           </small>
         </div>
         <button
