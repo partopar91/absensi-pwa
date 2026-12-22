@@ -494,7 +494,8 @@ export default function Absen() {
           (Boolean(r.pulang_at) || statusLower === 'lupa absen')
 
         const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIzin
-        const tidakAbsenSore = false
+        const tidakAbsenSore =
+          Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIzin
         const tidakMasuk = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIzin
 
         const noInStatusLower = String(r.no_in_status || '').trim().toLowerCase()
@@ -511,6 +512,7 @@ export default function Absen() {
         const noOutStatusLower = String(r.no_out_status || '').trim().toLowerCase()
         const noOutApprovalLower = String(r.no_out_approval || '').trim().toLowerCase()
         const isNoOutRecord =
+          tidakAbsenSore ||
           noOutStatusLower === 'tidak absen sore' ||
           noOutStatusLower === 'tidak absen sore acc'
         const isApprovedNoOut =
@@ -546,7 +548,7 @@ export default function Absen() {
         const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
         const isEarlyOutRecord =
           !adaIzin &&
-          !isTidakMasukIjin &&
+          !isTidakMasukIzin &&
           ((jamPulangDetik !== null && jamPulangDetik < outFromSec) ||
             earlyStatusLower === 'pulang cepat' ||
             earlyStatusLower === 'pulang cepat acc')
@@ -555,7 +557,11 @@ export default function Absen() {
           (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
         const isUnapprovedEarlyOut = isEarlyOutRecord && !isApprovedEarlyOut
 
-        const statusPulang = isEarlyOutRecord ? 'Pulang cepat' : ''
+        const statusPulang = tidakAbsenSore
+          ? 'Tidak absen'
+          : isEarlyOutRecord
+            ? 'Pulang cepat'
+            : ''
 
         const potTerlambat = isUnapprovedLate ? 10000 : 0
         const potPulangCepat = isUnapprovedEarlyOut ? 10000 : 0
@@ -655,7 +661,8 @@ export default function Absen() {
         doc.text(item.value, 178, item.y)
       })
 
-      autoTable(doc, {
+      const runAutoTable = typeof autoTable === 'function' ? autoTable : doc.autoTable
+      runAutoTable(doc, {
         startY: 32,
         theme: 'grid',
         styles: {
@@ -699,7 +706,7 @@ export default function Absen() {
         ],
         body: bodyRows,
         columnStyles: {
-          0: { halign: 'center' },
+          0: { halign: 'center', cellWidth: 21 },
           2: { halign: 'center' },
           3: { halign: 'center' },
           4: { halign: 'center' },
