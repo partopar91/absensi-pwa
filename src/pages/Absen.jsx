@@ -144,6 +144,7 @@ export default function Absen() {
   const [statusMsg, setStatusMsg] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [activeKind, setActiveKind] = useState('')
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return
@@ -273,6 +274,7 @@ export default function Absen() {
     }
 
     setSubmitting(true)
+    setActiveKind(kind)
     try {
       const res = await kirimAbsen({
         kind,
@@ -313,6 +315,7 @@ export default function Absen() {
       setErrorMsg(err?.message || 'Gagal memproses absen')
     } finally {
       setSubmitting(false)
+      setActiveKind('')
     }
   }
 
@@ -491,7 +494,7 @@ export default function Absen() {
           (Boolean(r.pulang_at) || statusLower === 'lupa absen')
 
         const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIzin
-        const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIzin
+        const tidakAbsenSore = false
         const tidakMasuk = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIzin
 
         const noInStatusLower = String(r.no_in_status || '').trim().toLowerCase()
@@ -508,13 +511,12 @@ export default function Absen() {
         const noOutStatusLower = String(r.no_out_status || '').trim().toLowerCase()
         const noOutApprovalLower = String(r.no_out_approval || '').trim().toLowerCase()
         const isNoOutRecord =
-          tidakAbsenSore ||
           noOutStatusLower === 'tidak absen sore' ||
           noOutStatusLower === 'tidak absen sore acc'
         const isApprovedNoOut =
           isNoOutRecord &&
           (noOutApprovalLower === 'disetujui' || noOutStatusLower === 'tidak absen sore acc')
-        const isUnapprovedNoOut = tidakAbsenSore && !isApprovedNoOut
+        const isUnapprovedNoOut = isNoOutRecord && !isApprovedNoOut
 
         let statusMasuk = ''
         if (r.masuk_at) {
@@ -544,7 +546,7 @@ export default function Absen() {
         const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
         const isEarlyOutRecord =
           !adaIzin &&
-          !isTidakMasukIzin &&
+          !isTidakMasukIjin &&
           ((jamPulangDetik !== null && jamPulangDetik < outFromSec) ||
             earlyStatusLower === 'pulang cepat' ||
             earlyStatusLower === 'pulang cepat acc')
@@ -553,11 +555,7 @@ export default function Absen() {
           (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
         const isUnapprovedEarlyOut = isEarlyOutRecord && !isApprovedEarlyOut
 
-        const statusPulang = tidakAbsenSore
-          ? 'Tidak absen'
-          : isEarlyOutRecord
-            ? 'Pulang cepat'
-            : ''
+        const statusPulang = isEarlyOutRecord ? 'Pulang cepat' : ''
 
         const potTerlambat = isUnapprovedLate ? 10000 : 0
         const potPulangCepat = isUnapprovedEarlyOut ? 10000 : 0
@@ -777,6 +775,9 @@ export default function Absen() {
         ? 'crimson'
         : 'green'
 
+  const inDisabled = submitting || !emp
+  const outDisabled = submitting || !emp
+
   return (
     <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -864,28 +865,106 @@ export default function Absen() {
           }}
         />
 
-        <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 10,
+            marginTop: 12,
+          }}
+        >
           <button
-            disabled={submitting}
+            type="button"
+            disabled={inDisabled}
             onClick={() => handleAbsen('in')}
-            style={{ flex: 1, padding: 10 }}
+            aria-label="Absen Masuk"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              minHeight: 82,
+              padding: '12px 14px',
+              borderRadius: 10,
+              border: inDisabled ? '1px solid #cbd5e1' : '1px solid #86efac',
+              backgroundColor: inDisabled
+                ? isDark ? '#1f2937' : '#f3f4f6'
+                : isDark ? '#052e16' : '#f0fdf4',
+              color: inDisabled ? '#9ca3af' : isDark ? '#f9fafb' : '#111827',
+              cursor: inDisabled ? 'not-allowed' : 'pointer',
+              opacity: inDisabled ? 0.75 : 1,
+            }}
           >
-            {submitting ? 'Memproses...' : 'Absen Masuk'}
+            <svg
+              width="26"
+              height="26"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={inDisabled ? '#9ca3af' : '#15803d'}
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+              <path d="M10 17l5-5-5-5" />
+              <path d="M15 12H3" />
+            </svg>
+            <span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.2 }}>
+              {submitting && activeKind === 'in' ? 'Memproses...' : 'Absen Masuk'}
+            </span>
           </button>
+
           <button
-            disabled={submitting}
+            type="button"
+            disabled={outDisabled}
             onClick={() => handleAbsen('out')}
-            style={{ flex: 1, padding: 10 }}
+            aria-label="Absen Pulang"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              minHeight: 82,
+              padding: '12px 14px',
+              borderRadius: 10,
+              border: outDisabled ? '1px solid #cbd5e1' : '1px solid #cbd5e1',
+              backgroundColor: outDisabled
+                ? isDark ? '#1f2937' : '#f3f4f6'
+                : isDark ? '#1e293b' : '#f8fafc',
+              color: outDisabled ? '#9ca3af' : isDark ? '#f9fafb' : '#111827',
+              cursor: outDisabled ? 'not-allowed' : 'pointer',
+              opacity: outDisabled ? 0.75 : 1,
+            }}
           >
-            {submitting ? 'Memproses...' : 'Absen Pulang'}
+            <svg
+              width="26"
+              height="26"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={outDisabled ? '#9ca3af' : '#6b7280'}
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <path d="M16 17l5-5-5-5" />
+              <path d="M21 12H9" />
+            </svg>
+            <span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.2 }}>
+              {submitting && activeKind === 'out' ? 'Memproses...' : 'Absen Pulang'}
+            </span>
           </button>
         </div>
 
         <div
           style={{
             textAlign: 'right',
-            marginTop: 3,
-            marginBottom: -6,
+            marginTop: 5,
+            marginBottom: -4,
             fontSize: 9.5,
             lineHeight: 1,
             fontStyle: 'italic',
