@@ -104,6 +104,31 @@ function formatNamaBulan(ym) {
   return `${namaBulan[idx] || bulan} ${tahun}`
 }
 
+function cleanAddressPart(val) {
+  if (!val) return ''
+  const trimmed = String(val).trim()
+  if (!trimmed) return ''
+  if (/^\d+$/.test(trimmed)) return ''
+  if (/^(rute|route|trayek|jl\.?|jalan)\s*\d+$/i.test(trimmed)) return ''
+  return trimmed
+}
+
+function distanceMeters(lat1, lon1, lat2, lon2) {
+  if (
+    [lat1, lon1, lat2, lon2].some((v) => typeof v !== 'number' || Number.isNaN(v))
+  ) {
+    return null
+  }
+  const toRad = (d) => (d * Math.PI) / 180
+  const R = 6371000
+  const dLat = toRad(lat2 - lat1)
+  const dLon = toRad(lon2 - lon1)
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2
+  return Math.round(2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)))
+}
+
 async function reverseGeocode(lat, lng) {
   const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=id`
   const res = await fetch(url, {
@@ -113,20 +138,28 @@ async function reverseGeocode(lat, lng) {
   const data = await res.json()
   const addr = data?.address || {}
 
-  const jalan =
-    addr.road || addr.pedestrian || addr.residential || addr.neighbourhood || ''
-  const desa =
-    addr.village || addr.suburb || addr.hamlet || addr.town || ''
-  const kecamatan =
-    addr.city_district || addr.district || addr.municipality || ''
-  const kabupaten =
-    addr.county || addr.city || addr.regency || ''
+  const jalan = cleanAddressPart(
+    addr.road || addr.pedestrian || addr.residential || addr.footway || ''
+  )
+  const desa = cleanAddressPart(
+    addr.village || addr.hamlet || addr.suburb || addr.town || ''
+  )
+  const kecamatan = cleanAddressPart(
+    addr.city_district || addr.district || addr.municipality || addr.subcounty || ''
+  )
+  const kabupaten = cleanAddressPart(addr.county || addr.regency || addr.city || '')
 
-  const parts = [jalan, desa, kecamatan, kabupaten].filter(Boolean)
+  const parts = [
+    jalan,
+    desa ? `Ds. ${desa}` : '',
+    kecamatan ? `Kec. ${kecamatan}` : '',
+    kabupaten ? `Kab. ${kabupaten}` : '',
+  ].filter(Boolean)
+
   if (parts.length > 0) {
     return parts.join(', ')
   }
-  return data?.display_name || `${lat.toFixed(5)}, ${lng.toFixed(5)}`
+  return `${lat.toFixed(5)}, ${lng.toFixed(5)}`
 }
 
 export default function Absen() {
@@ -237,6 +270,27 @@ export default function Absen() {
     }
   }, [])
 
+  const selectedBranch = useMemo(
+    () => branches.find((b) => b.id === branchId) || branches[0] || null,
+    [branches, branchId]
+  )
+
+  const branchDistanceInfo = useMemo(() => {
+    if (!gpsCoords || !selectedBranch) return null
+    const bLat = Number(selectedBranch.lat)
+    const bLng = Number(selectedBranch.lng)
+    if (Number.isNaN(bLat) || Number.isNaN(bLng)) return null
+    const meters = distanceMeters(gpsCoords.lat, gpsCoords.lng, bLat, bLng)
+    if (meters === null) return null
+    const radius = Number(selectedBranch.radius_m) || 50
+    return {
+      meters,
+      radius,
+      insideRadius: meters <= radius,
+      branchName: selectedBranch.nama,
+    }
+  }, [gpsCoords, selectedBranch])
+
   async function refreshMonthOptions(employeeObj) {
     if (!employeeObj?.id) return
     const idCandidates = Array.from(
@@ -277,7 +331,7 @@ export default function Absen() {
       const { data: empData, error: empErr } = await sb
         .from('employees')
         .select(
-          'id, auth_user_id, nama, nip, role, sisa_cuti, employee_branches(branch_id, branches(id, nama))'
+          'id, auth_user_id, nama, nip, role, sisa_cuti, employee_branches(branch_id, branches(id, nama, lat, lng, radius_m))'
         )
         .eq('auth_user_id', user.id)
         .single()
@@ -352,6 +406,13 @@ export default function Absen() {
     const activeBranchId = branchId || branches[0]?.id || ''
     if (!activeBranchId) {
       setErrorMsg('Pilih cabang terlebih dahulu.')
+      return
+    }
+
+    if (isField && branchDistanceInfo?.insideRadius) {
+      setErrorMsg(
+        `Anda berada di dalam radius cabang ${branchDistanceInfo.branchName} (${branchDistanceInfo.meters} m <= ${branchDistanceInfo.radius} m). Gunakan Absen Masuk/Pulang cabang.`
+      )
       return
     }
 
@@ -515,8 +576,7 @@ export default function Absen() {
       const existingDates = new Set(
         (attData || []).map((r) => toIsoDateOnly(r.tanggal))
       )
-      const defaultBranchName =
-        branches.find((b) => b.id === branchId)?.nama || branches[0]?.nama || '-'
+      const defaultBranchName = selectedBranch?.nama || '-'
 
       const syntheticLeaveRows = []
       for (const [dt] of leaveByDate.entries()) {
@@ -939,6 +999,8 @@ export default function Absen() {
 
   const inDisabled = submitting || !emp
   const outDisabled = submitting || !emp
+  const insideBranchRadius = Boolean(branchDistanceInfo?.insideRadius)
+  const fieldDisabled = submitting || !emp || insideBranchRadius
 
   const inShadowRest = inDisabled
     ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
@@ -952,13 +1014,13 @@ export default function Absen() {
       ? 'inset 0 1px 0 rgba(226, 232, 240, 0.25), 0 2px 0 #0f172a, 0 4px 8px rgba(0, 0, 0, 0.28)'
       : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 0 #cbd5e1, 0 4px 8px rgba(15, 23, 42, 0.1)'
 
-  const fieldInShadowRest = inDisabled
+  const fieldInShadowRest = fieldDisabled
     ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
     : isDark
       ? 'inset 0 1px 0 rgba(94, 234, 212, 0.3), 0 2px 0 #115e59, 0 4px 8px rgba(0, 0, 0, 0.28)'
       : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 0 #5eead4, 0 4px 8px rgba(15, 118, 110, 0.14)'
 
-  const fieldOutShadowRest = outDisabled
+  const fieldOutShadowRest = fieldDisabled
     ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
     : isDark
       ? 'inset 0 1px 0 rgba(252, 211, 77, 0.3), 0 2px 0 #92400e, 0 4px 8px rgba(0, 0, 0, 0.28)'
@@ -1236,7 +1298,18 @@ export default function Absen() {
             border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
           }}
         >
-          {gpsStatus}
+          <div>{gpsStatus}</div>
+          {branchDistanceInfo && (
+            <div style={{ fontSize: 11, marginTop: 3, opacity: 0.9 }}>
+              Jarak ke {branchDistanceInfo.branchName}: {branchDistanceInfo.meters} m (radius{' '}
+              {branchDistanceInfo.radius} m) —{' '}
+              <strong style={{ color: insideBranchRadius ? '#d97706' : '#0f766e' }}>
+                {insideBranchRadius
+                  ? 'Dalam radius (tombol lapangan dikunci)'
+                  : 'Luar radius'}
+              </strong>
+            </div>
+          )}
         </div>
 
         <div
@@ -1248,7 +1321,7 @@ export default function Absen() {
         >
           <button
             type="button"
-            disabled={inDisabled}
+            disabled={fieldDisabled}
             onClick={() => handleAbsen('in', true)}
             aria-label="Absen Masuk Lapangan"
             style={{
@@ -1259,26 +1332,26 @@ export default function Absen() {
               minHeight: 54,
               padding: '8px 10px',
               borderRadius: 10,
-              border: inDisabled
+              border: fieldDisabled
                 ? '1px solid #cbd5e1'
                 : isDark
                   ? '1px solid #14b8a6'
                   : '1px solid #2dd4bf',
-              background: inDisabled
+              background: fieldDisabled
                 ? isDark
                   ? '#1f2937'
                   : '#f3f4f6'
                 : isDark
                   ? 'linear-gradient(180deg, #115e59 0%, #042f2e 100%)'
                   : 'linear-gradient(180deg, #f0fdfa 0%, #ccfbf1 100%)',
-              color: inDisabled ? '#9ca3af' : isDark ? '#f0fdfa' : '#0f172a',
-              cursor: inDisabled ? 'not-allowed' : 'pointer',
-              opacity: inDisabled ? 0.72 : 1,
+              color: fieldDisabled ? '#9ca3af' : isDark ? '#f0fdfa' : '#0f172a',
+              cursor: fieldDisabled ? 'not-allowed' : 'pointer',
+              opacity: fieldDisabled ? 0.65 : 1,
               boxShadow: fieldInShadowRest,
               transition: 'transform 90ms ease, box-shadow 90ms ease',
             }}
             onPointerDown={(e) => {
-              if (inDisabled) return
+              if (fieldDisabled) return
               e.currentTarget.style.transform = 'translateY(2px)'
               e.currentTarget.style.boxShadow = isDark
                 ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
@@ -1298,7 +1371,7 @@ export default function Absen() {
               height="20"
               viewBox="0 0 24 24"
               fill="none"
-              stroke={inDisabled ? '#9ca3af' : '#0f766e'}
+              stroke={fieldDisabled ? '#9ca3af' : '#0f766e'}
               strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1325,7 +1398,7 @@ export default function Absen() {
 
           <button
             type="button"
-            disabled={outDisabled}
+            disabled={fieldDisabled}
             onClick={() => handleAbsen('out', true)}
             aria-label="Absen Pulang Lapangan"
             style={{
@@ -1336,26 +1409,26 @@ export default function Absen() {
               minHeight: 54,
               padding: '8px 10px',
               borderRadius: 10,
-              border: outDisabled
+              border: fieldDisabled
                 ? '1px solid #cbd5e1'
                 : isDark
                   ? '1px solid #f59e0b'
                   : '1px solid #fbbf24',
-              background: outDisabled
+              background: fieldDisabled
                 ? isDark
                   ? '#1f2937'
                   : '#f3f4f6'
                 : isDark
                   ? 'linear-gradient(180deg, #92400e 0%, #451a03 100%)'
                   : 'linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%)',
-              color: outDisabled ? '#9ca3af' : isDark ? '#fffbeb' : '#0f172a',
-              cursor: outDisabled ? 'not-allowed' : 'pointer',
-              opacity: outDisabled ? 0.72 : 1,
+              color: fieldDisabled ? '#9ca3af' : isDark ? '#fffbeb' : '#0f172a',
+              cursor: fieldDisabled ? 'not-allowed' : 'pointer',
+              opacity: fieldDisabled ? 0.65 : 1,
               boxShadow: fieldOutShadowRest,
               transition: 'transform 90ms ease, box-shadow 90ms ease',
             }}
             onPointerDown={(e) => {
-              if (outDisabled) return
+              if (fieldDisabled) return
               e.currentTarget.style.transform = 'translateY(2px)'
               e.currentTarget.style.boxShadow = isDark
                 ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
@@ -1375,7 +1448,7 @@ export default function Absen() {
               height="20"
               viewBox="0 0 24 24"
               fill="none"
-              stroke={outDisabled ? '#9ca3af' : '#b45309'}
+              stroke={fieldDisabled ? '#9ca3af' : '#b45309'}
               strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
