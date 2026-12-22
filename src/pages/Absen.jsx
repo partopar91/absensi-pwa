@@ -13,6 +13,22 @@ const fieldStyle = {
   boxSizing: 'border-box',
 }
 
+function cardSurfaceStyle({
+  isDark,
+  lightBorder,
+  lightBg,
+  darkBorder,
+  darkBg,
+}) {
+  return {
+    marginTop: 18,
+    padding: 12,
+    borderRadius: 10,
+    border: `1px solid ${isDark ? darkBorder : lightBorder}`,
+    background: isDark ? darkBg : lightBg,
+  }
+}
+
 function bevelButtonStyle({
   isDark,
   disabled = false,
@@ -1093,6 +1109,41 @@ export default function Absen() {
   const insideBranchRadius = Boolean(branchDistanceInfo?.insideRadius)
   const fieldDisabled = submitting || !emp || insideBranchRadius
 
+  const mainCardStyle = {
+    ...cardSurfaceStyle({
+      isDark,
+      lightBorder: '#6ee7b7',
+      lightBg: '#f4fdf9',
+      darkBorder: '#047857',
+      darkBg: 'rgba(6, 78, 59, 0.22)',
+    }),
+    marginTop: 14,
+  }
+
+  const fieldCardStyle = cardSurfaceStyle({
+    isDark,
+    lightBorder: '#5eead4',
+    lightBg: '#f2fcfb',
+    darkBorder: '#0f766e',
+    darkBg: 'rgba(17, 94, 89, 0.24)',
+  })
+
+  const izinCardStyle = cardSurfaceStyle({
+    isDark,
+    lightBorder: '#c4b5fd',
+    lightBg: '#f8f6ff',
+    darkBorder: '#6d28d9',
+    darkBg: 'rgba(76, 29, 149, 0.22)',
+  })
+
+  const rekapCardStyle = cardSurfaceStyle({
+    isDark,
+    lightBorder: '#7dd3fc',
+    lightBg: '#f3faff',
+    darkBorder: '#0369a1',
+    darkBg: 'rgba(12, 74, 110, 0.24)',
+  })
+
   const inBtn = bevelButtonStyle({
     isDark,
     disabled: inDisabled,
@@ -1252,7 +1303,8 @@ export default function Absen() {
       )}
       {errorMsg && <p style={{ color: 'crimson', fontWeight: 600 }}>{errorMsg}</p>}
 
-      <div style={{ marginTop: 14, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
+      {/* Kartu 1: Cabang + Kamera + Masuk/Pulang */}
+      <div style={mainCardStyle}>
         <div style={{ marginBottom: 10 }}>
           <label style={{ fontWeight: 700 }}>Cabang</label>
           <select
@@ -1390,8 +1442,8 @@ export default function Absen() {
         <div
           style={{
             textAlign: 'right',
-            marginTop: 7,
-            marginBottom: -4,
+            marginTop: 9,
+            marginBottom: 0,
             fontSize: 9.5,
             lineHeight: 1,
             fontStyle: 'italic',
@@ -1402,8 +1454,8 @@ export default function Absen() {
         </div>
       </div>
 
-      {/* Card Absensi Lapangan (di luar radius kantor, memakai kamera yang sama) */}
-      <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
+      {/* Kartu 2: Absensi Lapangan */}
+      <div style={fieldCardStyle}>
         <h3
           style={{
             marginTop: 0,
@@ -1540,7 +1592,8 @@ export default function Absen() {
         </div>
       </div>
 
-      <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
+      {/* Kartu 3: Pengajuan Ijin */}
+      <div style={izinCardStyle}>
         <h3
           style={{
             marginTop: 0,
@@ -1600,7 +1653,8 @@ export default function Absen() {
         </form>
       </div>
 
-      <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
+      {/* Kartu 4: Download PDF */}
+      <div style={rekapCardStyle}>
         <h3
           style={{
             marginTop: 0,
@@ -1608,7 +1662,7 @@ export default function Absen() {
             lineHeight: 1.2,
           }}
         >
-          Rekap Harian
+          Download PDF
         </h3>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <select
@@ -1633,7 +1687,7 @@ export default function Absen() {
               'inset 0 2px 5px rgba(12, 74, 110, 0.35)'
             )}
           >
-            {downloadingPdf ? 'Membuat PDF...' : 'Download PDF'}
+            {downloadingPdf ? 'Membuat PDF...' : 'Rekap Absensi'}
           </button>
         </div>
       </div>
