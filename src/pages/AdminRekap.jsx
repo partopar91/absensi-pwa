@@ -189,8 +189,13 @@ function resolveBranchName(r, branchList) {
   return '-'
 }
 
+function blankIfZero(val) {
+  return Number(val || 0) === 0 ? '' : val
+}
+
 function formatTwoDecimalsComma(val) {
   const num = typeof val === 'number' && !Number.isNaN(val) ? val : 0
+  if (num === 0) return ''
   return num.toFixed(2).replace('.', ',')
 }
 
@@ -1356,32 +1361,32 @@ export default function AdminRekap() {
       ]
       const rows = bulananSummary.rows.map((r) => [
         r.bulanLabel,
-        r.warning,
-        r.terlambat,
-        r.lupaAbsen,
-        r.lapanganPagi,
-        r.pulangCepat,
-        r.tidakAbsen,
-        r.lapanganSore,
-        r.sakit,
-        r.perjadin,
-        r.tidakMasuk,
-        r.cuti,
+        blankIfZero(r.warning),
+        blankIfZero(r.terlambat),
+        blankIfZero(r.lupaAbsen),
+        blankIfZero(r.lapanganPagi),
+        blankIfZero(r.pulangCepat),
+        blankIfZero(r.tidakAbsen),
+        blankIfZero(r.lapanganSore),
+        blankIfZero(r.sakit),
+        blankIfZero(r.perjadin),
+        blankIfZero(r.tidakMasuk),
+        blankIfZero(r.cuti),
       ])
 
       const totalRow = [
         'Total',
-        bulananSummary.total.warning,
-        bulananSummary.total.terlambat,
-        bulananSummary.total.lupaAbsen,
-        bulananSummary.total.lapanganPagi,
-        bulananSummary.total.pulangCepat,
-        bulananSummary.total.tidakAbsen,
-        bulananSummary.total.lapanganSore,
-        bulananSummary.total.sakit,
-        bulananSummary.total.perjadin,
-        bulananSummary.total.tidakMasuk,
-        bulananSummary.total.cuti,
+        blankIfZero(bulananSummary.total.warning),
+        blankIfZero(bulananSummary.total.terlambat),
+        blankIfZero(bulananSummary.total.lupaAbsen),
+        blankIfZero(bulananSummary.total.lapanganPagi),
+        blankIfZero(bulananSummary.total.pulangCepat),
+        blankIfZero(bulananSummary.total.tidakAbsen),
+        blankIfZero(bulananSummary.total.lapanganSore),
+        blankIfZero(bulananSummary.total.sakit),
+        blankIfZero(bulananSummary.total.perjadin),
+        blankIfZero(bulananSummary.total.tidakMasuk),
+        blankIfZero(bulananSummary.total.cuti),
       ]
 
       const avgPerHariRow = [
@@ -1457,17 +1462,17 @@ export default function AdminRekap() {
       r.nip,
       r.nama,
       r.cabang,
-      r.warning,
-      r.terlambat,
-      r.lupaAbsen,
-      r.lapanganPagi,
-      r.pulangCepat,
-      r.tidakAbsenSore,
-      r.lapanganSore,
-      r.sakit,
-      r.perjadin,
-      r.tidakMasuk,
-      r.cuti,
+      blankIfZero(r.warning),
+      blankIfZero(r.terlambat),
+      blankIfZero(r.lupaAbsen),
+      blankIfZero(r.lapanganPagi),
+      blankIfZero(r.pulangCepat),
+      blankIfZero(r.tidakAbsenSore),
+      blankIfZero(r.lapanganSore),
+      blankIfZero(r.sakit),
+      blankIfZero(r.perjadin),
+      blankIfZero(r.tidakMasuk),
+      blankIfZero(r.cuti),
       r.totalCatatan,
     ])
     const ws = XLSX.utils.aoa_to_sheet([header1, header2, ...rows])
@@ -2033,32 +2038,32 @@ export default function AdminRekap() {
                   {bulananSummary.rows.map((row) => (
                     <tr key={row.bulan}>
                       <td style={{ textAlign: 'center' }}>{row.bulanLabel}</td>
-                      <td style={{ textAlign: 'center' }}>{row.warning}</td>
-                      <td style={{ textAlign: 'center' }}>{row.terlambat}</td>
-                      <td style={{ textAlign: 'center' }}>{row.lupaAbsen}</td>
-                      <td style={{ textAlign: 'center' }}>{row.lapanganPagi}</td>
-                      <td style={{ textAlign: 'center' }}>{row.pulangCepat}</td>
-                      <td style={{ textAlign: 'center' }}>{row.tidakAbsen}</td>
-                      <td style={{ textAlign: 'center' }}>{row.lapanganSore}</td>
-                      <td style={{ textAlign: 'center' }}>{row.sakit}</td>
-                      <td style={{ textAlign: 'center' }}>{row.perjadin}</td>
-                      <td style={{ textAlign: 'center' }}>{row.tidakMasuk}</td>
-                      <td style={{ textAlign: 'center' }}>{row.cuti}</td>
+                      <td style={{ textAlign: 'center' }}>{blankIfZero(row.warning)}</td>
+                      <td style={{ textAlign: 'center' }}>{blankIfZero(row.terlambat)}</td>
+                      <td style={{ textAlign: 'center' }}>{blankIfZero(row.lupaAbsen)}</td>
+                      <td style={{ textAlign: 'center' }}>{blankIfZero(row.lapanganPagi)}</td>
+                      <td style={{ textAlign: 'center' }}>{blankIfZero(row.pulangCepat)}</td>
+                      <td style={{ textAlign: 'center' }}>{blankIfZero(row.tidakAbsen)}</td>
+                      <td style={{ textAlign: 'center' }}>{blankIfZero(row.lapanganSore)}</td>
+                      <td style={{ textAlign: 'center' }}>{blankIfZero(row.sakit)}</td>
+                      <td style={{ textAlign: 'center' }}>{blankIfZero(row.perjadin)}</td>
+                      <td style={{ textAlign: 'center' }}>{blankIfZero(row.tidakMasuk)}</td>
+                      <td style={{ textAlign: 'center' }}>{blankIfZero(row.cuti)}</td>
                     </tr>
                   ))}
                   <tr style={{ fontWeight: 700, backgroundColor: '#f8fafc' }}>
                     <td style={{ textAlign: 'center' }}>Total</td>
-                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.warning}</td>
-                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.terlambat}</td>
-                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.lupaAbsen}</td>
-                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.lapanganPagi}</td>
-                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.pulangCepat}</td>
-                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.tidakAbsen}</td>
-                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.lapanganSore}</td>
-                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.sakit}</td>
-                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.perjadin}</td>
-                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.tidakMasuk}</td>
-                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.cuti}</td>
+                    <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.warning)}</td>
+                    <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.terlambat)}</td>
+                    <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.lupaAbsen)}</td>
+                    <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.lapanganPagi)}</td>
+                    <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.pulangCepat)}</td>
+                    <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.tidakAbsen)}</td>
+                    <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.lapanganSore)}</td>
+                    <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.sakit)}</td>
+                    <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.perjadin)}</td>
+                    <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.tidakMasuk)}</td>
+                    <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.cuti)}</td>
                   </tr>
                   <tr style={{ fontWeight: 600, backgroundColor: '#f8fafc' }}>
                     <td style={{ textAlign: 'center' }}>Average /hari</td>
