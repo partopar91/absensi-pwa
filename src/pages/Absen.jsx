@@ -145,16 +145,31 @@ async function reverseGeocode(lat, lng) {
     addr.village || addr.hamlet || addr.suburb || addr.town || ''
   )
   const kecamatan = cleanAddressPart(
-    addr.city_district || addr.district || addr.municipality || addr.subcounty || ''
+    addr.city_district ||
+      addr.district ||
+      addr.municipality ||
+      addr.subcounty ||
+      addr.state_district ||
+      ''
   )
-  const kabupaten = cleanAddressPart(addr.county || addr.regency || addr.city || '')
+  const kabupaten = cleanAddressPart(
+    addr.county || addr.regency || addr.city || addr.region || ''
+  )
 
-  const parts = [
-    jalan,
-    desa ? `Ds. ${desa}` : '',
-    kecamatan ? `Kec. ${kecamatan}` : '',
-    kabupaten ? `Kab. ${kabupaten}` : '',
-  ].filter(Boolean)
+  const norm = (s) =>
+    String(s || '')
+      .toLowerCase()
+      .replace(/^(ds\.|desa|kec\.|kab\.|kota)\s+/i, '')
+      .trim()
+
+  const desaClean = desa ? `Ds. ${desa}` : ''
+  const kecClean =
+    kecamatan && norm(kecamatan) !== norm(desa) && norm(kecamatan) !== norm(kabupaten)
+      ? `Kec. ${kecamatan}`
+      : ''
+  const kabClean = kabupaten ? `Kab. ${kabupaten}` : ''
+
+  const parts = [jalan, desaClean, kecClean, kabClean].filter(Boolean)
 
   if (parts.length > 0) {
     return parts.join(', ')
