@@ -785,6 +785,18 @@ export default function Absen() {
   const inDisabled = submitting || !emp
   const outDisabled = submitting || !emp
 
+  const inShadowRest = inDisabled
+    ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
+    : isDark
+      ? 'inset 0 1px 0 rgba(134, 239, 172, 0.35), 0 4px 0 #042010, 0 8px 14px rgba(0, 0, 0, 0.35)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -2px 0 rgba(21, 128, 61, 0.16), 0 4px 0 #86efac, 0 8px 14px rgba(21, 128, 61, 0.14)'
+
+  const outShadowRest = outDisabled
+    ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
+    : isDark
+      ? 'inset 0 1px 0 rgba(226, 232, 240, 0.25), 0 4px 0 #0f172a, 0 8px 14px rgba(0, 0, 0, 0.35)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -2px 0 rgba(71, 85, 105, 0.16), 0 4px 0 #cbd5e1, 0 8px 14px rgba(15, 23, 42, 0.12)'
+
   return (
     <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -891,16 +903,41 @@ export default function Absen() {
               alignItems: 'center',
               justifyContent: 'center',
               gap: 6,
-              minHeight: 82,
+              minHeight: 86,
               padding: '12px 14px',
-              borderRadius: 10,
-              border: inDisabled ? '1px solid #cbd5e1' : '1px solid #86efac',
-              backgroundColor: inDisabled
-                ? isDark ? '#1f2937' : '#f3f4f6'
-                : isDark ? '#052e16' : '#f0fdf4',
+              borderRadius: 12,
+              border: inDisabled
+                ? '1px solid #cbd5e1'
+                : isDark
+                  ? '1px solid #22c55e'
+                  : '1px solid #4ade80',
+              background: inDisabled
+                ? isDark
+                  ? '#1f2937'
+                  : '#f3f4f6'
+                : isDark
+                  ? 'linear-gradient(180deg, #14532d 0%, #052e16 100%)'
+                  : 'linear-gradient(180deg, #ffffff 0%, #dcfce7 100%)',
               color: inDisabled ? '#9ca3af' : isDark ? '#f9fafb' : '#111827',
               cursor: inDisabled ? 'not-allowed' : 'pointer',
-              opacity: inDisabled ? 0.75 : 1,
+              opacity: inDisabled ? 0.72 : 1,
+              boxShadow: inShadowRest,
+              transition: 'transform 90ms ease, box-shadow 90ms ease, background 150ms ease',
+            }}
+            onPointerDown={(e) => {
+              if (inDisabled) return
+              e.currentTarget.style.transform = 'translateY(3px)'
+              e.currentTarget.style.boxShadow = isDark
+                ? 'inset 0 2px 5px rgba(0, 0, 0, 0.45), 0 1px 0 #042010'
+                : 'inset 0 2px 5px rgba(21, 128, 61, 0.28), 0 1px 0 #86efac'
+            }}
+            onPointerUp={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)'
+              e.currentTarget.style.boxShadow = inShadowRest
+            }}
+            onPointerLeave={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)'
+              e.currentTarget.style.boxShadow = inShadowRest
             }}
           >
             <svg
@@ -918,7 +955,7 @@ export default function Absen() {
               <path d="M10 17l5-5-5-5" />
               <path d="M15 12H3" />
             </svg>
-            <span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.2 }}>
+            <span style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.2 }}>
               {submitting && activeKind === 'in' ? 'Memproses...' : 'Absen Masuk'}
             </span>
           </button>
@@ -934,16 +971,41 @@ export default function Absen() {
               alignItems: 'center',
               justifyContent: 'center',
               gap: 6,
-              minHeight: 82,
+              minHeight: 86,
               padding: '12px 14px',
-              borderRadius: 10,
-              border: outDisabled ? '1px solid #cbd5e1' : '1px solid #cbd5e1',
-              backgroundColor: outDisabled
-                ? isDark ? '#1f2937' : '#f3f4f6'
-                : isDark ? '#1e293b' : '#f8fafc',
+              borderRadius: 12,
+              border: outDisabled
+                ? '1px solid #cbd5e1'
+                : isDark
+                  ? '1px solid #64748b'
+                  : '1px solid #cbd5e1',
+              background: outDisabled
+                ? isDark
+                  ? '#1f2937'
+                  : '#f3f4f6'
+                : isDark
+                  ? 'linear-gradient(180deg, #334155 0%, #1e293b 100%)'
+                  : 'linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%)',
               color: outDisabled ? '#9ca3af' : isDark ? '#f9fafb' : '#111827',
               cursor: outDisabled ? 'not-allowed' : 'pointer',
-              opacity: outDisabled ? 0.75 : 1,
+              opacity: outDisabled ? 0.72 : 1,
+              boxShadow: outShadowRest,
+              transition: 'transform 90ms ease, box-shadow 90ms ease, background 150ms ease',
+            }}
+            onPointerDown={(e) => {
+              if (outDisabled) return
+              e.currentTarget.style.transform = 'translateY(3px)'
+              e.currentTarget.style.boxShadow = isDark
+                ? 'inset 0 2px 5px rgba(0, 0, 0, 0.45), 0 1px 0 #0f172a'
+                : 'inset 0 2px 5px rgba(15, 23, 42, 0.22), 0 1px 0 #cbd5e1'
+            }}
+            onPointerUp={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)'
+              e.currentTarget.style.boxShadow = outShadowRest
+            }}
+            onPointerLeave={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)'
+              e.currentTarget.style.boxShadow = outShadowRest
             }}
           >
             <svg
@@ -961,7 +1023,7 @@ export default function Absen() {
               <path d="M16 17l5-5-5-5" />
               <path d="M21 12H9" />
             </svg>
-            <span style={{ fontSize: 15, fontWeight: 600, lineHeight: 1.2 }}>
+            <span style={{ fontSize: 15, fontWeight: 700, lineHeight: 1.2 }}>
               {submitting && activeKind === 'out' ? 'Memproses...' : 'Absen Pulang'}
             </span>
           </button>
@@ -970,7 +1032,7 @@ export default function Absen() {
         <div
           style={{
             textAlign: 'right',
-            marginTop: 5,
+            marginTop: 9,
             marginBottom: -4,
             fontSize: 9.5,
             lineHeight: 1,
