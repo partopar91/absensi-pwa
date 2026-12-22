@@ -104,18 +104,45 @@ function formatNamaBulan(ym) {
   return `${namaBulan[idx] || bulan} ${tahun}`
 }
 
+async function reverseGeocode(lat, lng) {
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1&accept-language=id`
+  const res = await fetch(url, {
+    headers: { Accept: 'application/json' },
+  })
+  if (!res.ok) throw new Error('Gagal membaca alamat')
+  const data = await res.json()
+  const addr = data?.address || {}
+
+  const jalan =
+    addr.road || addr.pedestrian || addr.residential || addr.neighbourhood || ''
+  const desa =
+    addr.village || addr.suburb || addr.hamlet || addr.town || ''
+  const kecamatan =
+    addr.city_district || addr.district || addr.municipality || ''
+  const kabupaten =
+    addr.county || addr.city || addr.regency || ''
+
+  const parts = [jalan, desa, kecamatan, kabupaten].filter(Boolean)
+  if (parts.length > 0) {
+    return parts.join(', ')
+  }
+  return data?.display_name || `${lat.toFixed(5)}, ${lng.toFixed(5)}`
+}
+
 export default function Absen() {
   const navigate = useNavigate()
   const videoRef = useRef(null)
   const streamRef = useRef(null)
+  const lastGeoRef = useRef({ lat: null, lng: null })
 
   const [emp, setEmp] = useState(null)
   const [branches, setBranches] = useState([])
   const [branchId, setBranchId] = useState('')
   const [note, setNote] = useState('')
 
-  // GPS otomatis untuk Absensi Lapangan
+  // GPS otomatis + reverse geocoding alamat untuk Absensi Lapangan
   const [gpsCoords, setGpsCoords] = useState(null)
+  const [gpsAddress, setGpsAddress] = useState('')
   const [gpsStatus, setGpsStatus] = useState('Mencari lokasi GPS...')
 
   // Mode simulasi untuk uji coba lintas hari, bulan, tahun, dan jam
@@ -159,7 +186,7 @@ export default function Absen() {
     return () => mq.removeEventListener('change', onChange)
   }, [])
 
-  // Deteksi lokasi GPS real secara otomatis untuk status kartu Absensi Lapangan
+  // Deteksi lokasi GPS real + reverse geocoding nama jalan, desa, kecamatan, kabupaten
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGpsStatus('GPS tidak didukung perangkat ini')
@@ -168,15 +195,37 @@ export default function Absen() {
 
     let active = true
     const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
+      async (pos) => {
         if (!active) return
         const lat = pos.coords.latitude
         const lng = pos.coords.longitude
+        const coordText = `${lat.toFixed(5)}, ${lng.toFixed(5)}`
         setGpsCoords({ lat, lng, accuracy: pos.coords.accuracy })
-        setGpsStatus(`GPS otomatis terdeteksi (${lat.toFixed(5)}, ${lng.toFixed(5)})`)
+
+        const prev = lastGeoRef.current
+        const moved =
+          prev.lat === null ||
+          Math.abs(lat - prev.lat) > 0.0004 ||
+          Math.abs(lng - prev.lng) > 0.0004
+
+        if (!moved) return
+        lastGeoRef.current = { lat, lng }
+
+        setGpsStatus(`Mendeteksi alamat (${coordText})...`)
+        try {
+          const alamat = await reverseGeocode(lat, lng)
+          if (!active) return
+          setGpsAddress(alamat)
+          setGpsStatus(alamat)
+        } catch {
+          if (!active) return
+          setGpsAddress(coordText)
+          setGpsStatus(coordText)
+        }
       },
       () => {
         if (!active) return
+        setGpsAddress('')
         setGpsStatus('GPS belum aktif / izin lokasi ditolak')
       },
       { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 }
@@ -310,14 +359,21 @@ export default function Absen() {
     setSubmitting(true)
     setActiveKind(actionKey)
     try {
+      const resolvedAddress =
+        gpsAddress ||
+        (gpsCoords
+          ? `${gpsCoords.lat.toFixed(5)}, ${gpsCoords.lng.toFixed(5)}`
+          : '')
+
       const res = await kirimAbsen({
         kind,
         branchId: activeBranchId,
         videoEl: videoRef.current,
-        note: isField ? note || 'Lapangan' : note,
+        note: isField ? note || resolvedAddress || 'Lapangan' : note,
         mode: isField ? 'field' : 'branch',
         isField,
         coords: isField && gpsCoords ? gpsCoords : undefined,
+        address: isField ? resolvedAddress : undefined,
         simDateTime: simEnabled && simDateTime ? simDateTime : undefined,
       })
 
@@ -1174,6 +1230,7 @@ export default function Absen() {
             textAlign: 'center',
             fontSize: 12.5,
             fontWeight: 500,
+            lineHeight: 1.35,
             background: isDark ? '#1e293b' : '#f1f5f9',
             color: isDark ? '#e2e8f0' : '#334155',
             border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
