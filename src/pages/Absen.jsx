@@ -1502,15 +1502,15 @@ export default function Absen() {
   const downloadSlipBtn = bevelButtonStyle({
     isDark,
     disabled: downloadingSlipPdf || !emp,
-    lightTop: '#e0f2fe',
-    lightBottom: '#bae6fd',
-    lightBorder: '#38bdf8',
-    lightLip: '#0284c7',
-    lightGlow: 'rgba(2, 132, 199, 0.2)',
-    darkTop: '#0369a1',
-    darkBottom: '#0c4a6e',
-    darkBorder: '#38bdf8',
-    darkLip: '#082f49',
+    lightTop: '#eef2ff',
+    lightBottom: '#c7d2fe',
+    lightBorder: '#818cf8',
+    lightLip: '#4f46e5',
+    lightGlow: 'rgba(79, 70, 229, 0.2)',
+    darkTop: '#4338ca',
+    darkBottom: '#312e81',
+    darkBorder: '#818cf8',
+    darkLip: '#1e1b4b',
     padding: '9px 15px',
     fontSize: 13.5,
   })
@@ -1915,12 +1915,12 @@ export default function Absen() {
         >
           Download PDF
         </h3>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <select
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              style={{ flex: 1, padding: 8, boxSizing: 'border-box' }}
+              style={{ width: '100%', padding: 8, boxSizing: 'border-box' }}
             >
               {monthOptions.map((ym) => (
                 <option key={ym} value={ym}>
@@ -1932,7 +1932,7 @@ export default function Absen() {
               type="button"
               disabled={downloadingPdf || !emp}
               onClick={handleDownloadRekapPdf}
-              style={downloadPdfBtn.style}
+              style={{ ...downloadPdfBtn.style, width: '100%' }}
               {...bindBevelHandlers(
                 downloadingPdf || !emp,
                 downloadPdfBtn.restShadow,
@@ -1943,24 +1943,11 @@ export default function Absen() {
             </button>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <button
-              type="button"
-              disabled={downloadingSlipPdf || !emp}
-              onClick={handleDownloadSlipGajiPdf}
-              style={downloadSlipBtn.style}
-              {...bindBevelHandlers(
-                downloadingSlipPdf || !emp,
-                downloadSlipBtn.restShadow,
-                'inset 0 2px 5px rgba(12, 74, 110, 0.35)'
-              )}
-            >
-              {downloadingSlipPdf ? 'Membuat PDF...' : 'Slip Gaji'}
-            </button>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <select
               value={selectedSlipMonth}
               onChange={(e) => setSelectedSlipMonth(e.target.value)}
-              style={{ flex: 1, padding: 8, boxSizing: 'border-box' }}
+              style={{ width: '100%', padding: 8, boxSizing: 'border-box' }}
             >
               {monthOptions.map((ym) => (
                 <option key={ym} value={ym}>
@@ -1968,6 +1955,19 @@ export default function Absen() {
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              disabled={downloadingSlipPdf || !emp}
+              onClick={handleDownloadSlipGajiPdf}
+              style={{ ...downloadSlipBtn.style, width: '100%' }}
+              {...bindBevelHandlers(
+                downloadingSlipPdf || !emp,
+                downloadSlipBtn.restShadow,
+                'inset 0 2px 5px rgba(49, 46, 129, 0.35)'
+              )}
+            >
+              {downloadingSlipPdf ? 'Membuat PDF...' : 'Slip Gaji'}
+            </button>
           </div>
         </div>
       </div>
