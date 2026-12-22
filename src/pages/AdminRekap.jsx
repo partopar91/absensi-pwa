@@ -252,6 +252,14 @@ function getStatusCellStyle(statusText) {
       border: '1px solid #fb923c',
     }
   }
+  if (clean === 'lapangan' || clean === 'lapangan acc') {
+    return {
+      fontWeight: 600,
+      color: '#0f766e',
+      backgroundColor: '#f0fdfa',
+      border: '1px solid #5eead4',
+    }
+  }
   return {}
 }
 
@@ -488,6 +496,70 @@ export default function AdminRekap() {
     }
   }
 
+  async function handleFieldInApproval(rowId, isApprove) {
+    setErrMsg('')
+    setSavingId(rowId)
+    try {
+      const {
+        data: { user },
+      } = await sb.auth.getUser()
+
+      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
+      const nextStatus = isApprove ? 'Lapangan ACC' : 'Lapangan'
+
+      const { error } = await sb
+        .from('attendance')
+        .update({
+          field_in_approval: nextApproval,
+          approval_status: nextApproval,
+          status: nextStatus,
+          field_in_approved_by: user?.id || null,
+          field_in_approved_at: new Date().toISOString(),
+        })
+        .eq('id', rowId)
+
+      if (error) {
+        setErrMsg(error.message)
+        return
+      }
+      await loadData()
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  async function handleFieldOutApproval(rowId, isApprove) {
+    setErrMsg('')
+    setSavingId(rowId)
+    try {
+      const {
+        data: { user },
+      } = await sb.auth.getUser()
+
+      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
+      const nextStatus = isApprove ? 'Lapangan ACC' : 'Lapangan'
+
+      const { error } = await sb
+        .from('attendance')
+        .update({
+          field_out_approval: nextApproval,
+          early_out_approval: nextApproval,
+          early_out_status: nextStatus,
+          field_out_approved_by: user?.id || null,
+          field_out_approved_at: new Date().toISOString(),
+        })
+        .eq('id', rowId)
+
+      if (error) {
+        setErrMsg(error.message)
+        return
+      }
+      await loadData()
+    } finally {
+      setSavingId(null)
+    }
+  }
+
   const harianRows = useMemo(() => {
     const resolveEmpId = (val) => {
       const found = findEmployeeByKey(val, empList)
@@ -588,6 +660,8 @@ export default function AdminRekap() {
             no_in_approval: '',
             no_out_status: '',
             no_out_approval: '',
+            field_in_approval: '',
+            field_out_approval: '',
             employees: empInfo
               ? {
                   id: empInfo.id,
@@ -637,10 +711,47 @@ export default function AdminRekap() {
       const statusLower = rawStatus.toLowerCase()
       const approvalLower = String(r.approval_status || '').trim().toLowerCase()
 
+      const isFieldIn =
+        !adaIzin &&
+        !isTidakMasukIjin &&
+        (statusLower === 'lapangan' ||
+          statusLower === 'lapangan acc' ||
+          Boolean(r.is_field_in) ||
+          Boolean(r.field_in))
+      const fieldInApprovalLower = String(
+        r.field_in_approval || approvalLower || ''
+      )
+        .trim()
+        .toLowerCase()
+      const isApprovedFieldIn =
+        isFieldIn &&
+        (fieldInApprovalLower === 'disetujui' || statusLower === 'lapangan acc')
+
+      const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
+      const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
+
+      const isFieldOut =
+        !adaIzin &&
+        !isTidakMasukIjin &&
+        (earlyStatusLower === 'lapangan' ||
+          earlyStatusLower === 'lapangan acc' ||
+          Boolean(r.is_field_out) ||
+          Boolean(r.field_out))
+      const fieldOutApprovalLower = String(
+        r.field_out_approval || earlyApprovalLower || ''
+      )
+        .trim()
+        .toLowerCase()
+      const isApprovedFieldOut =
+        isFieldOut &&
+        (fieldOutApprovalLower === 'disetujui' ||
+          earlyStatusLower === 'lapangan acc')
+
       const isLateRecord =
-        (r.late_minutes || 0) > 0 ||
-        statusLower === 'terlambat' ||
-        statusLower === 'terlambat acc'
+        !isFieldIn &&
+        ((r.late_minutes || 0) > 0 ||
+          statusLower === 'terlambat' ||
+          statusLower === 'terlambat acc')
 
       const isApprovedLate =
         isLateRecord &&
@@ -649,7 +760,10 @@ export default function AdminRekap() {
       const isUnapprovedLate = isLateRecord && !isApprovedLate
 
       const isWarningMasuk =
-        Boolean(r.masuk_at) && !isLateRecord && statusLower === 'warning'
+        Boolean(r.masuk_at) &&
+        !isFieldIn &&
+        !isLateRecord &&
+        statusLower === 'warning'
 
       const isLupaAbsenPagi =
         !adaIzin &&
@@ -685,18 +799,18 @@ export default function AdminRekap() {
         isNoOutRecord &&
         (noOutApprovalLower === 'disetujui' ||
           noOutStatusLower === 'tidak absen sore acc')
-      const isUnapprovedNoOut = tidakAbsenSore && !isApprovedNoOut
+      const isUnapprovedNoOut = isNoOutRecord && !isApprovedNoOut
 
       let statusMasuk = ''
       if (r.masuk_at) {
-        if (isApprovedLate) {
+        if (isFieldIn) {
+          statusMasuk = isApprovedFieldIn ? 'Lapangan ACC' : 'Lapangan'
+        } else if (isApprovedLate) {
           statusMasuk = 'Terlambat ACC'
         } else if (isUnapprovedLate) {
           statusMasuk = 'Terlambat'
         } else if (isWarningMasuk) {
           statusMasuk = 'Warning'
-        } else {
-          statusMasuk = ''
         }
       } else if (isLupaAbsenPagi) {
         statusMasuk = 'Lupa Absen'
@@ -721,12 +835,10 @@ export default function AdminRekap() {
 
       const rowOutFromSec = resolveOutFromSecForDate(tgl, outSchedules, outFromSec)
 
-      const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
-      const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
-
       const isEarlyOutRecord =
         !adaIzin &&
         !isTidakMasukIjin &&
+        !isFieldOut &&
         ((jamPulangDetik !== null && jamPulangDetik < rowOutFromSec) ||
           earlyStatusLower === 'pulang cepat' ||
           earlyStatusLower === 'pulang cepat acc')
@@ -740,14 +852,20 @@ export default function AdminRekap() {
 
       const statusPulang = tidakAbsenSore
         ? 'Tidak absen'
-        : isEarlyOutRecord
-          ? 'Pulang cepat'
-          : ''
+        : isFieldOut
+          ? isApprovedFieldOut
+            ? 'Lapangan ACC'
+            : 'Lapangan'
+          : isEarlyOutRecord
+            ? 'Pulang cepat'
+            : ''
 
       const potTidakAbsenPagiVal = isUnapprovedNoIn ? 5000 : ''
       const potPulangCepatVal = isUnapprovedEarlyOut ? 10000 : ''
       const potTidakAbsenSoreVal = isUnapprovedNoOut ? 5000 : ''
       const potTidakMasukVal = tidakMasuk ? 50000 : ''
+      const potLapanganPagiVal = isFieldIn && !isApprovedFieldIn ? 5000 : ''
+      const potLapanganSoreVal = isFieldOut && !isApprovedFieldOut ? 5000 : ''
 
       const rawPegawai = empInfo?.nama || r.employee_id || '-'
       const pegawaiLabel = isUuidString(rawPegawai) ? '-' : rawPegawai
@@ -789,6 +907,10 @@ export default function AdminRekap() {
         isLateRecord,
         isApprovedLate,
         isLupaAbsenPagi,
+        isFieldIn,
+        isApprovedFieldIn,
+        isFieldOut,
+        isApprovedFieldOut,
         isHariKerja,
         approvalStatus: r.approval_status || '',
         pulangJam: jamPulang,
@@ -810,6 +932,8 @@ export default function AdminRekap() {
         potTidakMasuk: potTidakMasukVal,
         potTidakAbsenPagi: potTidakAbsenPagiVal,
         potTidakAbsenSore: potTidakAbsenSoreVal,
+        potLapanganPagi: potLapanganPagiVal,
+        potLapanganSore: potLapanganSoreVal,
         sumber: r.sumber || '',
       }
     })
@@ -954,8 +1078,10 @@ export default function AdminRekap() {
         warning: 0,
         terlambat: 0,
         lupaAbsen: 0,
+        lapanganPagi: 0,
         pulangCepat: 0,
         tidakAbsen: 0,
+        lapanganSore: 0,
         sakit: 0,
         perjadin: 0,
         tidakMasuk: 0,
@@ -966,8 +1092,10 @@ export default function AdminRekap() {
       if (r.isWarningMasuk) cur.warning += 1
       if (r.isLateRecord) cur.terlambat += 1
       if (r.isLupaAbsenPagi) cur.lupaAbsen += 1
+      if (r.isFieldIn) cur.lapanganPagi += 1
       if (r.isEarlyOutRecord) cur.pulangCepat += 1
       if (r.tidakAbsenSore) cur.tidakAbsen += 1
+      if (r.isFieldOut) cur.lapanganSore += 1
       if (r.ijinSakit) cur.sakit += 1
       if (r.ijinPerjadin) cur.perjadin += 1
       if (r.ijinTidakMasuk) cur.tidakMasuk += 1
@@ -985,8 +1113,10 @@ export default function AdminRekap() {
         warning: item.warning,
         terlambat: item.terlambat,
         lupaAbsen: item.lupaAbsen,
+        lapanganPagi: item.lapanganPagi,
         pulangCepat: item.pulangCepat,
         tidakAbsen: item.tidakAbsen,
+        lapanganSore: item.lapanganSore,
         sakit: item.sakit,
         perjadin: item.perjadin,
         tidakMasuk: item.tidakMasuk,
@@ -999,8 +1129,10 @@ export default function AdminRekap() {
         warning: acc.warning + r.warning,
         terlambat: acc.terlambat + r.terlambat,
         lupaAbsen: acc.lupaAbsen + r.lupaAbsen,
+        lapanganPagi: acc.lapanganPagi + r.lapanganPagi,
         pulangCepat: acc.pulangCepat + r.pulangCepat,
         tidakAbsen: acc.tidakAbsen + r.tidakAbsen,
+        lapanganSore: acc.lapanganSore + r.lapanganSore,
         sakit: acc.sakit + r.sakit,
         perjadin: acc.perjadin + r.perjadin,
         tidakMasuk: acc.tidakMasuk + r.tidakMasuk,
@@ -1011,8 +1143,10 @@ export default function AdminRekap() {
         warning: 0,
         terlambat: 0,
         lupaAbsen: 0,
+        lapanganPagi: 0,
         pulangCepat: 0,
         tidakAbsen: 0,
+        lapanganSore: 0,
         sakit: 0,
         perjadin: 0,
         tidakMasuk: 0,
@@ -1030,8 +1164,10 @@ export default function AdminRekap() {
       warning: formatTwoDecimalsComma(total.warning / pembagiPerHari),
       terlambat: formatTwoDecimalsComma(total.terlambat / pembagiPerHari),
       lupaAbsen: formatTwoDecimalsComma(total.lupaAbsen / pembagiPerHari),
+      lapanganPagi: formatTwoDecimalsComma(total.lapanganPagi / pembagiPerHari),
       pulangCepat: formatTwoDecimalsComma(total.pulangCepat / pembagiPerHari),
       tidakAbsen: formatTwoDecimalsComma(total.tidakAbsen / pembagiPerHari),
+      lapanganSore: formatTwoDecimalsComma(total.lapanganSore / pembagiPerHari),
       sakit: formatTwoDecimalsComma(total.sakit / pembagiPerHari),
       perjadin: formatTwoDecimalsComma(total.perjadin / pembagiPerHari),
       tidakMasuk: formatTwoDecimalsComma(total.tidakMasuk / pembagiPerHari),
@@ -1067,8 +1203,10 @@ export default function AdminRekap() {
         warning: 0,
         terlambat: 0,
         lupaAbsen: 0,
+        lapanganPagi: 0,
         pulangCepat: 0,
         tidakAbsenSore: 0,
+        lapanganSore: 0,
         sakit: 0,
         perjadin: 0,
         tidakMasuk: 0,
@@ -1079,8 +1217,10 @@ export default function AdminRekap() {
       if (r.isWarningMasuk) cur.warning += 1
       if (r.isLateRecord) cur.terlambat += 1
       if (r.isLupaAbsenPagi) cur.lupaAbsen += 1
+      if (r.isFieldIn) cur.lapanganPagi += 1
       if (r.isEarlyOutRecord) cur.pulangCepat += 1
       if (r.tidakAbsenSore) cur.tidakAbsenSore += 1
+      if (r.isFieldOut) cur.lapanganSore += 1
       if (r.ijinSakit) cur.sakit += 1
       if (r.ijinPerjadin) cur.perjadin += 1
       if (r.ijinTidakMasuk) cur.tidakMasuk += 1
@@ -1118,6 +1258,8 @@ export default function AdminRekap() {
         '',
         '',
         '',
+        '',
+        '',
       ]
       const header2 = [
         '',
@@ -1138,6 +1280,8 @@ export default function AdminRekap() {
         'Tidak masuk',
         'Tidak Absen Pagi',
         'Tidak Absen Sore',
+        'Lapangan Pagi',
+        'Lapangan Sore',
       ]
       const rows = filteredHarianRows.map((r) => [
         r.tanggal,
@@ -1158,6 +1302,8 @@ export default function AdminRekap() {
         r.potTidakMasuk,
         r.potTidakAbsenPagi,
         r.potTidakAbsenSore,
+        r.potLapanganPagi,
+        r.potLapanganSore,
       ])
 
       const ws = XLSX.utils.aoa_to_sheet([header1, header2, ...rows])
@@ -1170,7 +1316,7 @@ export default function AdminRekap() {
         { s: { r: 0, c: 6 }, e: { r: 0, c: 7 } },
         { s: { r: 0, c: 8 }, e: { r: 0, c: 11 } },
         { s: { r: 0, c: 12 }, e: { r: 1, c: 12 } },
-        { s: { r: 0, c: 13 }, e: { r: 0, c: 17 } },
+        { s: { r: 0, c: 13 }, e: { r: 0, c: 19 } },
       ]
       applyBorders(ws)
       const wb = XLSX.utils.book_new()
@@ -1185,7 +1331,9 @@ export default function AdminRekap() {
         'Masuk',
         '',
         '',
+        '',
         'Pulang',
+        '',
         '',
         'Ijin',
         '',
@@ -1197,8 +1345,10 @@ export default function AdminRekap() {
         'Warning',
         'Terlambat',
         'Lupa absen',
+        'Lapangan Pagi',
         'Pulang cepat',
         'Tidak absen',
+        'Lapangan Sore',
         'Sakit',
         'Perjalanan Dinas',
         'Tidak masuk',
@@ -1209,8 +1359,10 @@ export default function AdminRekap() {
         r.warning,
         r.terlambat,
         r.lupaAbsen,
+        r.lapanganPagi,
         r.pulangCepat,
         r.tidakAbsen,
+        r.lapanganSore,
         r.sakit,
         r.perjadin,
         r.tidakMasuk,
@@ -1222,8 +1374,10 @@ export default function AdminRekap() {
         bulananSummary.total.warning,
         bulananSummary.total.terlambat,
         bulananSummary.total.lupaAbsen,
+        bulananSummary.total.lapanganPagi,
         bulananSummary.total.pulangCepat,
         bulananSummary.total.tidakAbsen,
+        bulananSummary.total.lapanganSore,
         bulananSummary.total.sakit,
         bulananSummary.total.perjadin,
         bulananSummary.total.tidakMasuk,
@@ -1235,8 +1389,10 @@ export default function AdminRekap() {
         bulananSummary.avgPerHari.warning,
         bulananSummary.avgPerHari.terlambat,
         bulananSummary.avgPerHari.lupaAbsen,
+        bulananSummary.avgPerHari.lapanganPagi,
         bulananSummary.avgPerHari.pulangCepat,
         bulananSummary.avgPerHari.tidakAbsen,
+        bulananSummary.avgPerHari.lapanganSore,
         bulananSummary.avgPerHari.sakit,
         bulananSummary.avgPerHari.perjadin,
         bulananSummary.avgPerHari.tidakMasuk,
@@ -1252,9 +1408,9 @@ export default function AdminRekap() {
       ])
       ws['!merges'] = [
         { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
-        { s: { r: 0, c: 1 }, e: { r: 0, c: 3 } },
-        { s: { r: 0, c: 4 }, e: { r: 0, c: 5 } },
-        { s: { r: 0, c: 6 }, e: { r: 0, c: 9 } },
+        { s: { r: 0, c: 1 }, e: { r: 0, c: 4 } },
+        { s: { r: 0, c: 5 }, e: { r: 0, c: 7 } },
+        { s: { r: 0, c: 8 }, e: { r: 0, c: 11 } },
       ]
       applyBorders(ws)
       const wb = XLSX.utils.book_new()
@@ -1270,7 +1426,9 @@ export default function AdminRekap() {
       'Status Masuk',
       '',
       '',
+      '',
       'Status Pulang',
+      '',
       '',
       'Ijin',
       '',
@@ -1285,8 +1443,10 @@ export default function AdminRekap() {
       'Warning',
       'Terlambat',
       'Lupa Absen',
+      'Lapangan Pagi',
       'Pulang Cepat',
       'Tdk Absen Sore',
+      'Lapangan Sore',
       'Sakit',
       'Perjadin',
       'Tdk Masuk',
@@ -1300,8 +1460,10 @@ export default function AdminRekap() {
       r.warning,
       r.terlambat,
       r.lupaAbsen,
+      r.lapanganPagi,
       r.pulangCepat,
       r.tidakAbsenSore,
+      r.lapanganSore,
       r.sakit,
       r.perjadin,
       r.tidakMasuk,
@@ -1313,10 +1475,10 @@ export default function AdminRekap() {
       { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
       { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } },
       { s: { r: 0, c: 2 }, e: { r: 1, c: 2 } },
-      { s: { r: 0, c: 3 }, e: { r: 0, c: 5 } },
-      { s: { r: 0, c: 6 }, e: { r: 0, c: 7 } },
-      { s: { r: 0, c: 8 }, e: { r: 0, c: 11 } },
-      { s: { r: 0, c: 12 }, e: { r: 1, c: 12 } },
+      { s: { r: 0, c: 3 }, e: { r: 0, c: 6 } },
+      { s: { r: 0, c: 7 }, e: { r: 0, c: 9 } },
+      { s: { r: 0, c: 10 }, e: { r: 0, c: 13 } },
+      { s: { r: 0, c: 14 }, e: { r: 1, c: 14 } },
     ]
     applyBorders(ws)
     const wb = XLSX.utils.book_new()
@@ -1334,7 +1496,7 @@ export default function AdminRekap() {
   const accBtnStyle = { padding: '1px 6px', fontSize: 11.5 }
 
   return (
-    <div style={{ maxWidth: 1650, margin: '0 auto', padding: 16 }}>
+    <div style={{ maxWidth: 1850, margin: '0 auto', padding: 16 }}>
       <div
         style={{
           display: 'flex',
@@ -1521,8 +1683,8 @@ export default function AdminRekap() {
                 <th colSpan="2" style={thHarianStyle}>Pulang</th>
                 <th colSpan="4" style={thHarianStyle}>Ijin</th>
                 <th rowSpan="2" style={thHarianStyle}>Sisa Cuti</th>
-                <th colSpan="5" style={thHarianStyle}>Potongan</th>
-                {isAdmin1 && <th colSpan="4" style={thHarianStyle}>ACC</th>}
+                <th colSpan="7" style={thHarianStyle}>Potongan</th>
+                {isAdmin1 && <th colSpan="6" style={thHarianStyle}>ACC</th>}
               </tr>
               <tr>
                 <th style={thHarianStyle}>Jam</th>
@@ -1538,17 +1700,21 @@ export default function AdminRekap() {
                 <th style={thHarianStyle}>Tdk Masuk</th>
                 <th style={thHarianStyle}>Tdk Absen Pagi</th>
                 <th style={thHarianStyle}>Tdk Absen Sore</th>
+                <th style={thHarianStyle}>Lapangan Pagi</th>
+                <th style={thHarianStyle}>Lapangan Sore</th>
                 {isAdmin1 && <th style={thHarianStyle}>Terlambat</th>}
                 {isAdmin1 && <th style={thHarianStyle}>Plg Cepat</th>}
                 {isAdmin1 && <th style={thHarianStyle}>Tdk Absen Pagi</th>}
                 {isAdmin1 && <th style={thHarianStyle}>Tdk Absen Sore</th>}
+                {isAdmin1 && <th style={thHarianStyle}>Lapangan Pagi</th>}
+                {isAdmin1 && <th style={thHarianStyle}>Lapangan Sore</th>}
               </tr>
             </thead>
             <tbody>
               {filteredHarianRows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={isAdmin1 ? 22 : 18}
+                    colSpan={isAdmin1 ? 26 : 20}
                     style={{ ...tdHarianStyle, textAlign: 'center' }}
                   >
                     Tidak ada data absensi sesuai filter yang dipilih.
@@ -1627,6 +1793,16 @@ export default function AdminRekap() {
                     <td style={{ ...tdHarianStyle, textAlign: 'right' }}>
                       {r.potTidakAbsenSore
                         ? Number(r.potTidakAbsenSore).toLocaleString('id-ID')
+                        : ''}
+                    </td>
+                    <td style={{ ...tdHarianStyle, textAlign: 'right' }}>
+                      {r.potLapanganPagi
+                        ? Number(r.potLapanganPagi).toLocaleString('id-ID')
+                        : ''}
+                    </td>
+                    <td style={{ ...tdHarianStyle, textAlign: 'right' }}>
+                      {r.potLapanganSore
+                        ? Number(r.potLapanganSore).toLocaleString('id-ID')
                         : ''}
                     </td>
                     {isAdmin1 && (
@@ -1749,6 +1925,66 @@ export default function AdminRekap() {
                         )}
                       </td>
                     )}
+                    {isAdmin1 && (
+                      <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
+                        {r.isFieldIn && r.canApproveDb ? (
+                          <div
+                            style={{
+                              display: 'flex',
+                              gap: 3,
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <button
+                              disabled={savingId === r.id || r.isApprovedFieldIn}
+                              onClick={() => handleFieldInApproval(r.id, true)}
+                              style={accBtnStyle}
+                            >
+                              ACC
+                            </button>
+                            <button
+                              disabled={savingId === r.id || !r.isApprovedFieldIn}
+                              onClick={() => handleFieldInApproval(r.id, false)}
+                              style={accBtnStyle}
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    )}
+                    {isAdmin1 && (
+                      <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
+                        {r.isFieldOut && r.canApproveDb ? (
+                          <div
+                            style={{
+                              display: 'flex',
+                              gap: 3,
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <button
+                              disabled={savingId === r.id || r.isApprovedFieldOut}
+                              onClick={() => handleFieldOutApproval(r.id, true)}
+                              style={accBtnStyle}
+                            >
+                              ACC
+                            </button>
+                            <button
+                              disabled={savingId === r.id || !r.isApprovedFieldOut}
+                              onClick={() => handleFieldOutApproval(r.id, false)}
+                              style={accBtnStyle}
+                            >
+                              Tolak
+                            </button>
+                          </div>
+                        ) : (
+                          '-'
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -1767,16 +2003,18 @@ export default function AdminRekap() {
             <thead>
               <tr>
                 <th rowSpan="2">Bulan</th>
-                <th colSpan="3">Masuk</th>
-                <th colSpan="2">Pulang</th>
+                <th colSpan="4">Masuk</th>
+                <th colSpan="3">Pulang</th>
                 <th colSpan="4">Ijin</th>
               </tr>
               <tr>
                 <th>Warning</th>
                 <th>Terlambat</th>
                 <th>Lupa absen</th>
+                <th>Lapangan Pagi</th>
                 <th>Pulang cepat</th>
                 <th>Tidak absen</th>
+                <th>Lapangan Sore</th>
                 <th>Sakit</th>
                 <th>Perjalanan Dinas</th>
                 <th>Tidak masuk</th>
@@ -1786,7 +2024,7 @@ export default function AdminRekap() {
             <tbody>
               {bulananSummary.rows.length === 0 ? (
                 <tr>
-                  <td colSpan="10" style={{ textAlign: 'center' }}>
+                  <td colSpan="12" style={{ textAlign: 'center' }}>
                     Tidak ada data rekap bulanan sesuai filter yang dipilih.
                   </td>
                 </tr>
@@ -1798,8 +2036,10 @@ export default function AdminRekap() {
                       <td style={{ textAlign: 'center' }}>{row.warning}</td>
                       <td style={{ textAlign: 'center' }}>{row.terlambat}</td>
                       <td style={{ textAlign: 'center' }}>{row.lupaAbsen}</td>
+                      <td style={{ textAlign: 'center' }}>{row.lapanganPagi}</td>
                       <td style={{ textAlign: 'center' }}>{row.pulangCepat}</td>
                       <td style={{ textAlign: 'center' }}>{row.tidakAbsen}</td>
+                      <td style={{ textAlign: 'center' }}>{row.lapanganSore}</td>
                       <td style={{ textAlign: 'center' }}>{row.sakit}</td>
                       <td style={{ textAlign: 'center' }}>{row.perjadin}</td>
                       <td style={{ textAlign: 'center' }}>{row.tidakMasuk}</td>
@@ -1811,8 +2051,10 @@ export default function AdminRekap() {
                     <td style={{ textAlign: 'center' }}>{bulananSummary.total.warning}</td>
                     <td style={{ textAlign: 'center' }}>{bulananSummary.total.terlambat}</td>
                     <td style={{ textAlign: 'center' }}>{bulananSummary.total.lupaAbsen}</td>
+                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.lapanganPagi}</td>
                     <td style={{ textAlign: 'center' }}>{bulananSummary.total.pulangCepat}</td>
                     <td style={{ textAlign: 'center' }}>{bulananSummary.total.tidakAbsen}</td>
+                    <td style={{ textAlign: 'center' }}>{bulananSummary.total.lapanganSore}</td>
                     <td style={{ textAlign: 'center' }}>{bulananSummary.total.sakit}</td>
                     <td style={{ textAlign: 'center' }}>{bulananSummary.total.perjadin}</td>
                     <td style={{ textAlign: 'center' }}>{bulananSummary.total.tidakMasuk}</td>
@@ -1830,10 +2072,16 @@ export default function AdminRekap() {
                       {bulananSummary.avgPerHari.lupaAbsen}
                     </td>
                     <td style={{ textAlign: 'center' }}>
+                      {bulananSummary.avgPerHari.lapanganPagi}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
                       {bulananSummary.avgPerHari.pulangCepat}
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       {bulananSummary.avgPerHari.tidakAbsen}
+                    </td>
+                    <td style={{ textAlign: 'center' }}>
+                      {bulananSummary.avgPerHari.lapanganSore}
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       {bulananSummary.avgPerHari.sakit}
@@ -1867,8 +2115,8 @@ export default function AdminRekap() {
                 <th rowSpan="2">NIP</th>
                 <th rowSpan="2">Nama Karyawan</th>
                 <th rowSpan="2">Cabang</th>
-                <th colSpan="3">Status Masuk</th>
-                <th colSpan="2">Status Pulang</th>
+                <th colSpan="4">Status Masuk</th>
+                <th colSpan="3">Status Pulang</th>
                 <th colSpan="4">Ijin</th>
                 <th rowSpan="2">Total Catatan</th>
               </tr>
@@ -1876,8 +2124,10 @@ export default function AdminRekap() {
                 <th>Warning</th>
                 <th>Terlambat</th>
                 <th>Lupa Absen</th>
+                <th>Lapangan Pagi</th>
                 <th>Pulang Cepat</th>
                 <th>Tdk Absen Sore</th>
+                <th>Lapangan Sore</th>
                 <th>Sakit</th>
                 <th>Perjadin</th>
                 <th>Tdk Masuk</th>
@@ -1887,7 +2137,7 @@ export default function AdminRekap() {
             <tbody>
               {karyawanAbsenRows.length === 0 ? (
                 <tr>
-                  <td colSpan="13" style={{ textAlign: 'center' }}>
+                  <td colSpan="15" style={{ textAlign: 'center' }}>
                     Tidak ada karyawan dengan status masuk, status pulang, atau ijin pada filter ini.
                   </td>
                 </tr>
@@ -1900,8 +2150,10 @@ export default function AdminRekap() {
                     <td style={{ textAlign: 'center' }}>{row.warning || ''}</td>
                     <td style={{ textAlign: 'center' }}>{row.terlambat || ''}</td>
                     <td style={{ textAlign: 'center' }}>{row.lupaAbsen || ''}</td>
+                    <td style={{ textAlign: 'center' }}>{row.lapanganPagi || ''}</td>
                     <td style={{ textAlign: 'center' }}>{row.pulangCepat || ''}</td>
                     <td style={{ textAlign: 'center' }}>{row.tidakAbsenSore || ''}</td>
+                    <td style={{ textAlign: 'center' }}>{row.lapanganSore || ''}</td>
                     <td style={{ textAlign: 'center' }}>{row.sakit || ''}</td>
                     <td style={{ textAlign: 'center' }}>{row.perjadin || ''}</td>
                     <td style={{ textAlign: 'center' }}>{row.tidakMasuk || ''}</td>
