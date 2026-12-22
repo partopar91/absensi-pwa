@@ -32,7 +32,17 @@ export async function ambilSelfieDariKamera(videoEl) {
   })
 }
 
-export async function kirimAbsen({ kind, branchId, videoEl, note = '', simDateTime }) {
+export async function kirimAbsen({
+  kind,
+  branchId,
+  videoEl,
+  note = '',
+  simDateTime,
+  mode = 'branch',
+  isField = false,
+  coords = null,
+  address = '',
+}) {
   // 1) GPS
   const pos = await new Promise((ok, err) =>
     navigator.geolocation.getCurrentPosition(ok, err, {
@@ -46,27 +56,45 @@ export async function kirimAbsen({ kind, branchId, videoEl, note = '', simDateTi
 
   // 2) Selfie langsung dari kamera (bukan input file)
   const blob = await ambilSelfieDariKamera(videoEl)
-  const { data: { user } } = await sb.auth.getUser()
+  const {
+    data: { user },
+  } = await sb.auth.getUser()
   if (!user) throw new Error('Sesi login tidak ditemukan')
 
-  const path = `${user.id}/${Date.now()}_${kind}.jpg`
+  const fieldMode = Boolean(isField || mode === 'field')
+  const prefix = fieldMode ? `field_${kind}` : kind
+  const path = `${user.id}/${Date.now()}_${prefix}.jpg`
+
   const up = await sb.storage.from('selfies').upload(path, blob, {
     contentType: 'image/jpeg',
     upsert: false,
   })
   if (up.error) throw new Error('Gagal unggah selfie: ' + up.error.message)
 
+  const lat =
+    typeof coords?.lat === 'number' && !Number.isNaN(coords.lat)
+      ? coords.lat
+      : pos.coords.latitude
+  const lng =
+    typeof coords?.lng === 'number' && !Number.isNaN(coords.lng)
+      ? coords.lng
+      : pos.coords.longitude
+
   // 3) Kirim ke Edge Function 'absen'
   const body = {
     kind,
     branch_id: branchId,
-    lat: pos.coords.latitude,
-    lng: pos.coords.longitude,
+    lat,
+    lng,
+    accuracy: coords?.accuracy ?? pos.coords.accuracy ?? null,
     selfie_path: path,
     device_id: getDeviceId(),
     mock: false,
     note,
     sim_datetime: simDateTime, // hanya berlaku bila ALLOW_SIM=true di server
+    mode: fieldMode ? 'field' : 'branch',
+    is_field: fieldMode,
+    field_address: fieldMode ? address || null : null,
   }
 
   const { data, error } = await sb.functions.invoke('absen', { body })
