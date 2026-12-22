@@ -13,6 +13,82 @@ const fieldStyle = {
   boxSizing: 'border-box',
 }
 
+function bevelButtonStyle({
+  isDark,
+  disabled = false,
+  lightTop,
+  lightBottom,
+  lightBorder,
+  lightLip,
+  lightGlow,
+  darkTop,
+  darkBottom,
+  darkBorder,
+  darkLip,
+  darkText = '#f8fafc',
+  lightText = '#0f172a',
+  minHeight,
+  padding = '8px 14px',
+  fontSize = 13.5,
+  fontWeight = 700,
+  borderRadius = 10,
+  whiteSpace = 'nowrap',
+}) {
+  const restShadow = disabled
+    ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
+    : isDark
+      ? `inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 3px 0 ${darkLip}, 0 6px 12px rgba(0, 0, 0, 0.35)`
+      : `inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 3px 0 ${lightLip}, 0 6px 12px ${lightGlow}`
+
+  return {
+    style: {
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      ...(minHeight ? { minHeight } : {}),
+      padding,
+      borderRadius,
+      border: disabled ? '1px solid #cbd5e1' : `1px solid ${isDark ? darkBorder : lightBorder}`,
+      background: disabled
+        ? isDark
+          ? '#1f2937'
+          : '#f1f5f9'
+        : isDark
+          ? `linear-gradient(180deg, ${darkTop} 0%, ${darkBottom} 100%)`
+          : `linear-gradient(180deg, ${lightTop} 0%, ${lightBottom} 100%)`,
+      color: disabled ? '#9ca3af' : isDark ? darkText : lightText,
+      fontSize,
+      fontWeight,
+      lineHeight: 1.2,
+      whiteSpace,
+      cursor: disabled ? 'not-allowed' : 'pointer',
+      opacity: disabled ? 0.7 : 1,
+      boxShadow: restShadow,
+      transition: 'transform 90ms ease, box-shadow 90ms ease',
+    },
+    restShadow,
+  }
+}
+
+function bindBevelHandlers(disabled, restShadow, activeShadow) {
+  return {
+    onPointerDown: (e) => {
+      if (disabled) return
+      e.currentTarget.style.transform = 'translateY(2px)'
+      e.currentTarget.style.boxShadow = activeShadow
+    },
+    onPointerUp: (e) => {
+      e.currentTarget.style.transform = 'translateY(0)'
+      e.currentTarget.style.boxShadow = restShadow
+    },
+    onPointerLeave: (e) => {
+      e.currentTarget.style.transform = 'translateY(0)'
+      e.currentTarget.style.boxShadow = restShadow
+    },
+  }
+}
+
 function toIsoDateOnly(val) {
   if (!val) return ''
   if (val instanceof Date) {
@@ -1017,29 +1093,125 @@ export default function Absen() {
   const insideBranchRadius = Boolean(branchDistanceInfo?.insideRadius)
   const fieldDisabled = submitting || !emp || insideBranchRadius
 
-  const inShadowRest = inDisabled
-    ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
-    : isDark
-      ? 'inset 0 1px 0 rgba(134, 239, 172, 0.3), 0 2px 0 #042010, 0 4px 8px rgba(0, 0, 0, 0.28)'
-      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 0 #86efac, 0 4px 8px rgba(21, 128, 61, 0.12)'
+  const inBtn = bevelButtonStyle({
+    isDark,
+    disabled: inDisabled,
+    lightTop: '#ffffff',
+    lightBottom: '#dcfce7',
+    lightBorder: '#4ade80',
+    lightLip: '#22c55e',
+    lightGlow: 'rgba(21, 128, 61, 0.16)',
+    darkTop: '#166534',
+    darkBottom: '#052e16',
+    darkBorder: '#22c55e',
+    darkLip: '#042010',
+    minHeight: 54,
+    padding: '10px 12px',
+    fontSize: 14,
+    whiteSpace: 'normal',
+  })
 
-  const outShadowRest = outDisabled
-    ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
-    : isDark
-      ? 'inset 0 1px 0 rgba(226, 232, 240, 0.25), 0 2px 0 #0f172a, 0 4px 8px rgba(0, 0, 0, 0.28)'
-      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 0 #cbd5e1, 0 4px 8px rgba(15, 23, 42, 0.1)'
+  const outBtn = bevelButtonStyle({
+    isDark,
+    disabled: outDisabled,
+    lightTop: '#eff6ff',
+    lightBottom: '#bfdbfe',
+    lightBorder: '#60a5fa',
+    lightLip: '#3b82f6',
+    lightGlow: 'rgba(37, 99, 235, 0.2)',
+    darkTop: '#2563eb',
+    darkBottom: '#1e3a8a',
+    darkBorder: '#60a5fa',
+    darkLip: '#172554',
+    minHeight: 54,
+    padding: '10px 12px',
+    fontSize: 14,
+    whiteSpace: 'normal',
+  })
 
-  const fieldInShadowRest = fieldDisabled
-    ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
-    : isDark
-      ? 'inset 0 1px 0 rgba(94, 234, 212, 0.3), 0 2px 0 #115e59, 0 4px 8px rgba(0, 0, 0, 0.28)'
-      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 0 #5eead4, 0 4px 8px rgba(15, 118, 110, 0.14)'
+  const fieldInBtn = bevelButtonStyle({
+    isDark,
+    disabled: fieldDisabled,
+    lightTop: '#f0fdfa',
+    lightBottom: '#ccfbf1',
+    lightBorder: '#2dd4bf',
+    lightLip: '#14b8a6',
+    lightGlow: 'rgba(15, 118, 110, 0.18)',
+    darkTop: '#115e59',
+    darkBottom: '#042f2e',
+    darkBorder: '#14b8a6',
+    darkLip: '#022c22',
+    minHeight: 54,
+    padding: '8px 10px',
+    fontSize: 13.5,
+    whiteSpace: 'normal',
+  })
 
-  const fieldOutShadowRest = fieldDisabled
-    ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
-    : isDark
-      ? 'inset 0 1px 0 rgba(252, 211, 77, 0.3), 0 2px 0 #92400e, 0 4px 8px rgba(0, 0, 0, 0.28)'
-      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 0 #fcd34d, 0 4px 8px rgba(180, 83, 9, 0.14)'
+  const fieldOutBtn = bevelButtonStyle({
+    isDark,
+    disabled: fieldDisabled,
+    lightTop: '#fffbeb',
+    lightBottom: '#fef3c7',
+    lightBorder: '#fbbf24',
+    lightLip: '#d97706',
+    lightGlow: 'rgba(180, 83, 9, 0.18)',
+    darkTop: '#92400e',
+    darkBottom: '#451a03',
+    darkBorder: '#f59e0b',
+    darkLip: '#270e02',
+    minHeight: 54,
+    padding: '8px 10px',
+    fontSize: 13.5,
+    whiteSpace: 'normal',
+  })
+
+  const logoutBtn = bevelButtonStyle({
+    isDark,
+    disabled: submitting,
+    lightTop: '#fff1f2',
+    lightBottom: '#fecdd3',
+    lightBorder: '#fb7185',
+    lightLip: '#e11d48',
+    lightGlow: 'rgba(225, 29, 72, 0.18)',
+    darkTop: '#be123c',
+    darkBottom: '#881337',
+    darkBorder: '#fb7185',
+    darkLip: '#4c0519',
+    padding: '7px 13px',
+    fontSize: 13,
+  })
+
+  const submitIzinBtn = bevelButtonStyle({
+    isDark,
+    disabled: submitting || !emp,
+    lightTop: '#f5f3ff',
+    lightBottom: '#ddd6fe',
+    lightBorder: '#a78bfa',
+    lightLip: '#7c3aed',
+    lightGlow: 'rgba(124, 58, 237, 0.2)',
+    darkTop: '#6d28d9',
+    darkBottom: '#4c1d95',
+    darkBorder: '#a78bfa',
+    darkLip: '#2e1065',
+    padding: '9px 16px',
+    fontSize: 13.5,
+  })
+
+  const downloadPdfBtn = bevelButtonStyle({
+    isDark,
+    disabled: downloadingPdf || !emp,
+    lightTop: '#e0f2fe',
+    lightBottom: '#bae6fd',
+    lightBorder: '#38bdf8',
+    lightLip: '#0284c7',
+    lightGlow: 'rgba(2, 132, 199, 0.2)',
+    darkTop: '#0369a1',
+    darkBottom: '#0c4a6e',
+    darkBorder: '#38bdf8',
+    darkLip: '#082f49',
+    padding: '9px 15px',
+    fontSize: 13.5,
+  })
 
   return (
     <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
@@ -1058,7 +1230,19 @@ export default function Absen() {
             {emp ? `${emp.nama} / ${emp.nip || '-'}` : 'Memuat profil...'}
           </small>
         </div>
-        <button onClick={handleLogout}>Keluar</button>
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={handleLogout}
+          style={logoutBtn.style}
+          {...bindBevelHandlers(
+            submitting,
+            logoutBtn.restShadow,
+            'inset 0 2px 5px rgba(136, 19, 55, 0.35)'
+          )}
+        >
+          Keluar
+        </button>
       </div>
 
       {statusMsg && (
@@ -1141,54 +1325,21 @@ export default function Absen() {
             disabled={inDisabled}
             onClick={() => handleAbsen('in', false)}
             aria-label="Absen Masuk"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              minHeight: 54,
-              padding: '10px 12px',
-              borderRadius: 10,
-              border: inDisabled
-                ? '1px solid #cbd5e1'
-                : isDark
-                  ? '1px solid #22c55e'
-                  : '1px solid #4ade80',
-              background: inDisabled
-                ? isDark
-                  ? '#1f2937'
-                  : '#f3f4f6'
-                : isDark
-                  ? 'linear-gradient(180deg, #14532d 0%, #052e16 100%)'
-                  : 'linear-gradient(180deg, #ffffff 0%, #dcfce7 100%)',
-              color: inDisabled ? '#9ca3af' : isDark ? '#f9fafb' : '#111827',
-              cursor: inDisabled ? 'not-allowed' : 'pointer',
-              opacity: inDisabled ? 0.72 : 1,
-              boxShadow: inShadowRest,
-              transition: 'transform 90ms ease, box-shadow 90ms ease',
-            }}
-            onPointerDown={(e) => {
-              if (inDisabled) return
-              e.currentTarget.style.transform = 'translateY(2px)'
-              e.currentTarget.style.boxShadow = isDark
+            style={inBtn.style}
+            {...bindBevelHandlers(
+              inDisabled,
+              inBtn.restShadow,
+              isDark
                 ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
                 : 'inset 0 2px 4px rgba(21, 128, 61, 0.25)'
-            }}
-            onPointerUp={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-              e.currentTarget.style.boxShadow = inShadowRest
-            }}
-            onPointerLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-              e.currentTarget.style.boxShadow = inShadowRest
-            }}
+            )}
           >
             <svg
               width="20"
               height="20"
               viewBox="0 0 24 24"
               fill="none"
-              stroke={inDisabled ? '#9ca3af' : '#15803d'}
+              stroke={inDisabled ? '#9ca3af' : isDark ? '#86efac' : '#15803d'}
               strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1208,54 +1359,19 @@ export default function Absen() {
             disabled={outDisabled}
             onClick={() => handleAbsen('out', false)}
             aria-label="Absen Pulang"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              minHeight: 54,
-              padding: '10px 12px',
-              borderRadius: 10,
-              border: outDisabled
-                ? '1px solid #cbd5e1'
-                : isDark
-                  ? '1px solid #64748b'
-                  : '1px solid #cbd5e1',
-              background: outDisabled
-                ? isDark
-                  ? '#1f2937'
-                  : '#f3f4f6'
-                : isDark
-                  ? 'linear-gradient(180deg, #334155 0%, #1e293b 100%)'
-                  : 'linear-gradient(180deg, #ffffff 0%, #e2e8f0 100%)',
-              color: outDisabled ? '#9ca3af' : isDark ? '#f9fafb' : '#111827',
-              cursor: outDisabled ? 'not-allowed' : 'pointer',
-              opacity: outDisabled ? 0.72 : 1,
-              boxShadow: outShadowRest,
-              transition: 'transform 90ms ease, box-shadow 90ms ease',
-            }}
-            onPointerDown={(e) => {
-              if (outDisabled) return
-              e.currentTarget.style.transform = 'translateY(2px)'
-              e.currentTarget.style.boxShadow = isDark
-                ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
-                : 'inset 0 2px 4px rgba(15, 23, 42, 0.2)'
-            }}
-            onPointerUp={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-              e.currentTarget.style.boxShadow = outShadowRest
-            }}
-            onPointerLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-              e.currentTarget.style.boxShadow = outShadowRest
-            }}
+            style={outBtn.style}
+            {...bindBevelHandlers(
+              outDisabled,
+              outBtn.restShadow,
+              'inset 0 2px 5px rgba(30, 58, 138, 0.35)'
+            )}
           >
             <svg
               width="20"
               height="20"
               viewBox="0 0 24 24"
               fill="none"
-              stroke={outDisabled ? '#9ca3af' : '#6b7280'}
+              stroke={outDisabled ? '#9ca3af' : isDark ? '#93c5fd' : '#1d4ed8'}
               strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1339,54 +1455,21 @@ export default function Absen() {
             disabled={fieldDisabled}
             onClick={() => handleAbsen('in', true)}
             aria-label="Absen Masuk Lapangan"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              minHeight: 54,
-              padding: '8px 10px',
-              borderRadius: 10,
-              border: fieldDisabled
-                ? '1px solid #cbd5e1'
-                : isDark
-                  ? '1px solid #14b8a6'
-                  : '1px solid #2dd4bf',
-              background: fieldDisabled
-                ? isDark
-                  ? '#1f2937'
-                  : '#f3f4f6'
-                : isDark
-                  ? 'linear-gradient(180deg, #115e59 0%, #042f2e 100%)'
-                  : 'linear-gradient(180deg, #f0fdfa 0%, #ccfbf1 100%)',
-              color: fieldDisabled ? '#9ca3af' : isDark ? '#f0fdfa' : '#0f172a',
-              cursor: fieldDisabled ? 'not-allowed' : 'pointer',
-              opacity: fieldDisabled ? 0.65 : 1,
-              boxShadow: fieldInShadowRest,
-              transition: 'transform 90ms ease, box-shadow 90ms ease',
-            }}
-            onPointerDown={(e) => {
-              if (fieldDisabled) return
-              e.currentTarget.style.transform = 'translateY(2px)'
-              e.currentTarget.style.boxShadow = isDark
+            style={fieldInBtn.style}
+            {...bindBevelHandlers(
+              fieldDisabled,
+              fieldInBtn.restShadow,
+              isDark
                 ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
                 : 'inset 0 2px 4px rgba(15, 118, 110, 0.25)'
-            }}
-            onPointerUp={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-              e.currentTarget.style.boxShadow = fieldInShadowRest
-            }}
-            onPointerLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-              e.currentTarget.style.boxShadow = fieldInShadowRest
-            }}
+            )}
           >
             <svg
               width="20"
               height="20"
               viewBox="0 0 24 24"
               fill="none"
-              stroke={fieldDisabled ? '#9ca3af' : '#0f766e'}
+              stroke={fieldDisabled ? '#9ca3af' : isDark ? '#5eead4' : '#0f766e'}
               strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1416,54 +1499,21 @@ export default function Absen() {
             disabled={fieldDisabled}
             onClick={() => handleAbsen('out', true)}
             aria-label="Absen Pulang Lapangan"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              minHeight: 54,
-              padding: '8px 10px',
-              borderRadius: 10,
-              border: fieldDisabled
-                ? '1px solid #cbd5e1'
-                : isDark
-                  ? '1px solid #f59e0b'
-                  : '1px solid #fbbf24',
-              background: fieldDisabled
-                ? isDark
-                  ? '#1f2937'
-                  : '#f3f4f6'
-                : isDark
-                  ? 'linear-gradient(180deg, #92400e 0%, #451a03 100%)'
-                  : 'linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%)',
-              color: fieldDisabled ? '#9ca3af' : isDark ? '#fffbeb' : '#0f172a',
-              cursor: fieldDisabled ? 'not-allowed' : 'pointer',
-              opacity: fieldDisabled ? 0.65 : 1,
-              boxShadow: fieldOutShadowRest,
-              transition: 'transform 90ms ease, box-shadow 90ms ease',
-            }}
-            onPointerDown={(e) => {
-              if (fieldDisabled) return
-              e.currentTarget.style.transform = 'translateY(2px)'
-              e.currentTarget.style.boxShadow = isDark
+            style={fieldOutBtn.style}
+            {...bindBevelHandlers(
+              fieldDisabled,
+              fieldOutBtn.restShadow,
+              isDark
                 ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
                 : 'inset 0 2px 4px rgba(180, 83, 9, 0.25)'
-            }}
-            onPointerUp={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-              e.currentTarget.style.boxShadow = fieldOutShadowRest
-            }}
-            onPointerLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)'
-              e.currentTarget.style.boxShadow = fieldOutShadowRest
-            }}
+            )}
           >
             <svg
               width="20"
               height="20"
               viewBox="0 0 24 24"
               fill="none"
-              stroke={fieldDisabled ? '#9ca3af' : '#b45309'}
+              stroke={fieldDisabled ? '#9ca3af' : isDark ? '#fcd34d' : '#b45309'}
               strokeWidth="2.2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1535,7 +1585,16 @@ export default function Absen() {
               />
             </div>
           </div>
-          <button type="submit" style={{ padding: '8px 14px' }}>
+          <button
+            type="submit"
+            disabled={submitting || !emp}
+            style={submitIzinBtn.style}
+            {...bindBevelHandlers(
+              submitting || !emp,
+              submitIzinBtn.restShadow,
+              'inset 0 2px 5px rgba(76, 29, 149, 0.35)'
+            )}
+          >
             Kirim Pengajuan
           </button>
         </form>
@@ -1567,7 +1626,12 @@ export default function Absen() {
             type="button"
             disabled={downloadingPdf || !emp}
             onClick={handleDownloadRekapPdf}
-            style={{ padding: '8px 14px', whiteSpace: 'nowrap' }}
+            style={downloadPdfBtn.style}
+            {...bindBevelHandlers(
+              downloadingPdf || !emp,
+              downloadPdfBtn.restShadow,
+              'inset 0 2px 5px rgba(12, 74, 110, 0.35)'
+            )}
           >
             {downloadingPdf ? 'Membuat PDF...' : 'Download PDF'}
           </button>
