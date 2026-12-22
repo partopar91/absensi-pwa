@@ -114,6 +114,10 @@ export default function Absen() {
   const [branchId, setBranchId] = useState('')
   const [note, setNote] = useState('')
 
+  // GPS otomatis untuk Absensi Lapangan
+  const [gpsCoords, setGpsCoords] = useState(null)
+  const [gpsStatus, setGpsStatus] = useState('Mencari lokasi GPS...')
+
   // Mode simulasi untuk uji coba lintas hari, bulan, tahun, dan jam
   const [simEnabled, setSimEnabled] = useState(false)
   const [simDateTime, setSimDateTime] = useState('2026-12-14T08:15')
@@ -144,7 +148,7 @@ export default function Absen() {
   const [statusMsg, setStatusMsg] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [activeKind, setActiveKind] = useState('')
+  const [activeKind, setActiveKind] = useState('') // 'in' | 'out' | 'field_in' | 'field_out'
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return
@@ -153,6 +157,35 @@ export default function Absen() {
     setIsDark(mq.matches)
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  // Deteksi lokasi GPS real secara otomatis untuk status kartu Absensi Lapangan
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus('GPS tidak didukung perangkat ini')
+      return
+    }
+
+    let active = true
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        if (!active) return
+        const lat = pos.coords.latitude
+        const lng = pos.coords.longitude
+        setGpsCoords({ lat, lng, accuracy: pos.coords.accuracy })
+        setGpsStatus(`GPS otomatis terdeteksi (${lat.toFixed(5)}, ${lng.toFixed(5)})`)
+      },
+      () => {
+        if (!active) return
+        setGpsStatus('GPS belum aktif / izin lokasi ditolak')
+      },
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 }
+    )
+
+    return () => {
+      active = false
+      navigator.geolocation.clearWatch(watchId)
+    }
   }, [])
 
   async function refreshMonthOptions(employeeObj) {
@@ -263,7 +296,7 @@ export default function Absen() {
     }
   }
 
-  async function handleAbsen(kind) {
+  async function handleAbsen(kind, isField = false) {
     setErrorMsg('')
     setStatusMsg('')
 
@@ -273,18 +306,28 @@ export default function Absen() {
       return
     }
 
+    const actionKey = isField ? `field_${kind}` : kind
     setSubmitting(true)
-    setActiveKind(kind)
+    setActiveKind(actionKey)
     try {
       const res = await kirimAbsen({
         kind,
         branchId: activeBranchId,
         videoEl: videoRef.current,
-        note,
+        note: isField ? note || 'Lapangan' : note,
+        mode: isField ? 'field' : 'branch',
+        isField,
+        coords: isField && gpsCoords ? gpsCoords : undefined,
         simDateTime: simEnabled && simDateTime ? simDateTime : undefined,
       })
 
-      if (kind === 'in') {
+      if (isField) {
+        if (kind === 'in') {
+          setStatusMsg('Absen masuk Lapangan berhasil.')
+        } else {
+          setStatusMsg('Absen pulang Lapangan berhasil.')
+        }
+      } else if (kind === 'in') {
         let baseMsg = 'Absen masuk berhasil. Tepat waktu.'
         if (res?.status === 'Warning') {
           baseMsg = 'Absen masuk berhasil. Warning.'
@@ -437,6 +480,8 @@ export default function Absen() {
             no_in_approval: '',
             no_out_status: '',
             no_out_approval: '',
+            field_in_approval: '',
+            field_out_approval: '',
             branches: { nama: defaultBranchName },
           })
         }
@@ -463,6 +508,8 @@ export default function Absen() {
       let totalPotTidakMasuk = 0
       let totalPotTidakAbsenPagi = 0
       let totalPotTidakAbsenSore = 0
+      let totalPotLapanganPagi = 0
+      let totalPotLapanganSore = 0
 
       const bodyRows = merged.map((r) => {
         const tgl = toIsoDateOnly(r.tanggal)
@@ -479,10 +526,41 @@ export default function Absen() {
         const statusLower = rawStatus.toLowerCase()
         const approvalLower = String(r.approval_status || '').trim().toLowerCase()
 
+        const isFieldIn =
+          !adaIzin &&
+          !isTidakMasukIzin &&
+          (statusLower === 'lapangan' ||
+            statusLower === 'lapangan acc' ||
+            Boolean(r.is_field_in) ||
+            Boolean(r.field_in))
+        const fieldInApprovalLower = String(r.field_in_approval || approvalLower || '')
+          .trim()
+          .toLowerCase()
+        const isApprovedFieldIn =
+          isFieldIn && (fieldInApprovalLower === 'disetujui' || statusLower === 'lapangan acc')
+
+        const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
+        const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
+
+        const isFieldOut =
+          !adaIzin &&
+          !isTidakMasukIzin &&
+          (earlyStatusLower === 'lapangan' ||
+            earlyStatusLower === 'lapangan acc' ||
+            Boolean(r.is_field_out) ||
+            Boolean(r.field_out))
+        const fieldOutApprovalLower = String(r.field_out_approval || earlyApprovalLower || '')
+          .trim()
+          .toLowerCase()
+        const isApprovedFieldOut =
+          isFieldOut &&
+          (fieldOutApprovalLower === 'disetujui' || earlyStatusLower === 'lapangan acc')
+
         const isLateRecord =
-          (r.late_minutes || 0) > 0 ||
-          statusLower === 'terlambat' ||
-          statusLower === 'terlambat acc'
+          !isFieldIn &&
+          ((r.late_minutes || 0) > 0 ||
+            statusLower === 'terlambat' ||
+            statusLower === 'terlambat acc')
         const isApprovedLate =
           isLateRecord && (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
         const isUnapprovedLate = isLateRecord && !isApprovedLate
@@ -522,7 +600,8 @@ export default function Absen() {
 
         let statusMasuk = ''
         if (r.masuk_at) {
-          if (isApprovedLate) statusMasuk = 'Terlambat ACC'
+          if (isFieldIn) statusMasuk = 'Lapangan'
+          else if (isApprovedLate) statusMasuk = 'Terlambat ACC'
           else if (isUnapprovedLate) statusMasuk = 'Terlambat'
           else if (statusLower === 'warning') statusMasuk = 'Warning'
         } else if (isLupaAbsenPagi) {
@@ -544,11 +623,10 @@ export default function Absen() {
             Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
         }
 
-        const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
-        const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
         const isEarlyOutRecord =
           !adaIzin &&
           !isTidakMasukIzin &&
+          !isFieldOut &&
           ((jamPulangDetik !== null && jamPulangDetik < outFromSec) ||
             earlyStatusLower === 'pulang cepat' ||
             earlyStatusLower === 'pulang cepat acc')
@@ -559,15 +637,19 @@ export default function Absen() {
 
         const statusPulang = tidakAbsenSore
           ? 'Tidak absen'
-          : isEarlyOutRecord
-            ? 'Pulang cepat'
-            : ''
+          : isFieldOut
+            ? 'Lapangan'
+            : isEarlyOutRecord
+              ? 'Pulang cepat'
+              : ''
 
         const potTerlambat = isUnapprovedLate ? 10000 : 0
         const potPulangCepat = isUnapprovedEarlyOut ? 10000 : 0
         const potTidakMasuk = tidakMasuk ? 50000 : 0
         const potTidakAbsenPagi = isUnapprovedNoIn ? 5000 : 0
         const potTidakAbsenSore = isUnapprovedNoOut ? 5000 : 0
+        const potLapanganPagi = isFieldIn && !isApprovedFieldIn ? 5000 : 0
+        const potLapanganSore = isFieldOut && !isApprovedFieldOut ? 5000 : 0
 
         if (isSakit) totalSakit += 1
         if (isPerjadin) totalPerjadin += 1
@@ -578,6 +660,8 @@ export default function Absen() {
         totalPotTidakMasuk += potTidakMasuk
         totalPotTidakAbsenPagi += potTidakAbsenPagi
         totalPotTidakAbsenSore += potTidakAbsenSore
+        totalPotLapanganPagi += potLapanganPagi
+        totalPotLapanganSore += potLapanganSore
 
         return [
           formatTanggalSlash(r.tanggal),
@@ -595,6 +679,8 @@ export default function Absen() {
           potTidakMasuk ? potTidakMasuk.toLocaleString('id-ID') : '',
           potTidakAbsenPagi ? potTidakAbsenPagi.toLocaleString('id-ID') : '',
           potTidakAbsenSore ? potTidakAbsenSore.toLocaleString('id-ID') : '',
+          potLapanganPagi ? potLapanganPagi.toLocaleString('id-ID') : '',
+          potLapanganSore ? potLapanganSore.toLocaleString('id-ID') : '',
         ]
       })
 
@@ -603,7 +689,9 @@ export default function Absen() {
         totalPotPulangCepat +
         totalPotTidakMasuk +
         totalPotTidakAbsenPagi +
-        totalPotTidakAbsenSore
+        totalPotTidakAbsenSore +
+        totalPotLapanganPagi +
+        totalPotLapanganSore
 
       const baseSisaCuti = Number(emp.sisa_cuti)
       const sisaCutiPdf = Number.isNaN(baseSisaCuti)
@@ -626,6 +714,8 @@ export default function Absen() {
         totalPotTidakMasuk ? totalPotTidakMasuk.toLocaleString('id-ID') : '0',
         totalPotTidakAbsenPagi ? totalPotTidakAbsenPagi.toLocaleString('id-ID') : '0',
         totalPotTidakAbsenSore ? totalPotTidakAbsenSore.toLocaleString('id-ID') : '0',
+        totalPotLapanganPagi ? totalPotLapanganPagi.toLocaleString('id-ID') : '0',
+        totalPotLapanganSore ? totalPotLapanganSore.toLocaleString('id-ID') : '0',
       ])
 
       const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
@@ -666,8 +756,8 @@ export default function Absen() {
         startY: 32,
         theme: 'grid',
         styles: {
-          fontSize: 8,
-          cellPadding: 1.8,
+          fontSize: 7.5,
+          cellPadding: 1.6,
           lineColor: [0, 0, 0],
           lineWidth: 0.1,
           textColor: [20, 20, 20],
@@ -686,7 +776,7 @@ export default function Absen() {
             { content: 'Masuk', colSpan: 2 },
             { content: 'Pulang', colSpan: 2 },
             { content: 'Ijin', colSpan: 4 },
-            { content: 'Potongan (Rp)', colSpan: 5 },
+            { content: 'Potongan (Rp)', colSpan: 7 },
           ],
           [
             'Jam',
@@ -702,11 +792,13 @@ export default function Absen() {
             'Tidak Masuk',
             'Tdk Absen Pagi',
             'Tdk Absen Sore',
+            'Lapangan Pagi',
+            'Lapangan Sore',
           ],
         ],
         body: bodyRows,
         columnStyles: {
-          0: { halign: 'center', cellWidth: 21 },
+          0: { halign: 'center', cellWidth: 20 },
           2: { halign: 'center' },
           3: { halign: 'center' },
           4: { halign: 'center' },
@@ -720,6 +812,8 @@ export default function Absen() {
           12: { halign: 'right' },
           13: { halign: 'right' },
           14: { halign: 'right' },
+          15: { halign: 'right' },
+          16: { halign: 'right' },
         },
         didParseCell(data) {
           if (data.section === 'body') {
@@ -748,6 +842,9 @@ export default function Absen() {
                 data.cell.styles.fontStyle = 'bold'
               } else if (val === 'tidak absen') {
                 data.cell.styles.textColor = [154, 52, 18]
+                data.cell.styles.fontStyle = 'bold'
+              } else if (val === 'lapangan') {
+                data.cell.styles.textColor = [15, 118, 110]
                 data.cell.styles.fontStyle = 'bold'
               }
             }
@@ -778,9 +875,11 @@ export default function Absen() {
     statusMsg.includes('pulang cepat') ||
     statusMsg.includes('Lupa absen kemarin')
       ? '#d97706'
-      : statusMsg.includes('Terlambat')
-        ? 'crimson'
-        : 'green'
+      : statusMsg.includes('Lapangan')
+        ? '#0f766e'
+        : statusMsg.includes('Terlambat')
+          ? 'crimson'
+          : 'green'
 
   const inDisabled = submitting || !emp
   const outDisabled = submitting || !emp
@@ -796,6 +895,18 @@ export default function Absen() {
     : isDark
       ? 'inset 0 1px 0 rgba(226, 232, 240, 0.25), 0 2px 0 #0f172a, 0 4px 8px rgba(0, 0, 0, 0.28)'
       : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 0 #cbd5e1, 0 4px 8px rgba(15, 23, 42, 0.1)'
+
+  const fieldInShadowRest = inDisabled
+    ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
+    : isDark
+      ? 'inset 0 1px 0 rgba(94, 234, 212, 0.3), 0 2px 0 #115e59, 0 4px 8px rgba(0, 0, 0, 0.28)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 0 #5eead4, 0 4px 8px rgba(15, 118, 110, 0.14)'
+
+  const fieldOutShadowRest = outDisabled
+    ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
+    : isDark
+      ? 'inset 0 1px 0 rgba(252, 211, 77, 0.3), 0 2px 0 #92400e, 0 4px 8px rgba(0, 0, 0, 0.28)'
+      : 'inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 2px 0 #fcd34d, 0 4px 8px rgba(180, 83, 9, 0.14)'
 
   return (
     <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
@@ -826,7 +937,7 @@ export default function Absen() {
 
       <div style={{ marginTop: 14, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
         <div style={{ marginBottom: 10 }}>
-          <label>Cabang</label>
+          <label style={{ fontWeight: 700 }}>Cabang</label>
           <select
             value={branchId}
             onChange={(e) => handleBranchChange(e.target.value)}
@@ -895,7 +1006,7 @@ export default function Absen() {
           <button
             type="button"
             disabled={inDisabled}
-            onClick={() => handleAbsen('in')}
+            onClick={() => handleAbsen('in', false)}
             aria-label="Absen Masuk"
             style={{
               display: 'flex',
@@ -962,7 +1073,7 @@ export default function Absen() {
           <button
             type="button"
             disabled={outDisabled}
-            onClick={() => handleAbsen('out')}
+            onClick={() => handleAbsen('out', false)}
             aria-label="Absen Pulang"
             style={{
               display: 'flex',
@@ -1039,6 +1150,198 @@ export default function Absen() {
           }}
         >
           Copyright : Akhsan Khan
+        </div>
+      </div>
+
+      {/* Card Absensi Lapangan (di luar radius kantor, memakai kamera yang sama) */}
+      <div style={{ marginTop: 18, padding: 12, border: '1px solid #ccc', borderRadius: 8 }}>
+        <h3
+          style={{
+            marginTop: 0,
+            marginBottom: 8,
+            lineHeight: 1.2,
+            textAlign: 'center',
+          }}
+        >
+          Absensi Lapangan
+        </h3>
+
+        <div
+          style={{
+            marginBottom: 10,
+            padding: '7px 10px',
+            borderRadius: 6,
+            textAlign: 'center',
+            fontSize: 12.5,
+            fontWeight: 500,
+            background: isDark ? '#1e293b' : '#f1f5f9',
+            color: isDark ? '#e2e8f0' : '#334155',
+            border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
+          }}
+        >
+          {gpsStatus}
+        </div>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 10,
+          }}
+        >
+          <button
+            type="button"
+            disabled={inDisabled}
+            onClick={() => handleAbsen('in', true)}
+            aria-label="Absen Masuk Lapangan"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              minHeight: 54,
+              padding: '8px 10px',
+              borderRadius: 10,
+              border: inDisabled
+                ? '1px solid #cbd5e1'
+                : isDark
+                  ? '1px solid #14b8a6'
+                  : '1px solid #2dd4bf',
+              background: inDisabled
+                ? isDark
+                  ? '#1f2937'
+                  : '#f3f4f6'
+                : isDark
+                  ? 'linear-gradient(180deg, #115e59 0%, #042f2e 100%)'
+                  : 'linear-gradient(180deg, #f0fdfa 0%, #ccfbf1 100%)',
+              color: inDisabled ? '#9ca3af' : isDark ? '#f0fdfa' : '#0f172a',
+              cursor: inDisabled ? 'not-allowed' : 'pointer',
+              opacity: inDisabled ? 0.72 : 1,
+              boxShadow: fieldInShadowRest,
+              transition: 'transform 90ms ease, box-shadow 90ms ease',
+            }}
+            onPointerDown={(e) => {
+              if (inDisabled) return
+              e.currentTarget.style.transform = 'translateY(2px)'
+              e.currentTarget.style.boxShadow = isDark
+                ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
+                : 'inset 0 2px 4px rgba(15, 118, 110, 0.25)'
+            }}
+            onPointerUp={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)'
+              e.currentTarget.style.boxShadow = fieldInShadowRest
+            }}
+            onPointerLeave={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)'
+              e.currentTarget.style.boxShadow = fieldInShadowRest
+            }}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={inDisabled ? '#9ca3af' : '#0f766e'}
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+              <path d="M10 17l5-5-5-5" />
+              <path d="M15 12H3" />
+            </svg>
+            <span
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                lineHeight: 1.15,
+              }}
+            >
+              <span style={{ fontSize: 13.5, fontWeight: 700 }}>
+                {submitting && activeKind === 'field_in' ? 'Memproses...' : 'Absen Masuk'}
+              </span>
+              <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.85 }}>Lapangan</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={outDisabled}
+            onClick={() => handleAbsen('out', true)}
+            aria-label="Absen Pulang Lapangan"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              minHeight: 54,
+              padding: '8px 10px',
+              borderRadius: 10,
+              border: outDisabled
+                ? '1px solid #cbd5e1'
+                : isDark
+                  ? '1px solid #f59e0b'
+                  : '1px solid #fbbf24',
+              background: outDisabled
+                ? isDark
+                  ? '#1f2937'
+                  : '#f3f4f6'
+                : isDark
+                  ? 'linear-gradient(180deg, #92400e 0%, #451a03 100%)'
+                  : 'linear-gradient(180deg, #fffbeb 0%, #fef3c7 100%)',
+              color: outDisabled ? '#9ca3af' : isDark ? '#fffbeb' : '#0f172a',
+              cursor: outDisabled ? 'not-allowed' : 'pointer',
+              opacity: outDisabled ? 0.72 : 1,
+              boxShadow: fieldOutShadowRest,
+              transition: 'transform 90ms ease, box-shadow 90ms ease',
+            }}
+            onPointerDown={(e) => {
+              if (outDisabled) return
+              e.currentTarget.style.transform = 'translateY(2px)'
+              e.currentTarget.style.boxShadow = isDark
+                ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
+                : 'inset 0 2px 4px rgba(180, 83, 9, 0.25)'
+            }}
+            onPointerUp={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)'
+              e.currentTarget.style.boxShadow = fieldOutShadowRest
+            }}
+            onPointerLeave={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)'
+              e.currentTarget.style.boxShadow = fieldOutShadowRest
+            }}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={outDisabled ? '#9ca3af' : '#b45309'}
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <path d="M16 17l5-5-5-5" />
+              <path d="M21 12H9" />
+            </svg>
+            <span
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                lineHeight: 1.15,
+              }}
+            >
+              <span style={{ fontSize: 13.5, fontWeight: 700 }}>
+                {submitting && activeKind === 'field_out' ? 'Memproses...' : 'Absen Pulang'}
+              </span>
+              <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.85 }}>Lapangan</span>
+            </span>
+          </button>
         </div>
       </div>
 
