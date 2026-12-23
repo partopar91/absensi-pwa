@@ -951,7 +951,7 @@ export default function Absen() {
       const potBpjsTk = 0
       const pinjamanKaryawan = 0
       const pph21 = 0
-      const totalPotonganNeto =
+      const totalPotonganNetto =
         potBpjsPensiun +
         potBpjsKesehatan +
         potBpjsTk +
@@ -959,7 +959,7 @@ export default function Absen() {
         pinjamanKaryawan +
         pph21
 
-      const takeHomePay = totalGross - totalPotonganNeto
+      const takeHomePay = totalGross - totalPotonganNetto
       const fmtNum = (v) => Number(v || 0).toLocaleString('id-ID')
       const fmtRp = (v) => `Rp ${fmtNum(v)}`
 
@@ -1023,7 +1023,7 @@ export default function Absen() {
       doc.text(':', rightColonX, 52.8)
       doc.text(rekeningText, rightValX, 52.8)
 
-      // 3 Kolom kartu: rapat + kolom "Rp" lurus vertikal
+      // 3 Kolom kartu: rapat + kolom "Rp" lurus vertikal & aman untuk nominal besar
       const gap = 4.5
       const colW = (pageW - margin * 2 - gap * 2) / 3
       const cardTop = 61
@@ -1033,7 +1033,8 @@ export default function Absen() {
         const headerH = 11.5
         const lipH = 2.8
         const padX = 3.8
-        const rpColX = x + colW - 21.5
+        const amountGap = 3.2
+        const minLabelRoom = 19.5
 
         doc.setFillColor(248, 250, 252)
         doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'F')
@@ -1059,13 +1060,36 @@ export default function Absen() {
         doc.setFontSize(7.5)
         doc.text(title, x + colW / 2, cardTop + lipH + 5.7, { align: 'center' })
 
+        let numFontSize = 7.0
+        doc.setFont('helvetica', 'normal')
+        doc.setFontSize(numFontSize)
+        let maxNumW = Math.max(
+          ...items.map(([, numVal]) => doc.getTextWidth(fmtNum(numVal))),
+          doc.getTextWidth(fmtNum(totalVal))
+        )
+        const rpW = doc.getTextWidth('Rp')
+        const maxAllowedNumW = Math.max(10, colW - padX * 2 - minLabelRoom - amountGap - rpW)
+        while (maxNumW > maxAllowedNumW && numFontSize > 6.1) {
+          numFontSize -= 0.2
+          doc.setFontSize(numFontSize)
+          maxNumW = Math.max(
+            ...items.map(([, numVal]) => doc.getTextWidth(fmtNum(numVal))),
+            doc.getTextWidth(fmtNum(totalVal))
+          )
+        }
+        const effectiveNumW = Math.min(maxNumW, maxAllowedNumW)
+        const rpColX = Math.max(
+          x + padX + minLabelRoom,
+          x + colW - padX - effectiveNumW - amountGap - rpW
+        )
+
         let y = cardTop + 17.5
         for (const [label, numVal] of items) {
           doc.setFont('helvetica', 'normal')
           const maxLabelW = rpColX - (x + padX) - 1.5
           let labelSize = 7.0
           doc.setFontSize(labelSize)
-          while (doc.getTextWidth(label) > maxLabelW && labelSize > 5.9) {
+          while (doc.getTextWidth(label) > maxLabelW && labelSize > 5.8) {
             labelSize -= 0.2
             doc.setFontSize(labelSize)
           }
@@ -1074,7 +1098,7 @@ export default function Absen() {
           doc.text(label, x + padX, y)
 
           doc.setFont('helvetica', 'normal')
-          doc.setFontSize(7.0)
+          doc.setFontSize(numFontSize)
           doc.setTextColor(15, 23, 42)
           doc.text('Rp', rpColX, y)
           doc.text(fmtNum(numVal), x + colW - padX, y, { align: 'right' })
@@ -1085,8 +1109,9 @@ export default function Absen() {
         doc.setFillColor(totalBgRgb[0], totalBgRgb[1], totalBgRgb[2])
         doc.roundedRect(x + 2, totalBarY, colW - 4, 8.5, 2, 2, 'F')
 
+        const totalFontSize = Math.min(7.8, numFontSize + 0.6)
         doc.setFont('helvetica', 'bold')
-        doc.setFontSize(7.8)
+        doc.setFontSize(totalFontSize)
         doc.setTextColor(15, 23, 42)
         doc.text('Total', x + padX, totalBarY + 5.7)
         doc.text('Rp', rpColX, totalBarY + 5.7)
@@ -1126,7 +1151,7 @@ export default function Absen() {
 
       drawCard(
         margin + (colW + gap) * 2,
-        'POTONGAN NETO',
+        'POTONGAN NETTO',
         [
           ['BPJS Pensiun', potBpjsPensiun],
           ['BPJS Kesehatan', potBpjsKesehatan],
