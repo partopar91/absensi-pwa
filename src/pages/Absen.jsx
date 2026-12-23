@@ -1160,7 +1160,7 @@ export default function Absen() {
           ['Pinjaman Karyawan', pinjamanKaryawan],
           ['PPh 21', pph21],
         ],
-        totalPotonganNeto,
+        totalPotonganNetto,
         [15, 23, 42],
         [226, 232, 240],
         [226, 232, 240]
