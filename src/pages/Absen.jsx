@@ -238,38 +238,86 @@ function terbilangRupiah(num) {
   return `${spell(n)} Rupiah`
 }
 
-function drawGradientRect(doc, x, y, w, h, rgbStart, rgbEnd, steps = 4, radius = 0) {
-  const stepH = h / steps
-  for (let i = 0; i < steps; i++) {
-    const t = steps === 1 ? 0 : i / (steps - 1)
-    const r = Math.round(rgbStart[0] + (rgbEnd[0] - rgbStart[0]) * t)
-    const g = Math.round(rgbStart[1] + (rgbEnd[1] - rgbStart[1]) * t)
-    const b = Math.round(rgbStart[2] + (rgbEnd[2] - rgbStart[2]) * t)
-    doc.setFillColor(r, g, b)
-    doc.rect(x, y + i * stepH, w, stepH + 0.25, 'F')
-  }
-  if (radius > 0) {
-    doc.setDrawColor(rgbStart[0], rgbStart[1], rgbStart[2])
-    doc.setLineWidth(0.35)
-    doc.roundedRect(x, y, w, h, radius, radius, 'S')
-  }
-}
+function buildTakeHomePayBannerPng(widthMm, heightMm, amountText, terbilangText) {
+  if (typeof document === 'undefined') return null
+  const scale = 2.5
+  const pxPerMm = 3.78
+  const w = Math.max(1, Math.round(widthMm * pxPerMm * scale))
+  const h = Math.max(1, Math.round(heightMm * pxPerMm * scale))
+  const radius = Math.min(w, h) * 0.14
 
-function drawBevelHeaderBar(doc, x, y, w, h, title, rgbStart, rgbEnd) {
-  drawGradientRect(doc, x, y, w, h, rgbStart, rgbEnd, 4, 2.5)
-  // Highlight bevel atas
-  doc.setDrawColor(219, 234, 254)
-  doc.setLineWidth(0.6)
-  doc.line(x + 2, y + 0.8, x + w - 2, y + 0.8)
-  // Lip bevel bawah
-  doc.setDrawColor(15, 23, 42)
-  doc.setLineWidth(0.45)
-  doc.line(x + 1.5, y + h - 0.5, x + w - 1.5, y + h - 0.5)
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
 
-  doc.setTextColor(255, 255, 255)
-  doc.setFont('helvetica', 'bold')
-  doc.setFontSize(8.2)
-  doc.text(title, x + w / 2, y + h / 2 + 1.1, { align: 'center' })
+  const traceRoundRect = (inset = 0, r = radius) => {
+    const x = inset
+    const y = inset
+    const rw = w - inset * 2
+    const rh = h - inset * 2
+    const rr = Math.max(0, Math.min(r, rw / 2, rh / 2))
+    ctx.beginPath()
+    ctx.moveTo(x + rr, y)
+    ctx.lineTo(x + rw - rr, y)
+    ctx.quadraticCurveTo(x + rw, y, x + rw, y + rr)
+    ctx.lineTo(x + rw, y + rh - rr)
+    ctx.quadraticCurveTo(x + rw, y + rh, x + rw - rr, y + rh)
+    ctx.lineTo(x + rr, y + rh)
+    ctx.quadraticCurveTo(x, y + rh, x, y + rh - rr)
+    ctx.lineTo(x, y + rr)
+    ctx.quadraticCurveTo(x, y, x + rr, y)
+    ctx.closePath()
+  }
+
+  ctx.save()
+  traceRoundRect(0, radius)
+  ctx.clip()
+
+  const grad = ctx.createLinearGradient(0, 0, w, h)
+  grad.addColorStop(0, '#0369a1')
+  grad.addColorStop(0.55, '#0284c7')
+  grad.addColorStop(1, '#0ea5e9')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, w, h)
+
+  // Highlight bevel halus di bagian atas
+  const topHighlight = ctx.createLinearGradient(0, 0, 0, h * 0.35)
+  topHighlight.addColorStop(0, 'rgba(255, 255, 255, 0.28)')
+  topHighlight.addColorStop(1, 'rgba(255, 255, 255, 0)')
+  ctx.fillStyle = topHighlight
+  ctx.fillRect(0, 0, w, h * 0.35)
+
+  // Bayangan tepi bawah tipis
+  const bottomShade = ctx.createLinearGradient(0, h * 0.78, 0, h)
+  bottomShade.addColorStop(0, 'rgba(15, 23, 42, 0)')
+  bottomShade.addColorStop(1, 'rgba(15, 23, 42, 0.22)')
+  ctx.fillStyle = bottomShade
+  ctx.fillRect(0, h * 0.78, w, h * 0.22)
+
+  ctx.strokeStyle = 'rgba(224, 242, 254, 0.45)'
+  ctx.lineWidth = Math.max(1.5, scale * 0.8)
+  traceRoundRect(scale * 0.6, Math.max(0, radius - scale * 0.6))
+  ctx.stroke()
+  ctx.restore()
+
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+
+  ctx.fillStyle = 'rgba(224, 242, 254, 0.96)'
+  ctx.font = `700 ${Math.round(h * 0.23)}px Helvetica, Arial, sans-serif`
+  ctx.fillText('TAKE HOME PAY', w / 2, h * 0.26)
+
+  ctx.fillStyle = '#ffffff'
+  ctx.font = `700 ${Math.round(h * 0.44)}px Helvetica, Arial, sans-serif`
+  ctx.fillText(amountText, w / 2, h * 0.59)
+
+  ctx.fillStyle = 'rgba(240, 249, 255, 0.92)'
+  ctx.font = `italic ${Math.round(h * 0.19)}px Helvetica, Arial, sans-serif`
+  ctx.fillText(`"${terbilangText}"`, w / 2, h * 0.85)
+
+  return canvas.toDataURL('image/png')
 }
 
 function cleanAddressPart(val) {
@@ -971,20 +1019,28 @@ export default function Absen() {
       doc.text(':', rightColonX, 59)
       doc.text(`BCA - ${emp.no_rekening || '-'}`, rightValX, 59)
 
-      // 3 Kolom kartu dengan header bevel bergradasi monokrom biru BPR
+      // 3 Kolom kartu: header solid bersih + aksen bar tipis (hybrid)
       const gap = 5
       const colW = (pageW - margin * 2 - gap * 2) / 3
       const cardTop = 73
       const cardH = 112
 
-      const drawCard = (x, title, items, totalVal, gradStart, gradEnd, totalBgRgb) => {
+      const drawCard = (x, title, items, totalVal, headerRgb, accentRgb, totalBgRgb) => {
         doc.setFillColor(248, 250, 252)
         doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'F')
         doc.setDrawColor(203, 213, 225)
         doc.setLineWidth(0.35)
         doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'S')
 
-        drawBevelHeaderBar(doc, x, cardTop, colW, 13.5, title, gradStart, gradEnd)
+        doc.setFillColor(headerRgb[0], headerRgb[1], headerRgb[2])
+        doc.roundedRect(x, cardTop, colW, 13.5, 3, 3, 'F')
+        doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2])
+        doc.rect(x + 2, cardTop + 12.2, colW - 4, 1.3, 'F')
+
+        doc.setTextColor(255, 255, 255)
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(8.2)
+        doc.text(title, x + colW / 2, cardTop + 8.5, { align: 'center' })
 
         doc.setFont('helvetica', 'normal')
         doc.setFontSize(8.5)
@@ -1019,7 +1075,7 @@ export default function Absen() {
         ],
         totalGross,
         [3, 105, 161],
-        [2, 132, 199],
+        [125, 211, 252],
         [224, 242, 254]
       )
 
@@ -1035,7 +1091,7 @@ export default function Absen() {
         ],
         totalSubsidi,
         [2, 132, 199],
-        [14, 165, 233],
+        [186, 230, 253],
         [224, 242, 254]
       )
 
@@ -1052,36 +1108,38 @@ export default function Absen() {
         ],
         totalPotonganNeto,
         [30, 58, 138],
-        [29, 78, 216],
+        [147, 197, 253],
         [219, 234, 254]
       )
 
-      // Banner Take Home Pay dengan gradasi + bevel
+      // Banner Take Home Pay: canvas gradasi halus + bevel tipis
       const bannerY = cardTop + cardH + 12
       const bannerW = pageW - margin * 2
       const bannerH = 38
-      drawGradientRect(doc, margin, bannerY, bannerW, bannerH, [3, 105, 161], [14, 165, 233], 4, 4)
-      doc.setDrawColor(219, 234, 254)
-      doc.setLineWidth(0.7)
-      doc.line(margin + 3, bannerY + 1, margin + bannerW - 3, bannerY + 1)
-      doc.setDrawColor(15, 23, 42)
-      doc.setLineWidth(0.5)
-      doc.line(margin + 2, bannerY + bannerH - 0.6, margin + bannerW - 2, bannerY + bannerH - 0.6)
+      const bannerPng = buildTakeHomePayBannerPng(
+        bannerW,
+        bannerH,
+        fmtRp(takeHomePay),
+        terbilangRupiah(takeHomePay)
+      )
 
-      doc.setTextColor(224, 242, 254)
-      doc.setFont('helvetica', 'bold')
-      doc.setFontSize(9.5)
-      doc.text('TAKE HOME PAY', pageW / 2, bannerY + 10, { align: 'center' })
-
-      doc.setTextColor(255, 255, 255)
-      doc.setFontSize(20)
-      doc.text(fmtRp(takeHomePay), pageW / 2, bannerY + 23, { align: 'center' })
-
-      doc.setFont('helvetica', 'italic')
-      doc.setFontSize(8.5)
-      doc.text(terbilangRupiah(takeHomePay), pageW / 2, bannerY + 32, {
-        align: 'center',
-      })
+      if (bannerPng) {
+        doc.addImage(bannerPng, 'PNG', margin, bannerY, bannerW, bannerH)
+      } else {
+        doc.setFillColor(2, 132, 199)
+        doc.roundedRect(margin, bannerY, bannerW, bannerH, 4, 4, 'F')
+        doc.setTextColor(255, 255, 255)
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(9.5)
+        doc.text('TAKE HOME PAY', pageW / 2, bannerY + 10, { align: 'center' })
+        doc.setFontSize(20)
+        doc.text(fmtRp(takeHomePay), pageW / 2, bannerY + 23, { align: 'center' })
+        doc.setFont('helvetica', 'italic')
+        doc.setFontSize(8.5)
+        doc.text(terbilangRupiah(takeHomePay), pageW / 2, bannerY + 32, {
+          align: 'center',
+        })
+      }
 
       // Footer
       doc.setFont('helvetica', 'normal')
