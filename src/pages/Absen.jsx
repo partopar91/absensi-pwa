@@ -1031,21 +1031,26 @@ export default function Absen() {
 
       const drawCard = (x, title, items, totalVal, lipRgb, headerBgRgb, totalBgRgb) => {
         const headerH = 11.5
+        const r = 3
         const padX = 3.8
         const amountGap = 3.2
         const minLabelRoom = 19.5
 
+        // Badan kartu (rounded penuh)
         doc.setFillColor(248, 250, 252)
-        doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'F')
+        doc.roundedRect(x, cardTop, colW, cardH, r, r, 'F')
 
+        // Header: atas membulat, bawah rata lurus
         doc.setFillColor(headerBgRgb[0], headerBgRgb[1], headerBgRgb[2])
-        doc.roundedRect(x, cardTop, colW, headerH + 2, 3, 3, 'F')
-        doc.rect(x, cardTop + 4, colW, headerH - 4, 'F')
+        doc.roundedRect(x, cardTop, colW, headerH, r, r, 'F')
+        doc.rect(x, cardTop + headerH - r, colW, r, 'F')
 
+        // Border luar kartu
         doc.setDrawColor(203, 213, 225)
         doc.setLineWidth(0.35)
-        doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'S')
+        doc.roundedRect(x, cardTop, colW, cardH, r, r, 'S')
 
+        // Garis pemisah header yang lurus
         doc.setDrawColor(203, 213, 225)
         doc.setLineWidth(0.3)
         doc.line(x, cardTop + headerH, x + colW, cardTop + headerH)
