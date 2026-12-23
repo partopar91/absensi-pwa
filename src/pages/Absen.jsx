@@ -238,6 +238,40 @@ function terbilangRupiah(num) {
   return `${spell(n)} Rupiah`
 }
 
+function drawGradientRect(doc, x, y, w, h, rgbStart, rgbEnd, steps = 4, radius = 0) {
+  const stepH = h / steps
+  for (let i = 0; i < steps; i++) {
+    const t = steps === 1 ? 0 : i / (steps - 1)
+    const r = Math.round(rgbStart[0] + (rgbEnd[0] - rgbStart[0]) * t)
+    const g = Math.round(rgbStart[1] + (rgbEnd[1] - rgbStart[1]) * t)
+    const b = Math.round(rgbStart[2] + (rgbEnd[2] - rgbStart[2]) * t)
+    doc.setFillColor(r, g, b)
+    doc.rect(x, y + i * stepH, w, stepH + 0.25, 'F')
+  }
+  if (radius > 0) {
+    doc.setDrawColor(rgbStart[0], rgbStart[1], rgbStart[2])
+    doc.setLineWidth(0.35)
+    doc.roundedRect(x, y, w, h, radius, radius, 'S')
+  }
+}
+
+function drawBevelHeaderBar(doc, x, y, w, h, title, rgbStart, rgbEnd) {
+  drawGradientRect(doc, x, y, w, h, rgbStart, rgbEnd, 4, 2.5)
+  // Highlight bevel atas
+  doc.setDrawColor(219, 234, 254)
+  doc.setLineWidth(0.6)
+  doc.line(x + 2, y + 0.8, x + w - 2, y + 0.8)
+  // Lip bevel bawah
+  doc.setDrawColor(15, 23, 42)
+  doc.setLineWidth(0.45)
+  doc.line(x + 1.5, y + h - 0.5, x + w - 1.5, y + h - 0.5)
+
+  doc.setTextColor(255, 255, 255)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(8.2)
+  doc.text(title, x + w / 2, y + h / 2 + 1.1, { align: 'center' })
+}
+
 function cleanAddressPart(val) {
   if (!val) return ''
   const trimmed = String(val).trim()
@@ -907,36 +941,54 @@ export default function Absen() {
       doc.setLineWidth(1)
       doc.line(margin, 35, pageW - margin, 35)
 
-      // Box identitas karyawan
+      // Box identitas karyawan (titik dua sejajar per kolom + prefix BCA -)
       doc.setFillColor(241, 245, 249)
       doc.roundedRect(margin, 41, pageW - margin * 2, 24, 3, 3, 'F')
       doc.setTextColor(30, 41, 59)
       doc.setFontSize(9.5)
-      doc.text(`Nama          : ${emp.nama || '-'}`, margin + 6, 50)
-      doc.text(`NIP             : ${emp.nip || '-'}`, margin + 6, 59)
-      doc.text(`Jabatan       : ${emp.jabatan || '-'}`, pageW / 2 + 4, 50)
-      doc.text(`No. Rekening  : ${emp.no_rekening || '-'}`, pageW / 2 + 4, 59)
 
-      // 3 Kolom kartu: Penghasilan Gross, Subsidi Perusahaan, Potongan Neto
+      const leftLabelX = margin + 6
+      const leftColonX = margin + 27
+      const leftValX = margin + 30
+
+      const rightLabelX = pageW / 2 + 4
+      const rightColonX = pageW / 2 + 30
+      const rightValX = pageW / 2 + 33
+
+      doc.text('Nama', leftLabelX, 50)
+      doc.text(':', leftColonX, 50)
+      doc.text(String(emp.nama || '-'), leftValX, 50)
+
+      doc.text('NIP', leftLabelX, 59)
+      doc.text(':', leftColonX, 59)
+      doc.text(String(emp.nip || '-'), leftValX, 59)
+
+      doc.text('Jabatan', rightLabelX, 50)
+      doc.text(':', rightColonX, 50)
+      doc.text(String(emp.jabatan || '-'), rightValX, 50)
+
+      doc.text('No. Rekening', rightLabelX, 59)
+      doc.text(':', rightColonX, 59)
+      doc.text(`BCA - ${emp.no_rekening || '-'}`, rightValX, 59)
+
+      // 3 Kolom kartu dengan header bevel bergradasi monokrom biru BPR
       const gap = 5
       const colW = (pageW - margin * 2 - gap * 2) / 3
       const cardTop = 73
       const cardH = 112
 
-      const drawCard = (x, title, items, totalVal, accentRgb) => {
+      const drawCard = (x, title, items, totalVal, gradStart, gradEnd, totalBgRgb) => {
         doc.setFillColor(248, 250, 252)
         doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'F')
-        doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2])
-        doc.rect(x, cardTop + 4, 2.2, 8, 'F')
+        doc.setDrawColor(203, 213, 225)
+        doc.setLineWidth(0.35)
+        doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'S')
 
-        doc.setTextColor(15, 23, 42)
-        doc.setFont('helvetica', 'bold')
-        doc.setFontSize(8.5)
-        doc.text(title, x + 6, cardTop + 10.5)
+        drawBevelHeaderBar(doc, x, cardTop, colW, 13.5, title, gradStart, gradEnd)
 
         doc.setFont('helvetica', 'normal')
         doc.setFontSize(8.5)
-        let y = cardTop + 23
+        let y = cardTop + 25
         for (const [label, val] of items) {
           doc.setTextColor(51, 65, 85)
           doc.text(label, x + 5, y, { maxWidth: colW - 34 })
@@ -945,14 +997,15 @@ export default function Absen() {
           y += 11
         }
 
-        doc.setDrawColor(203, 213, 225)
-        doc.setLineWidth(0.4)
-        doc.line(x + 5, cardTop + cardH - 16, x + colW - 5, cardTop + cardH - 16)
+        const totalBarY = cardTop + cardH - 14
+        doc.setFillColor(totalBgRgb[0], totalBgRgb[1], totalBgRgb[2])
+        doc.roundedRect(x + 2, totalBarY, colW - 4, 12, 2, 2, 'F')
 
         doc.setFont('helvetica', 'bold')
         doc.setFontSize(9)
-        doc.text('Total', x + 5, cardTop + cardH - 7)
-        doc.text(fmtRp(totalVal), x + colW - 5, cardTop + cardH - 7, { align: 'right' })
+        doc.setTextColor(15, 23, 42)
+        doc.text('Total', x + 5, totalBarY + 8)
+        doc.text(fmtRp(totalVal), x + colW - 5, totalBarY + 8, { align: 'right' })
       }
 
       drawCard(
@@ -965,7 +1018,9 @@ export default function Absen() {
           ['Makan & Transport', fmtRp(makanTransport)],
         ],
         totalGross,
-        [2, 132, 199]
+        [3, 105, 161],
+        [2, 132, 199],
+        [224, 242, 254]
       )
 
       drawCard(
@@ -979,7 +1034,9 @@ export default function Absen() {
           ['BPJS Kecelakaan Kerja', fmtRp(subBpjsJkk)],
         ],
         totalSubsidi,
-        [14, 165, 233]
+        [2, 132, 199],
+        [14, 165, 233],
+        [224, 242, 254]
       )
 
       drawCard(
@@ -994,13 +1051,22 @@ export default function Absen() {
           ['PPh 21', fmtRp(pph21)],
         ],
         totalPotonganNeto,
-        [30, 58, 138]
+        [30, 58, 138],
+        [29, 78, 216],
+        [219, 234, 254]
       )
 
-      // Banner Take Home Pay
+      // Banner Take Home Pay dengan gradasi + bevel
       const bannerY = cardTop + cardH + 12
-      doc.setFillColor(2, 132, 199)
-      doc.roundedRect(margin, bannerY, pageW - margin * 2, 38, 4, 4, 'F')
+      const bannerW = pageW - margin * 2
+      const bannerH = 38
+      drawGradientRect(doc, margin, bannerY, bannerW, bannerH, [3, 105, 161], [14, 165, 233], 4, 4)
+      doc.setDrawColor(219, 234, 254)
+      doc.setLineWidth(0.7)
+      doc.line(margin + 3, bannerY + 1, margin + bannerW - 3, bannerY + 1)
+      doc.setDrawColor(15, 23, 42)
+      doc.setLineWidth(0.5)
+      doc.line(margin + 2, bannerY + bannerH - 0.6, margin + bannerW - 2, bannerY + bannerH - 0.6)
 
       doc.setTextColor(224, 242, 254)
       doc.setFont('helvetica', 'bold')
