@@ -960,7 +960,8 @@ export default function Absen() {
         pph21
 
       const takeHomePay = totalGross - totalPotonganNeto
-      const fmtRp = (v) => `Rp ${Number(v || 0).toLocaleString('id-ID')}`
+      const fmtNum = (v) => Number(v || 0).toLocaleString('id-ID')
+      const fmtRp = (v) => `Rp ${fmtNum(v)}`
 
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
       const pageW = doc.internal.pageSize.getWidth()
@@ -991,11 +992,11 @@ export default function Absen() {
       doc.setLineWidth(1)
       doc.line(margin, 35, pageW - margin, 35)
 
-      // Box identitas karyawan (dirapatkan: tinggi 20mm, baris 48.5 & 56)
+      // Box identitas karyawan (rapat: tinggi 15.5mm, baris 46.8 & 52.8)
       doc.setFillColor(241, 245, 249)
-      doc.roundedRect(margin, 41, pageW - margin * 2, 20, 3, 3, 'F')
+      doc.roundedRect(margin, 40.5, pageW - margin * 2, 15.5, 3, 3, 'F')
       doc.setTextColor(30, 41, 59)
-      doc.setFontSize(9.2)
+      doc.setFontSize(9.0)
 
       const leftLabelX = margin + 6
       const leftColonX = margin + 27
@@ -1005,33 +1006,34 @@ export default function Absen() {
       const rightColonX = pageW / 2 + 30
       const rightValX = pageW / 2 + 33
 
-      doc.text('Nama', leftLabelX, 48.5)
-      doc.text(':', leftColonX, 48.5)
-      doc.text(String(emp.nama || '-'), leftValX, 48.5)
+      doc.text('Nama', leftLabelX, 46.8)
+      doc.text(':', leftColonX, 46.8)
+      doc.text(String(emp.nama || '-'), leftValX, 46.8)
 
-      doc.text('NIP', leftLabelX, 56)
-      doc.text(':', leftColonX, 56)
-      doc.text(String(emp.nip || '-'), leftValX, 56)
+      doc.text('NIP', leftLabelX, 52.8)
+      doc.text(':', leftColonX, 52.8)
+      doc.text(String(emp.nip || '-'), leftValX, 52.8)
 
-      doc.text('Jabatan', rightLabelX, 48.5)
-      doc.text(':', rightColonX, 48.5)
-      doc.text(String(emp.jabatan || '-'), rightValX, 48.5)
+      doc.text('Jabatan', rightLabelX, 46.8)
+      doc.text(':', rightColonX, 46.8)
+      doc.text(String(emp.jabatan || '-'), rightValX, 46.8)
 
       const rekeningText = emp.no_rekening ? `BCA - ${emp.no_rekening}` : 'BCA -'
-      doc.text('No. Rekening', rightLabelX, 56)
-      doc.text(':', rightColonX, 56)
-      doc.text(rekeningText, rightValX, 56)
+      doc.text('No. Rekening', rightLabelX, 52.8)
+      doc.text(':', rightColonX, 52.8)
+      doc.text(rekeningText, rightValX, 52.8)
 
-      // 3 Kolom kartu: dirapatkan (cardTop = 67, cardH = 85, spasi baris 8.0mm)
+      // 3 Kolom kartu: rapat + kolom "Rp" lurus vertikal
       const gap = 4.5
       const colW = (pageW - margin * 2 - gap * 2) / 3
-      const cardTop = 67
-      const cardH = 85
+      const cardTop = 61
+      const cardH = 66
 
       const drawCard = (x, title, items, totalVal, lipRgb, headerBgRgb, totalBgRgb) => {
-        const headerH = 12.5
-        const lipH = 3.0
+        const headerH = 11.5
+        const lipH = 2.8
         const padX = 3.8
+        const rpColX = x + colW - 21.5
 
         doc.setFillColor(248, 250, 252)
         doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'F')
@@ -1054,18 +1056,16 @@ export default function Absen() {
 
         doc.setTextColor(15, 23, 42)
         doc.setFont('helvetica', 'bold')
-        doc.setFontSize(7.6)
-        doc.text(title, x + colW / 2, cardTop + lipH + 6.3, { align: 'center' })
+        doc.setFontSize(7.5)
+        doc.text(title, x + colW / 2, cardTop + lipH + 5.7, { align: 'center' })
 
-        let y = cardTop + 19.5
-        for (const [label, val] of items) {
+        let y = cardTop + 17.5
+        for (const [label, numVal] of items) {
           doc.setFont('helvetica', 'normal')
-          doc.setFontSize(7.1)
-          const valW = doc.getTextWidth(val)
-          const maxLabelW = colW - padX * 2 - valW - 2.5
-          let labelSize = 7.1
+          const maxLabelW = rpColX - (x + padX) - 1.5
+          let labelSize = 7.0
           doc.setFontSize(labelSize)
-          while (doc.getTextWidth(label) > maxLabelW && labelSize > 6.1) {
+          while (doc.getTextWidth(label) > maxLabelW && labelSize > 5.9) {
             labelSize -= 0.2
             doc.setFontSize(labelSize)
           }
@@ -1074,31 +1074,33 @@ export default function Absen() {
           doc.text(label, x + padX, y)
 
           doc.setFont('helvetica', 'normal')
-          doc.setFontSize(7.1)
+          doc.setFontSize(7.0)
           doc.setTextColor(15, 23, 42)
-          doc.text(val, x + colW - padX, y, { align: 'right' })
-          y += 8.0
+          doc.text('Rp', rpColX, y)
+          doc.text(fmtNum(numVal), x + colW - padX, y, { align: 'right' })
+          y += 5.8
         }
 
-        const totalBarY = cardTop + cardH - 11.5
+        const totalBarY = cardTop + cardH - 10.5
         doc.setFillColor(totalBgRgb[0], totalBgRgb[1], totalBgRgb[2])
-        doc.roundedRect(x + 2, totalBarY, colW - 4, 9.5, 2, 2, 'F')
+        doc.roundedRect(x + 2, totalBarY, colW - 4, 8.5, 2, 2, 'F')
 
         doc.setFont('helvetica', 'bold')
-        doc.setFontSize(8.1)
+        doc.setFontSize(7.8)
         doc.setTextColor(15, 23, 42)
-        doc.text('Total', x + padX, totalBarY + 6.5)
-        doc.text(fmtRp(totalVal), x + colW - padX, totalBarY + 6.5, { align: 'right' })
+        doc.text('Total', x + padX, totalBarY + 5.7)
+        doc.text('Rp', rpColX, totalBarY + 5.7)
+        doc.text(fmtNum(totalVal), x + colW - padX, totalBarY + 5.7, { align: 'right' })
       }
 
       drawCard(
         margin,
         'PENGHASILAN GROSS',
         [
-          ['Gaji Pokok', fmtRp(gajiPokok)],
-          ['Tunjangan Jabatan', fmtRp(tunjanganJabatan)],
-          ['Tunjangan Hadir', fmtRp(tunjanganHadir)],
-          ['Makan & Transport', fmtRp(makanTransport)],
+          ['Gaji Pokok', gajiPokok],
+          ['Tunjangan Jabatan', tunjanganJabatan],
+          ['Tunjangan Hadir', tunjanganHadir],
+          ['Makan & Transport', makanTransport],
         ],
         totalGross,
         [2, 132, 199],
@@ -1110,11 +1112,11 @@ export default function Absen() {
         margin + colW + gap,
         'SUBSIDI PERUSAHAAN',
         [
-          ['BPJS Pensiun', fmtRp(subBpjsPensiun)],
-          ['BPJS Kesehatan', fmtRp(subBpjsKesehatan)],
-          ['BPJS Tenaga Kerja', fmtRp(subBpjsTk)],
-          ['BPJS Kematian', fmtRp(subBpjsKematian)],
-          ['BPJS JKK', fmtRp(subBpjsJkk)],
+          ['BPJS Pensiun', subBpjsPensiun],
+          ['BPJS Kesehatan', subBpjsKesehatan],
+          ['BPJS Tenaga Kerja', subBpjsTk],
+          ['BPJS Kematian', subBpjsKematian],
+          ['BPJS JKK', subBpjsJkk],
         ],
         totalSubsidi,
         [30, 64, 175],
@@ -1126,12 +1128,12 @@ export default function Absen() {
         margin + (colW + gap) * 2,
         'POTONGAN NETO',
         [
-          ['BPJS Pensiun', fmtRp(potBpjsPensiun)],
-          ['BPJS Kesehatan', fmtRp(potBpjsKesehatan)],
-          ['BPJS Tenaga Kerja', fmtRp(potBpjsTk)],
-          ['Potongan Absensi', fmtRp(potonganAbsensi)],
-          ['Pinjaman Karyawan', fmtRp(pinjamanKaryawan)],
-          ['PPh 21', fmtRp(pph21)],
+          ['BPJS Pensiun', potBpjsPensiun],
+          ['BPJS Kesehatan', potBpjsKesehatan],
+          ['BPJS Tenaga Kerja', potBpjsTk],
+          ['Potongan Absensi', potonganAbsensi],
+          ['Pinjaman Karyawan', pinjamanKaryawan],
+          ['PPh 21', pph21],
         ],
         totalPotonganNeto,
         [15, 23, 42],
@@ -1140,9 +1142,9 @@ export default function Absen() {
       )
 
       // Banner Take Home Pay naik mengikuti cardTop + cardH
-      const bannerY = cardTop + cardH + 7
+      const bannerY = cardTop + cardH + 6
       const bannerW = pageW - margin * 2
-      const bannerH = 25
+      const bannerH = 24
       const bannerPng = buildTakeHomePayBannerPng(
         bannerW,
         bannerH,
