@@ -1129,7 +1129,7 @@ export default function Absen() {
         ],
         totalGross,
         [2, 132, 199],
-        [224, 242, 254],
+        [186, 230, 253],
         [224, 242, 254]
       )
 
@@ -1145,7 +1145,7 @@ export default function Absen() {
         ],
         totalSubsidi,
         [30, 64, 175],
-        [219, 234, 254],
+        [191, 219, 254],
         [219, 234, 254]
       )
 
@@ -1162,7 +1162,7 @@ export default function Absen() {
         ],
         totalPotonganNetto,
         [15, 23, 42],
-        [226, 232, 240],
+        [203, 213, 225],
         [226, 232, 240]
       )
 
