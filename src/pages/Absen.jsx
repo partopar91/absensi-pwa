@@ -196,6 +196,48 @@ function formatNamaBulan(ym) {
   return `${namaBulan[idx] || bulan} ${tahun}`
 }
 
+function getPreviousMonthYm(ym) {
+  if (!ym || !ym.includes('-')) return ''
+  const [y, m] = ym.split('-').map(Number)
+  if (!y || !m) return ''
+  const prevDate = new Date(Date.UTC(y, m - 2, 1))
+  const py = prevDate.getUTCFullYear()
+  const pm = String(prevDate.getUTCMonth() + 1).padStart(2, '0')
+  return `${py}-${pm}`
+}
+
+function terbilangRupiah(num) {
+  const n = Math.floor(Math.abs(Number(num) || 0))
+  if (n === 0) return 'Nol Rupiah'
+  const satuan = [
+    '',
+    'Satu',
+    'Dua',
+    'Tiga',
+    'Empat',
+    'Lima',
+    'Enam',
+    'Tujuh',
+    'Delapan',
+    'Sembilan',
+    'Sepuluh',
+    'Sebelas',
+  ]
+  function spell(x) {
+    if (x < 12) return satuan[x]
+    if (x < 20) return `${spell(x - 10)} Belas`
+    if (x < 100) return `${spell(Math.floor(x / 10))} Puluh ${spell(x % 10)}`.trim()
+    if (x < 200) return `Seratus ${spell(x - 100)}`.trim()
+    if (x < 1000) return `${satuan[Math.floor(x / 100)]} Ratus ${spell(x % 100)}`.trim()
+    if (x < 2000) return `Seribu ${spell(x - 1000)}`.trim()
+    if (x < 1000000) return `${spell(Math.floor(x / 1000))} Ribu ${spell(x % 1000)}`.trim()
+    if (x < 1000000000)
+      return `${spell(Math.floor(x / 1000000))} Juta ${spell(x % 1000000)}`.trim()
+    return `${spell(Math.floor(x / 1000000000))} Miliar ${spell(x % 1000000000)}`.trim()
+  }
+  return `${spell(n)} Rupiah`
+}
+
 function cleanAddressPart(val) {
   if (!val) return ''
   const trimmed = String(val).trim()
@@ -648,10 +690,13 @@ export default function Absen() {
       const idCandidates = Array.from(
         new Set([emp.id, emp.auth_user_id].filter(Boolean))
       )
-      const [yearStr, monthStr] = selectedSlipMonth.split('-')
-      const lastDay = new Date(Number(yearStr), Number(monthStr), 0).getDate()
-      const startDate = `${selectedSlipMonth}-01`
-      const endDate = `${selectedSlipMonth}-${String(lastDay).padStart(2, '0')}`
+
+      // Potongan absensi diambil dari bulan sebelumnya (mis. Desember -> November)
+      const prevMonthYm = getPreviousMonthYm(selectedSlipMonth)
+      const [pYear, pMonth] = prevMonthYm.split('-')
+      const pLastDay = new Date(Number(pYear), Number(pMonth), 0).getDate()
+      const prevStartDate = `${prevMonthYm}-01`
+      const prevEndDate = `${prevMonthYm}-${String(pLastDay).padStart(2, '0')}`
 
       const [
         { data: attData, error: attErr },
@@ -660,10 +705,10 @@ export default function Absen() {
       ] = await Promise.all([
         sb
           .from('attendance')
-          .select('*, branches(nama)')
+          .select('*')
           .in('employee_id', idCandidates)
-          .gte('tanggal', startDate)
-          .lte('tanggal', endDate)
+          .gte('tanggal', prevStartDate)
+          .lte('tanggal', prevEndDate)
           .order('tanggal', { ascending: true }),
         sb.from('leaves').select('*').in('employee_id', idCandidates),
         sb.from('settings').select('out_from').maybeSingle(),
@@ -671,7 +716,7 @@ export default function Absen() {
 
       if (attErr || lvErr) {
         setErrorMsg(
-          attErr?.message || lvErr?.message || 'Gagal mengambil data slip gaji.'
+          attErr?.message || lvErr?.message || 'Gagal mengambil data potongan absensi.'
         )
         return
       }
@@ -691,15 +736,7 @@ export default function Absen() {
         }
       }
 
-      let potTerlambat = 0
-      let potPulangCepat = 0
-      let potTidakMasuk = 0
-      let potTidakAbsenPagi = 0
-      let potTidakAbsenSore = 0
-      let potLapanganPagi = 0
-      let potLapanganSore = 0
-      let hariHadir = 0
-
+      let potonganAbsensi = 0
       for (const r of attData || []) {
         const tgl = toIsoDateOnly(r.tanggal)
         const izinHariIni = leaveByDate.get(tgl)
@@ -710,8 +747,6 @@ export default function Absen() {
         const isCuti = jenisIzin === 'cuti'
         const isTidakMasukIzin = jenisIzin === 'tidak masuk'
         const adaIzin = isSakit || isPerjadin || isCuti
-
-        if (r.masuk_at || r.pulang_at) hariHadir += 1
 
         const rawStatus = String(r.status || '').trim()
         const statusLower = rawStatus.toLowerCase()
@@ -765,7 +800,6 @@ export default function Absen() {
         const isApprovedLate =
           isLateRecord &&
           (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
-        if (isLateRecord && !isApprovedLate) potTerlambat += 10000
 
         let jamPulangDetik = null
         if (r.pulang_at) {
@@ -795,7 +829,6 @@ export default function Absen() {
           isEarlyOutRecord &&
           (earlyApprovalLower === 'disetujui' ||
             earlyStatusLower === 'pulang cepat acc')
-        if (isEarlyOutRecord && !isApprovedEarlyOut) potPulangCepat += 10000
 
         const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIzin
         const tidakAbsenSore =
@@ -805,52 +838,195 @@ export default function Absen() {
         const noInApprovalLower = String(r.no_in_approval || '').trim().toLowerCase()
         const noOutApprovalLower = String(r.no_out_approval || '').trim().toLowerCase()
 
-        if (tidakAbsenPagi && noInApprovalLower !== 'disetujui') potTidakAbsenPagi += 5000
-        if (tidakAbsenSore && noOutApprovalLower !== 'disetujui') potTidakAbsenSore += 5000
-        if (tidakMasuk) potTidakMasuk += 50000
-        if (isFieldIn && !isApprovedFieldIn) potLapanganPagi += 5000
-        if (isFieldOut && !isApprovedFieldOut) potLapanganSore += 5000
+        if (isLateRecord && !isApprovedLate) potonganAbsensi += 10000
+        if (isEarlyOutRecord && !isApprovedEarlyOut) potonganAbsensi += 10000
+        if (tidakMasuk) potonganAbsensi += 50000
+        if (tidakAbsenPagi && noInApprovalLower !== 'disetujui') potonganAbsensi += 5000
+        if (tidakAbsenSore && noOutApprovalLower !== 'disetujui') potonganAbsensi += 5000
+        if (isFieldIn && !isApprovedFieldIn) potonganAbsensi += 5000
+        if (isFieldOut && !isApprovedFieldOut) potonganAbsensi += 5000
       }
 
-      const totalPotongan =
-        potTerlambat +
-        potPulangCepat +
-        potTidakMasuk +
-        potTidakAbsenPagi +
-        potTidakAbsenSore +
-        potLapanganPagi +
-        potLapanganSore
+      // Komponen sementara (menunggu integrasi data gaji/payroll)
+      const gajiPokok = 0
+      const tunjanganJabatan = 0
+      const tunjanganHadir = 0
+      const makanTransport = 0
+      const totalGross = gajiPokok + tunjanganJabatan + tunjanganHadir + makanTransport
+
+      const subBpjsPensiun = 0
+      const subBpjsKesehatan = 0
+      const subBpjsTk = 0
+      const subBpjsKematian = 0
+      const subBpjsJkk = 0
+      const totalSubsidi =
+        subBpjsPensiun + subBpjsKesehatan + subBpjsTk + subBpjsKematian + subBpjsJkk
+
+      const potBpjsPensiun = 0
+      const potBpjsKesehatan = 0
+      const potBpjsTk = 0
+      const pinjamanKaryawan = 0
+      const pph21 = 0
+      const totalPotonganNeto =
+        potBpjsPensiun +
+        potBpjsKesehatan +
+        potBpjsTk +
+        potonganAbsensi +
+        pinjamanKaryawan +
+        pph21
+
+      const takeHomePay = totalGross - totalPotonganNeto
+      const fmtRp = (v) => `Rp ${Number(v || 0).toLocaleString('id-ID')}`
 
       const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
-      doc.setFontSize(13)
+      const pageW = doc.internal.pageSize.getWidth()
+      const margin = 14
+
+      // Header perusahaan & judul Slip Gaji
+      doc.setFillColor(14, 165, 233)
+      doc.circle(margin + 9, 22, 9, 'F')
+      doc.setFillColor(255, 255, 255)
+      doc.rect(margin + 5.5, 18.5, 7, 7, 'F')
+
+      doc.setTextColor(15, 23, 42)
       doc.setFont('helvetica', 'bold')
-      doc.text('SLIP GAJI KARYAWAN', 14, 16)
+      doc.setFontSize(12.5)
+      doc.text('PT BPR BALUNG', margin + 23, 19.5)
+      doc.text('ARTHA GUNA', margin + 23, 25.5)
 
-      doc.setFontSize(10)
+      doc.setFontSize(15)
+      doc.text('SLIP GAJI', pageW - margin, 19.5, { align: 'right' })
       doc.setFont('helvetica', 'normal')
-      doc.text(`Nama         : ${emp.nama || '-'}`, 14, 26)
-      doc.text(`Periode      : ${formatNamaBulan(selectedSlipMonth)}`, 14, 32)
-      doc.text(`Hari Tercatat: ${hariHadir} hari`, 14, 38)
-
-      const runAutoTable = typeof autoTable === 'function' ? autoTable : doc.autoTable
-      runAutoTable(doc, {
-        startY: 46,
-        theme: 'grid',
-        head: [['Komponen Potongan Absensi', 'Jumlah (Rp)']],
-        body: [
-          ['Terlambat', potTerlambat.toLocaleString('id-ID')],
-          ['Pulang Cepat', potPulangCepat.toLocaleString('id-ID')],
-          ['Tidak Masuk', potTidakMasuk.toLocaleString('id-ID')],
-          ['Tidak Absen Pagi', potTidakAbsenPagi.toLocaleString('id-ID')],
-          ['Tidak Absen Sore', potTidakAbsenSore.toLocaleString('id-ID')],
-          ['Lapangan Pagi', potLapanganPagi.toLocaleString('id-ID')],
-          ['Lapangan Sore', potLapanganSore.toLocaleString('id-ID')],
-          ['Total Potongan Absensi', totalPotongan.toLocaleString('id-ID')],
-        ],
-        columnStyles: {
-          1: { halign: 'right' },
-        },
+      doc.setFontSize(9.5)
+      doc.setTextColor(100, 116, 139)
+      doc.text(`Periode : ${formatNamaBulan(selectedSlipMonth)}`, pageW - margin, 25.5, {
+        align: 'right',
       })
+
+      doc.setDrawColor(14, 165, 233)
+      doc.setLineWidth(1)
+      doc.line(margin, 35, pageW - margin, 35)
+
+      // Box identitas karyawan
+      doc.setFillColor(241, 245, 249)
+      doc.roundedRect(margin, 41, pageW - margin * 2, 24, 3, 3, 'F')
+      doc.setTextColor(30, 41, 59)
+      doc.setFontSize(9.5)
+      doc.text(`Nama          : ${emp.nama || '-'}`, margin + 6, 50)
+      doc.text(`NIP             : ${emp.nip || '-'}`, margin + 6, 59)
+      doc.text(`Jabatan       : ${emp.jabatan || '-'}`, pageW / 2 + 4, 50)
+      doc.text(`No. Rekening  : ${emp.no_rekening || '-'}`, pageW / 2 + 4, 59)
+
+      // 3 Kolom kartu: Penghasilan Gross, Subsidi Perusahaan, Potongan Neto
+      const gap = 5
+      const colW = (pageW - margin * 2 - gap * 2) / 3
+      const cardTop = 73
+      const cardH = 112
+
+      const drawCard = (x, title, items, totalVal, accentRgb) => {
+        doc.setFillColor(248, 250, 252)
+        doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'F')
+        doc.setFillColor(accentRgb[0], accentRgb[1], accentRgb[2])
+        doc.rect(x, cardTop + 4, 2.2, 8, 'F')
+
+        doc.setTextColor(15, 23, 42)
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(8.5)
+        doc.text(title, x + 6, cardTop + 10.5)
+
+        doc.setFont('helvetica', 'normal')
+        doc.setFontSize(8.5)
+        let y = cardTop + 23
+        for (const [label, val] of items) {
+          doc.setTextColor(51, 65, 85)
+          doc.text(label, x + 5, y, { maxWidth: colW - 34 })
+          doc.setTextColor(15, 23, 42)
+          doc.text(val, x + colW - 5, y, { align: 'right' })
+          y += 11
+        }
+
+        doc.setDrawColor(203, 213, 225)
+        doc.setLineWidth(0.4)
+        doc.line(x + 5, cardTop + cardH - 16, x + colW - 5, cardTop + cardH - 16)
+
+        doc.setFont('helvetica', 'bold')
+        doc.setFontSize(9)
+        doc.text('Total', x + 5, cardTop + cardH - 7)
+        doc.text(fmtRp(totalVal), x + colW - 5, cardTop + cardH - 7, { align: 'right' })
+      }
+
+      drawCard(
+        margin,
+        'PENGHASILAN GROSS',
+        [
+          ['Gaji Pokok', fmtRp(gajiPokok)],
+          ['Tunjangan Jabatan', fmtRp(tunjanganJabatan)],
+          ['Tunjangan Hadir', fmtRp(tunjanganHadir)],
+          ['Makan & Transport', fmtRp(makanTransport)],
+        ],
+        totalGross,
+        [2, 132, 199]
+      )
+
+      drawCard(
+        margin + colW + gap,
+        'SUBSIDI PERUSAHAAN',
+        [
+          ['BPJS Pensiun', fmtRp(subBpjsPensiun)],
+          ['BPJS Kesehatan', fmtRp(subBpjsKesehatan)],
+          ['BPJS Tenaga Kerja', fmtRp(subBpjsTk)],
+          ['BPJS Kematian', fmtRp(subBpjsKematian)],
+          ['BPJS Kecelakaan Kerja', fmtRp(subBpjsJkk)],
+        ],
+        totalSubsidi,
+        [14, 165, 233]
+      )
+
+      drawCard(
+        margin + (colW + gap) * 2,
+        'POTONGAN NETO',
+        [
+          ['BPJS Pensiun', fmtRp(potBpjsPensiun)],
+          ['BPJS Kesehatan', fmtRp(potBpjsKesehatan)],
+          ['BPJS Tenaga Kerja', fmtRp(potBpjsTk)],
+          ['Potongan Absensi', fmtRp(potonganAbsensi)],
+          ['Pinjaman Karyawan', fmtRp(pinjamanKaryawan)],
+          ['PPh 21', fmtRp(pph21)],
+        ],
+        totalPotonganNeto,
+        [30, 58, 138]
+      )
+
+      // Banner Take Home Pay
+      const bannerY = cardTop + cardH + 12
+      doc.setFillColor(2, 132, 199)
+      doc.roundedRect(margin, bannerY, pageW - margin * 2, 38, 4, 4, 'F')
+
+      doc.setTextColor(224, 242, 254)
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(9.5)
+      doc.text('TAKE HOME PAY', pageW / 2, bannerY + 10, { align: 'center' })
+
+      doc.setTextColor(255, 255, 255)
+      doc.setFontSize(20)
+      doc.text(fmtRp(takeHomePay), pageW / 2, bannerY + 23, { align: 'center' })
+
+      doc.setFont('helvetica', 'italic')
+      doc.setFontSize(8.5)
+      doc.text(terbilangRupiah(takeHomePay), pageW / 2, bannerY + 32, {
+        align: 'center',
+      })
+
+      // Footer
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(8)
+      doc.setTextColor(100, 116, 139)
+      doc.text(
+        'Dokumen digital ini sah dan diterbitkan otomatis oleh sistem tanpa tanda tangan maupun cap basah; harap jaga kerahasiaan data.',
+        pageW / 2,
+        bannerY + 49,
+        { align: 'center', maxWidth: pageW - margin * 2 }
+      )
 
       const safeName = String(emp.nama || 'pegawai')
         .trim()
