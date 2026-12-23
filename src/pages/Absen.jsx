@@ -239,175 +239,73 @@ function terbilangRupiah(num) {
 }
 
 function buildTakeHomePayBannerPng(widthMm, heightMm, amountText, terbilangText) {
-        if (typeof document === 'undefined') return null
-        const scale = 2.5
-        const pxPerMm = 3.78
-        const w = Math.max(1, Math.round(widthMm * pxPerMm * scale))
-        const h = Math.max(1, Math.round(heightMm * pxPerMm * scale))
-        const radius = Math.min(w, h) * 0.16
+  if (typeof document === 'undefined') return null
+  const scale = 2.5
+  const pxPerMm = 3.78
+  const w = Math.max(1, Math.round(widthMm * pxPerMm * scale))
+  const h = Math.max(1, Math.round(heightMm * pxPerMm * scale))
+  const radius = Math.min(w, h) * 0.16
 
-        const canvas = document.createElement('canvas')
-        canvas.width = w
-        canvas.height = h
-        const ctx = canvas.getContext('2d')
-        if (!ctx) return null
+  const canvas = document.createElement('canvas')
+  canvas.width = w
+  canvas.height = h
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
 
-        const traceRoundRect = (inset = 0, r = radius) => {
-          const x = inset
-          const y = inset
-          const rw = w - inset * 2
-          const rh = h - inset * 2
-          const rr = Math.max(0, Math.min(r, rw / 2, rh / 2))
-          ctx.beginPath()
-          ctx.moveTo(x + rr, y)
-          ctx.lineTo(x + rw - rr, y)
-          ctx.quadraticCurveTo(x + rw, y, x + rw, y + rr)
-          ctx.lineTo(x + rw, y + rh - rr)
-          ctx.quadraticCurveTo(x + rw, y + rh, x + rw - rr, y + rh)
-          ctx.lineTo(x + rr, y + rh)
-          ctx.quadraticCurveTo(x, y + rh, x, y + rh - rr)
-          ctx.lineTo(x, y + rr)
-          ctx.quadraticCurveTo(x, y, x + rr, y)
-          ctx.closePath()
-        }
+  const traceRoundRect = (inset = 0, r = radius) => {
+    const x = inset
+    const y = inset
+    const rw = w - inset * 2
+    const rh = h - inset * 2
+    const rr = Math.max(0, Math.min(r, rw / 2, rh / 2))
+    ctx.beginPath()
+    ctx.moveTo(x + rr, y)
+    ctx.lineTo(x + rw - rr, y)
+    ctx.quadraticCurveTo(x + rw, y, x + rw, y + rr)
+    ctx.lineTo(x + rw, y + rh - rr)
+    ctx.quadraticCurveTo(x + rw, y + rh, x + rw - rr, y + rh)
+    ctx.lineTo(x + rr, y + rh)
+    ctx.quadraticCurveTo(x, y + rh, x, y + rh - rr)
+    ctx.lineTo(x, y + rr)
+    ctx.quadraticCurveTo(x, y, x + rr, y)
+    ctx.closePath()
+  }
 
-        ctx.save()
-        traceRoundRect(0, radius)
-        ctx.clip()
+  ctx.save()
+  traceRoundRect(0, radius)
+  ctx.clip()
 
-        const grad = ctx.createLinearGradient(0, 0, w, h)
-        grad.addColorStop(0, '#0369a1')
-        grad.addColorStop(0.55, '#0284c7')
-        grad.addColorStop(1, '#0ea5e9')
-        ctx.fillStyle = grad
-        ctx.fillRect(0, 0, w, h)
+  const grad = ctx.createLinearGradient(0, 0, w, h)
+  grad.addColorStop(0, '#0369a1')
+  grad.addColorStop(0.55, '#0284c7')
+  grad.addColorStop(1, '#0ea5e9')
+  ctx.fillStyle = grad
+  ctx.fillRect(0, 0, w, h)
 
-        const topHighlight = ctx.createLinearGradient(0, 0, 0, h * 0.3)
-        topHighlight.addColorStop(0, 'rgba(255, 255, 255, 0.2)')
-        topHighlight.addColorStop(1, 'rgba(255, 255, 255, 0)')
-        ctx.fillStyle = topHighlight
-        ctx.fillRect(0, 0, w, h * 0.3)
-        ctx.restore()
+  const topHighlight = ctx.createLinearGradient(0, 0, 0, h * 0.3)
+  topHighlight.addColorStop(0, 'rgba(255, 255, 255, 0.22)')
+  topHighlight.addColorStop(1, 'rgba(255, 255, 255, 0)')
+  ctx.fillStyle = topHighlight
+  ctx.fillRect(0, 0, w, h * 0.3)
+  ctx.restore()
 
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
 
-        ctx.fillStyle = 'rgba(240, 249, 255, 0.96)'
-        ctx.font = `700 ${Math.round(h * 0.16)}px Helvetica, Arial, sans-serif`
-        ctx.fillText('TAKE HOME PAY', w / 2, h * 0.22)
+  ctx.fillStyle = 'rgba(240, 249, 255, 0.96)'
+  ctx.font = `700 ${Math.round(h * 0.18)}px Helvetica, Arial, sans-serif`
+  ctx.fillText('TAKE HOME PAY', w / 2, h * 0.25)
 
-        ctx.fillStyle = '#ffffff'
-        ctx.font = `700 ${Math.round(h * 0.29)}px Helvetica, Arial, sans-serif`
-        ctx.fillText(amountText, w / 2, h * 0.55)
+  ctx.fillStyle = '#ffffff'
+  ctx.font = `700 ${Math.round(h * 0.34)}px Helvetica, Arial, sans-serif`
+  ctx.fillText(amountText, w / 2, h * 0.56)
 
-        ctx.fillStyle = 'rgba(240, 249, 255, 0.92)'
-        ctx.font = `italic ${Math.round(h * 0.135)}px Helvetica, Arial, sans-serif`
-        ctx.fillText(terbilangText, w / 2, h * 0.83)
+  ctx.fillStyle = 'rgba(240, 249, 255, 0.92)'
+  ctx.font = `italic ${Math.round(h * 0.145)}px Helvetica, Arial, sans-serif`
+  ctx.fillText(terbilangText, w / 2, h * 0.82)
 
-        return canvas.toDataURL('image/png')
-      }
-
-      const rekeningText = emp.no_rekening ? `BCA - ${emp.no_rekening}` : 'BCA -'
-      doc.text('No. Rekening', rightLabelX, 59)
-      doc.text(':', rightColonX, 59)
-      doc.text(rekeningText, rightValX, 59)
-
-      // 3 Kolom kartu: 1 baris per item, header center, tinggi proporsional (tidak dipaksa penuh)
-      const gap = 4.5
-      const colW = (pageW - margin * 2 - gap * 2) / 3
-      const cardTop = 72
-      const cardH = 92
-
-      const drawCard = (x, title, items, totalVal, lipRgb, headerBgRgb, totalBgRgb) => {
-        const headerH = 12.5
-        const lipH = 3.0
-        const padX = 3.8
-
-        doc.setFillColor(248, 250, 252)
-        doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'F')
-
-        doc.setFillColor(lipRgb[0], lipRgb[1], lipRgb[2])
-        doc.setDrawColor(lipRgb[0], lipRgb[1], lipRgb[2])
-        doc.setLineWidth(0.35)
-        doc.roundedRect(x, cardTop, colW, lipH + 2, 3, 3, 'FD')
-
-        doc.setFillColor(headerBgRgb[0], headerBgRgb[1], headerBgRgb[2])
-        doc.rect(x, cardTop + lipH, colW, headerH - lipH, 'F')
-
-        doc.setDrawColor(203, 213, 225)
-        doc.setLineWidth(0.35)
-        doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'S')
-
-        doc.setDrawColor(203, 213, 225)
-        doc.setLineWidth(0.3)
-        doc.line(x, cardTop + headerH, x + colW, cardTop + headerH)
-
-        // Header center
-        doc.setTextColor(15, 23, 42)
-        doc.setFont('helvetica', 'bold')
-        doc.setFontSize(7.6)
-        doc.text(title, x + colW / 2, cardTop + lipH + 6.3, { align: 'center' })
-
-        // Item rincian (1 baris wajib)
-        let y = cardTop + 21.5
-        for (const [label, val] of items) {
-          doc.setFont('helvetica', 'normal')
-          doc.setFontSize(7.1)
-          const valW = doc.getTextWidth(val)
-          const maxLabelW = colW - padX * 2 - valW - 2.5
-          let labelSize = 7.1
-          doc.setFontSize(labelSize)
-          while (doc.getTextWidth(label) > maxLabelW && labelSize > 6.1) {
-            labelSize -= 0.2
-            doc.setFontSize(labelSize)
-          }
-
-          doc.setTextColor(51, 65, 85)
-          doc.text(label, x + padX, y)
-
-          doc.setFont('helvetica', 'normal')
-          doc.setFontSize(7.1)
-          doc.setTextColor(15, 23, 42)
-          doc.text(val, x + colW - padX, y, { align: 'right' })
-          y += 9.5
-        }
-
-        // Baris Total
-        const totalBarY = cardTop + cardH - 12.5
-        doc.setFillColor(totalBgRgb[0], totalBgRgb[1], totalBgRgb[2])
-        doc.roundedRect(x + 2, totalBarY, colW - 4, 10.5, 2, 2, 'F')
-
-        doc.setFont('helvetica', 'bold')
-        doc.setFontSize(8.2)
-        doc.setTextColor(15, 23, 42)
-        doc.text('Total', x + padX, totalBarY + 7.1)
-        doc.text(fmtRp(totalVal), x + colW - padX, totalBarY + 7.1, { align: 'right' })
-      }
-
-      // Banner Take Home Pay lebih naik & ringkas
-      const bannerY = cardTop + cardH + 8
-      const bannerW = pageW - margin * 2
-      const bannerH = 25
-      const bannerPng = buildTakeHomePayBannerPng(
-        bannerW,
-        bannerH,
-        fmtRp(takeHomePay),
-        terbilangRupiah(takeHomePay)
-      )
-
-      if (bannerPng) {
-        doc.addImage(bannerPng, 'PNG', margin, bannerY, bannerW, bannerH)
-      }
-
-      doc.setFont('helvetica', 'normal')
-      doc.setFontSize(7.8)
-      doc.setTextColor(100, 116, 139)
-      doc.text(
-        'Dokumen digital ini sah dan diterbitkan otomatis oleh sistem tanpa tanda tangan maupun cap basah; harap jaga kerahasiaan data.',
-        pageW / 2,
-        bannerY + bannerH + 7.5,
-        { align: 'center', maxWidth: pageW - margin * 2 }
-      )
+  return canvas.toDataURL('image/png')
+}
 
 function cleanAddressPart(val) {
   if (!val) return ''
