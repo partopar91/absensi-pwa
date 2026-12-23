@@ -991,11 +991,11 @@ export default function Absen() {
       doc.setLineWidth(1)
       doc.line(margin, 35, pageW - margin, 35)
 
-      // Box identitas karyawan (titik dua sejajar per kolom + prefix BCA -)
+      // Box identitas karyawan (dirapatkan: tinggi 20mm, baris 48.5 & 56)
       doc.setFillColor(241, 245, 249)
-      doc.roundedRect(margin, 41, pageW - margin * 2, 24, 3, 3, 'F')
+      doc.roundedRect(margin, 41, pageW - margin * 2, 20, 3, 3, 'F')
       doc.setTextColor(30, 41, 59)
-      doc.setFontSize(9.5)
+      doc.setFontSize(9.2)
 
       const leftLabelX = margin + 6
       const leftColonX = margin + 27
@@ -1005,28 +1005,28 @@ export default function Absen() {
       const rightColonX = pageW / 2 + 30
       const rightValX = pageW / 2 + 33
 
-      doc.text('Nama', leftLabelX, 50)
-      doc.text(':', leftColonX, 50)
-      doc.text(String(emp.nama || '-'), leftValX, 50)
+      doc.text('Nama', leftLabelX, 48.5)
+      doc.text(':', leftColonX, 48.5)
+      doc.text(String(emp.nama || '-'), leftValX, 48.5)
 
-      doc.text('NIP', leftLabelX, 59)
-      doc.text(':', leftColonX, 59)
-      doc.text(String(emp.nip || '-'), leftValX, 59)
+      doc.text('NIP', leftLabelX, 56)
+      doc.text(':', leftColonX, 56)
+      doc.text(String(emp.nip || '-'), leftValX, 56)
 
-      doc.text('Jabatan', rightLabelX, 50)
-      doc.text(':', rightColonX, 50)
-      doc.text(String(emp.jabatan || '-'), rightValX, 50)
+      doc.text('Jabatan', rightLabelX, 48.5)
+      doc.text(':', rightColonX, 48.5)
+      doc.text(String(emp.jabatan || '-'), rightValX, 48.5)
 
       const rekeningText = emp.no_rekening ? `BCA - ${emp.no_rekening}` : 'BCA -'
-      doc.text('No. Rekening', rightLabelX, 59)
-      doc.text(':', rightColonX, 59)
-      doc.text(rekeningText, rightValX, 59)
+      doc.text('No. Rekening', rightLabelX, 56)
+      doc.text(':', rightColonX, 56)
+      doc.text(rekeningText, rightValX, 56)
 
-      // 3 Kolom kartu: 1 baris per item, header center, tinggi proporsional
+      // 3 Kolom kartu: dirapatkan (cardTop = 67, cardH = 85, spasi baris 8.0mm)
       const gap = 4.5
       const colW = (pageW - margin * 2 - gap * 2) / 3
-      const cardTop = 72
-      const cardH = 92
+      const cardTop = 67
+      const cardH = 85
 
       const drawCard = (x, title, items, totalVal, lipRgb, headerBgRgb, totalBgRgb) => {
         const headerH = 12.5
@@ -1057,7 +1057,7 @@ export default function Absen() {
         doc.setFontSize(7.6)
         doc.text(title, x + colW / 2, cardTop + lipH + 6.3, { align: 'center' })
 
-        let y = cardTop + 21.5
+        let y = cardTop + 19.5
         for (const [label, val] of items) {
           doc.setFont('helvetica', 'normal')
           doc.setFontSize(7.1)
@@ -1077,18 +1077,18 @@ export default function Absen() {
           doc.setFontSize(7.1)
           doc.setTextColor(15, 23, 42)
           doc.text(val, x + colW - padX, y, { align: 'right' })
-          y += 9.5
+          y += 8.0
         }
 
-        const totalBarY = cardTop + cardH - 12.5
+        const totalBarY = cardTop + cardH - 11.5
         doc.setFillColor(totalBgRgb[0], totalBgRgb[1], totalBgRgb[2])
-        doc.roundedRect(x + 2, totalBarY, colW - 4, 10.5, 2, 2, 'F')
+        doc.roundedRect(x + 2, totalBarY, colW - 4, 9.5, 2, 2, 'F')
 
         doc.setFont('helvetica', 'bold')
-        doc.setFontSize(8.2)
+        doc.setFontSize(8.1)
         doc.setTextColor(15, 23, 42)
-        doc.text('Total', x + padX, totalBarY + 7.1)
-        doc.text(fmtRp(totalVal), x + colW - padX, totalBarY + 7.1, { align: 'right' })
+        doc.text('Total', x + padX, totalBarY + 6.5)
+        doc.text(fmtRp(totalVal), x + colW - padX, totalBarY + 6.5, { align: 'right' })
       }
 
       drawCard(
@@ -1139,8 +1139,8 @@ export default function Absen() {
         [226, 232, 240]
       )
 
-      // Banner Take Home Pay lebih naik & ringkas
-      const bannerY = cardTop + cardH + 8
+      // Banner Take Home Pay naik mengikuti cardTop + cardH
+      const bannerY = cardTop + cardH + 7
       const bannerW = pageW - margin * 2
       const bannerH = 25
       const bannerPng = buildTakeHomePayBannerPng(
