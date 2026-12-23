@@ -283,7 +283,7 @@ function buildTakeHomePayBannerPng(widthMm, heightMm, amountText, terbilangText)
   ctx.fillRect(0, 0, w, h)
 
   const topHighlight = ctx.createLinearGradient(0, 0, 0, h * 0.3)
-  topHighlight.addColorStop(0, 'rgba(255, 255, 255, 0.22)')
+  topHighlight.addColorStop(0, 'rgba(255, 255, 255, 0.2)')
   topHighlight.addColorStop(1, 'rgba(255, 255, 255, 0)')
   ctx.fillStyle = topHighlight
   ctx.fillRect(0, 0, w, h * 0.3)
@@ -292,17 +292,32 @@ function buildTakeHomePayBannerPng(widthMm, heightMm, amountText, terbilangText)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
 
+  const maxTextW = w * 0.9
+
   ctx.fillStyle = 'rgba(240, 249, 255, 0.96)'
-  ctx.font = `700 ${Math.round(h * 0.18)}px Helvetica, Arial, sans-serif`
-  ctx.fillText('TAKE HOME PAY', w / 2, h * 0.25)
+  ctx.font = `700 ${Math.round(h * 0.16)}px Helvetica, Arial, sans-serif`
+  ctx.fillText('TAKE HOME PAY', w / 2, h * 0.22)
 
+  let amountPx = Math.round(h * 0.29)
+  ctx.font = `700 ${amountPx}px Helvetica, Arial, sans-serif`
+  while (ctx.measureText(amountText).width > maxTextW && amountPx > Math.round(h * 0.16)) {
+    amountPx -= 2
+    ctx.font = `700 ${amountPx}px Helvetica, Arial, sans-serif`
+  }
   ctx.fillStyle = '#ffffff'
-  ctx.font = `700 ${Math.round(h * 0.34)}px Helvetica, Arial, sans-serif`
-  ctx.fillText(amountText, w / 2, h * 0.56)
+  ctx.fillText(amountText, w / 2, h * 0.55)
 
+  let terbilangPx = Math.round(h * 0.135)
+  ctx.font = `italic ${terbilangPx}px Helvetica, Arial, sans-serif`
+  while (
+    ctx.measureText(terbilangText).width > maxTextW &&
+    terbilangPx > Math.round(h * 0.09)
+  ) {
+    terbilangPx -= 1
+    ctx.font = `italic ${terbilangPx}px Helvetica, Arial, sans-serif`
+  }
   ctx.fillStyle = 'rgba(240, 249, 255, 0.92)'
-  ctx.font = `italic ${Math.round(h * 0.145)}px Helvetica, Arial, sans-serif`
-  ctx.fillText(terbilangText, w / 2, h * 0.82)
+  ctx.fillText(terbilangText, w / 2, h * 0.83)
 
   return canvas.toDataURL('image/png')
 }
@@ -1002,19 +1017,21 @@ export default function Absen() {
       doc.text(':', rightColonX, 50)
       doc.text(String(emp.jabatan || '-'), rightValX, 50)
 
+      const rekeningText = emp.no_rekening ? `BCA - ${emp.no_rekening}` : 'BCA -'
       doc.text('No. Rekening', rightLabelX, 59)
       doc.text(':', rightColonX, 59)
-      doc.text(`BCA - ${emp.no_rekening || '-'}`, rightValX, 59)
+      doc.text(rekeningText, rightValX, 59)
 
-      // 3 Kolom kartu: top lip melengkung + band judul terang + garis pemisah tipis
-      const gap = 5
+      // 3 Kolom kartu: 1 baris per item, header center, tinggi proporsional
+      const gap = 4.5
       const colW = (pageW - margin * 2 - gap * 2) / 3
-      const cardTop = 73
-      const cardH = 112
+      const cardTop = 72
+      const cardH = 92
 
       const drawCard = (x, title, items, totalVal, lipRgb, headerBgRgb, totalBgRgb) => {
-        const headerH = 13.5
-        const lipH = 3.2
+        const headerH = 12.5
+        const lipH = 3.0
+        const padX = 3.8
 
         doc.setFillColor(248, 250, 252)
         doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'F')
@@ -1037,29 +1054,41 @@ export default function Absen() {
 
         doc.setTextColor(15, 23, 42)
         doc.setFont('helvetica', 'bold')
-        doc.setFontSize(8.2)
-        doc.text(title, x + 5, cardTop + lipH + 6.7)
+        doc.setFontSize(7.6)
+        doc.text(title, x + colW / 2, cardTop + lipH + 6.3, { align: 'center' })
 
-        doc.setFont('helvetica', 'normal')
-        doc.setFontSize(8.5)
-        let y = cardTop + 25
+        let y = cardTop + 21.5
         for (const [label, val] of items) {
+          doc.setFont('helvetica', 'normal')
+          doc.setFontSize(7.1)
+          const valW = doc.getTextWidth(val)
+          const maxLabelW = colW - padX * 2 - valW - 2.5
+          let labelSize = 7.1
+          doc.setFontSize(labelSize)
+          while (doc.getTextWidth(label) > maxLabelW && labelSize > 6.1) {
+            labelSize -= 0.2
+            doc.setFontSize(labelSize)
+          }
+
           doc.setTextColor(51, 65, 85)
-          doc.text(label, x + 5, y, { maxWidth: colW - 34 })
+          doc.text(label, x + padX, y)
+
+          doc.setFont('helvetica', 'normal')
+          doc.setFontSize(7.1)
           doc.setTextColor(15, 23, 42)
-          doc.text(val, x + colW - 5, y, { align: 'right' })
-          y += 11
+          doc.text(val, x + colW - padX, y, { align: 'right' })
+          y += 9.5
         }
 
-        const totalBarY = cardTop + cardH - 14
+        const totalBarY = cardTop + cardH - 12.5
         doc.setFillColor(totalBgRgb[0], totalBgRgb[1], totalBgRgb[2])
-        doc.roundedRect(x + 2, totalBarY, colW - 4, 12, 2, 2, 'F')
+        doc.roundedRect(x + 2, totalBarY, colW - 4, 10.5, 2, 2, 'F')
 
         doc.setFont('helvetica', 'bold')
-        doc.setFontSize(9)
+        doc.setFontSize(8.2)
         doc.setTextColor(15, 23, 42)
-        doc.text('Total', x + 5, totalBarY + 8)
-        doc.text(fmtRp(totalVal), x + colW - 5, totalBarY + 8, { align: 'right' })
+        doc.text('Total', x + padX, totalBarY + 7.1)
+        doc.text(fmtRp(totalVal), x + colW - padX, totalBarY + 7.1, { align: 'right' })
       }
 
       drawCard(
@@ -1085,7 +1114,7 @@ export default function Absen() {
           ['BPJS Kesehatan', fmtRp(subBpjsKesehatan)],
           ['BPJS Tenaga Kerja', fmtRp(subBpjsTk)],
           ['BPJS Kematian', fmtRp(subBpjsKematian)],
-          ['BPJS Kecelakaan Kerja', fmtRp(subBpjsJkk)],
+          ['BPJS JKK', fmtRp(subBpjsJkk)],
         ],
         totalSubsidi,
         [30, 64, 175],
@@ -1110,10 +1139,10 @@ export default function Absen() {
         [226, 232, 240]
       )
 
-      // Banner Take Home Pay: canvas gradasi halus dengan proporsi contoh awal
-      const bannerY = cardTop + cardH + 11
+      // Banner Take Home Pay lebih naik & ringkas
+      const bannerY = cardTop + cardH + 8
       const bannerW = pageW - margin * 2
-      const bannerH = 29
+      const bannerH = 25
       const bannerPng = buildTakeHomePayBannerPng(
         bannerW,
         bannerH,
@@ -1128,25 +1157,25 @@ export default function Absen() {
         doc.roundedRect(margin, bannerY, bannerW, bannerH, 4, 4, 'F')
         doc.setTextColor(255, 255, 255)
         doc.setFont('helvetica', 'bold')
-        doc.setFontSize(9)
-        doc.text('TAKE HOME PAY', pageW / 2, bannerY + 8, { align: 'center' })
-        doc.setFontSize(15)
-        doc.text(fmtRp(takeHomePay), pageW / 2, bannerY + 17.5, { align: 'center' })
+        doc.setFontSize(8.5)
+        doc.text('TAKE HOME PAY', pageW / 2, bannerY + 6.5, { align: 'center' })
+        doc.setFontSize(13.5)
+        doc.text(fmtRp(takeHomePay), pageW / 2, bannerY + 14.5, { align: 'center' })
         doc.setFont('helvetica', 'italic')
-        doc.setFontSize(8)
-        doc.text(terbilangRupiah(takeHomePay), pageW / 2, bannerY + 24.5, {
+        doc.setFontSize(7.5)
+        doc.text(terbilangRupiah(takeHomePay), pageW / 2, bannerY + 21, {
           align: 'center',
         })
       }
 
       // Footer
       doc.setFont('helvetica', 'normal')
-      doc.setFontSize(8)
+      doc.setFontSize(7.8)
       doc.setTextColor(100, 116, 139)
       doc.text(
         'Dokumen digital ini sah dan diterbitkan otomatis oleh sistem tanpa tanda tangan maupun cap basah; harap jaga kerahasiaan data.',
         pageW / 2,
-        bannerY + bannerH + 9,
+        bannerY + bannerH + 7.5,
         { align: 'center', maxWidth: pageW - margin * 2 }
       )
 
@@ -1377,7 +1406,9 @@ export default function Absen() {
             .format(new Date(r.pulang_at))
             .split(':')
           jamPulangDetik =
-            Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
+            Number(partsWib[0]) * 3600 +
+            Number(partsWib[1]) * 60 +
+            Number(partsWib[2] || 0)
         }
 
         const isEarlyOutRecord =
