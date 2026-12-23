@@ -1031,7 +1031,6 @@ export default function Absen() {
 
       const drawCard = (x, title, items, totalVal, lipRgb, headerBgRgb, totalBgRgb) => {
         const headerH = 11.5
-        const lipH = 2.8
         const padX = 3.8
         const amountGap = 3.2
         const minLabelRoom = 19.5
@@ -1039,13 +1038,9 @@ export default function Absen() {
         doc.setFillColor(248, 250, 252)
         doc.roundedRect(x, cardTop, colW, cardH, 3, 3, 'F')
 
-        doc.setFillColor(lipRgb[0], lipRgb[1], lipRgb[2])
-        doc.setDrawColor(lipRgb[0], lipRgb[1], lipRgb[2])
-        doc.setLineWidth(0.35)
-        doc.roundedRect(x, cardTop, colW, lipH + 2, 3, 3, 'FD')
-
         doc.setFillColor(headerBgRgb[0], headerBgRgb[1], headerBgRgb[2])
-        doc.rect(x, cardTop + lipH, colW, headerH - lipH, 'F')
+        doc.roundedRect(x, cardTop, colW, headerH + 2, 3, 3, 'F')
+        doc.rect(x, cardTop + 4, colW, headerH - 4, 'F')
 
         doc.setDrawColor(203, 213, 225)
         doc.setLineWidth(0.35)
@@ -1058,7 +1053,7 @@ export default function Absen() {
         doc.setTextColor(15, 23, 42)
         doc.setFont('helvetica', 'bold')
         doc.setFontSize(7.5)
-        doc.text(title, x + colW / 2, cardTop + lipH + 5.7, { align: 'center' })
+        doc.text(title, x + colW / 2, cardTop + 7.6, { align: 'center' })
 
         let numFontSize = 7.0
         doc.setFont('helvetica', 'normal')
