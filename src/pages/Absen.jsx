@@ -1653,6 +1653,11 @@ export default function Absen() {
         ? '-'
         : String(Math.max(0, baseSisaCuti - totalCuti))
 
+      const cabangHeader =
+        selectedBranch?.nama ||
+        merged.find((r) => r.branches?.nama)?.branches?.nama ||
+        '-'
+
       bodyRows.push([
         'TOTAL',
         '',
@@ -1683,7 +1688,8 @@ export default function Absen() {
 
       const leftItems = [
         { label: 'Nama', value: emp.nama || '-', y: 18 },
-        { label: 'Periode', value: formatNamaBulan(selectedMonth), y: 22.5 },
+        { label: 'NIP', value: emp.nip || '-', y: 22.5 },
+        { label: 'Cabang', value: cabangHeader, y: 27 },
       ]
       leftItems.forEach((item) => {
         doc.text(item.label, 14, item.y)
@@ -1692,22 +1698,23 @@ export default function Absen() {
       })
 
       const rightItems = [
-        { label: 'Sisa Cuti', value: sisaCutiPdf, y: 18 },
+        { label: 'Periode', value: formatNamaBulan(selectedMonth), y: 18 },
+        { label: 'Sisa Cuti', value: sisaCutiPdf, y: 22.5 },
         {
           label: 'Total Potongan',
           value: `Rp ${totalKeseluruhanPotongan.toLocaleString('id-ID')}`,
-          y: 22.5,
+          y: 27,
         },
       ]
       rightItems.forEach((item) => {
         doc.text(item.label, 145, item.y)
         doc.text(':', 175, item.y)
-        doc.text(item.value, 178, item.y)
+        doc.text(String(item.value), 178, item.y)
       })
 
       const runAutoTable = typeof autoTable === 'function' ? autoTable : doc.autoTable
       runAutoTable(doc, {
-        startY: 32,
+        startY: 36,
         theme: 'grid',
         styles: {
           fontSize: 7.5,
