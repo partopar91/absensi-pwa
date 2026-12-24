@@ -25,10 +25,10 @@ function isUuidString(val) {
 }
 
 const borderStyle = {
-  top: { style: 'thin', color: { rgb: '000000' } },
-  bottom: { style: 'thin', color: { rgb: '000000' } },
-  left: { style: 'thin', color: { rgb: '000000' } },
-  right: { style: 'thin', color: { rgb: '000000' } },
+  top: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  right: { style: 'thin', color: { rgb: 'CBD5E1' } },
 }
 
 function applyBorders(ws) {
@@ -53,7 +53,12 @@ function applyBorders(ws) {
         },
         font: {
           bold: r < 2,
+          color: { rgb: r < 2 ? '0F172A' : '1E293B' },
         },
+        fill:
+          r < 2
+            ? { fgColor: { rgb: 'F1F5F9' } }
+            : ws[addr].s?.fill || undefined,
       }
       if (isNum) {
         ws[addr].z = '#,##0'
@@ -193,19 +198,28 @@ function buildHolidayMap(holidays = [], branchId = '') {
 function getDayCategory(isoDate, holidayMap, workingDays = [1, 2, 3, 4, 5]) {
   const holiday = holidayMap.get(isoDate)
   if (holiday?.kind === 'weekend_override') {
-    return { type: 'workday', label: holiday.label }
+    return { type: 'workday', label: holiday.label, markerKind: 'override' }
   }
   if (holiday) {
-    return { type: 'holiday', label: holiday.label }
+    const lowerLabel = String(holiday.label || '').toLowerCase()
+    const isJointLeave =
+      String(holiday.kind || '').toLowerCase() === 'joint_leave' ||
+      lowerLabel.includes('cuti bersama')
+    return {
+      type: 'holiday',
+      label: holiday.label,
+      markerKind: isJointLeave ? 'joint_leave' : 'holiday',
+    }
   }
   const dayOfWeek = new Date(`${isoDate}T00:00:00Z`).getUTCDay()
   if (!workingDays.includes(dayOfWeek)) {
     return {
       type: 'weekend',
       label: dayOfWeek === 0 ? 'Libur Minggu' : 'Libur Sabtu',
+      markerKind: dayOfWeek === 0 ? 'sunday' : 'saturday',
     }
   }
-  return { type: 'workday', label: '' }
+  return { type: 'workday', label: '', markerKind: '' }
 }
 
 function findEmployeeByKey(keyVal, empList) {
@@ -261,70 +275,122 @@ function formatHariKerjaSummary(val) {
   return `${formatted} hari`
 }
 
+function getMarkerCellStyle(markerKind, markerLabel = '') {
+  const kind = String(markerKind || '').toLowerCase()
+  const label = String(markerLabel || '').toLowerCase()
+
+  if (kind === 'saturday' || label.includes('libur sabtu')) {
+    return {
+      textAlign: 'center',
+      fontWeight: 600,
+      color: '#334155',
+      backgroundColor: '#F1F5F9',
+      borderLeft: '4px solid #64748B',
+      borderTop: '1px solid #CBD5E1',
+      borderBottom: '1px solid #CBD5E1',
+    }
+  }
+
+  if (kind === 'sunday' || label.includes('libur minggu')) {
+    return {
+      textAlign: 'center',
+      fontWeight: 600,
+      color: '#3730A3',
+      backgroundColor: '#EEF2FF',
+      borderLeft: '4px solid #6366F1',
+      borderTop: '1px solid #C7D2FE',
+      borderBottom: '1px solid #C7D2FE',
+    }
+  }
+
+  if (kind === 'joint_leave' || label.includes('cuti bersama')) {
+    return {
+      textAlign: 'center',
+      fontWeight: 600,
+      color: '#92400E',
+      backgroundColor: '#FFFBEB',
+      borderLeft: '4px solid #D97706',
+      borderTop: '1px solid #FDE68A',
+      borderBottom: '1px solid #FDE68A',
+    }
+  }
+
+  return {
+    textAlign: 'center',
+    fontWeight: 600,
+    color: '#991B1B',
+    backgroundColor: '#FEF2F2',
+    borderLeft: '4px solid #DC2626',
+    borderTop: '1px solid #FECACA',
+    borderBottom: '1px solid #FECACA',
+  }
+}
+
 function getStatusCellStyle(statusText) {
   const clean = String(statusText || '').trim().toLowerCase()
-  if (clean === 'terlambat acc') {
+
+  if (clean === 'terlambat acc' || clean === 'pulang cepat acc') {
     return {
       fontWeight: 600,
-      color: 'green',
-      backgroundColor: '#f0fdf4',
-      border: '1px solid #86efac',
+      color: '#166534',
+      backgroundColor: '#DCFCE7',
+      border: '1px solid #86EFAC',
     }
   }
   if (clean === 'terlambat') {
     return {
       fontWeight: 600,
-      color: 'crimson',
-      backgroundColor: '#fef2f2',
-      border: '1px solid #f87171',
+      color: '#991B1B',
+      backgroundColor: '#FEE2E2',
+      border: '1px solid #EF4444',
     }
   }
   if (clean === 'alfa' || clean === 'alfa (auto)') {
     return {
       fontWeight: 700,
-      color: '#991b1b',
-      backgroundColor: '#fee2e2',
-      border: '1px solid #fca5a5',
+      color: '#831843',
+      backgroundColor: '#FCE7F3',
+      border: '1px solid #DB2777',
     }
   }
   if (clean === 'warning') {
     return {
       fontWeight: 600,
-      color: '#d97706',
-      backgroundColor: '#fffbeb',
-      border: '1px solid #fbbf24',
+      color: '#854D0E',
+      backgroundColor: '#FEF9C3',
+      border: '1px solid #EAB308',
     }
   }
   if (clean === 'lupa absen') {
     return {
       fontWeight: 600,
-      color: '#7c3aed',
-      backgroundColor: '#f5f3ff',
-      border: '1px solid #a78bfa',
+      color: '#5B21B6',
+      backgroundColor: '#EDE9FE',
+      border: '1px solid #8B5CF6',
     }
   }
-  if (clean === 'pulang cepat' || clean === 'pulang cepat acc') {
+  if (clean === 'pulang cepat') {
     return {
       fontWeight: 600,
-      color: clean === 'pulang cepat acc' ? 'green' : '#1d4ed8',
-      backgroundColor: clean === 'pulang cepat acc' ? '#f0fdf4' : '#eff6ff',
-      border: '1px solid #60a5fa',
+      color: '#075985',
+      backgroundColor: '#E0F2FE',
+      border: '1px solid #0284C7',
     }
   }
   if (clean === 'tidak absen') {
     return {
       fontWeight: 600,
-      color: '#9a3412',
-      backgroundColor: '#fff7ed',
-      border: '1px solid #fb923c',
+      color: '#9A3412',
+      backgroundColor: '#FFEDD5',
+      border: '1px solid #F97316',
     }
   }
   if (clean === 'lapangan' || clean === 'lapangan acc') {
     return {
       fontWeight: 600,
-      color: '#0f766e',
-      backgroundColor: '#f0fdfa',
-      border: '1px solid #5eead4',
+      color: clean === 'lapangan acc' ? '#166534' : '#0F766E',
+      backgroundColor: clean === 'lapangan acc' ? '#DCFCE7' : '#CCFBF1',
+      border: clean === 'lapangan acc' ? '1px solid #86EFAC' : '1px solid #2DD4BF',
     }
   }
   return {}
@@ -347,7 +413,6 @@ export default function AdminRekap() {
   const [savingId, setSavingId] = useState(null)
   const [errMsg, setErrMsg] = useState('')
 
-  // Filter drop list: Hari - Bulan - Tahun - Cabang - Nama Karyawan
   const [selectedDay, setSelectedDay] = useState('ALL')
   const [selectedMonth, setSelectedMonth] = useState('ALL')
   const [selectedYear, setSelectedYear] = useState('ALL')
@@ -962,6 +1027,7 @@ export default function AdminRekap() {
         canApproveDb: !r._isSyntheticLeave,
         isSyntheticAlfa: false,
         isMarker: false,
+        markerKind: '',
         excludeFromAggregation: false,
         bulanYm,
         tahunStr,
@@ -1008,7 +1074,6 @@ export default function AdminRekap() {
       }
     })
 
-    // Gap-filling hari kerja & blok merah libur hanya aktif saat Tahun dan Bulan dipilih
     if (selectedYear === 'ALL' || selectedMonth === 'ALL') {
       return mappedRows
     }
@@ -1094,6 +1159,7 @@ export default function AdminRekap() {
             canApproveDb: false,
             isSyntheticAlfa: true,
             isMarker: false,
+            markerKind: '',
             excludeFromAggregation: false,
             bulanYm: `${selectedYear}-${selectedMonth}`,
             tahunStr: selectedYear,
@@ -1151,6 +1217,7 @@ export default function AdminRekap() {
         filledRows.push({
           id: `marker-${isoDate}`,
           isMarker: true,
+          markerKind: cat.markerKind,
           excludeFromAggregation: true,
           bulanYm: `${selectedYear}-${selectedMonth}`,
           tahunStr: selectedYear,
@@ -1739,12 +1806,29 @@ export default function AdminRekap() {
     navigate('/login', { replace: true })
   }
 
-  const thHarianStyle = { padding: '4px 6px' }
-  const tdHarianStyle = { padding: '4px 6px' }
-  const accBtnStyle = { padding: '1px 6px', fontSize: 11.5 }
+  const thHarianStyle = {
+    padding: '5px 7px',
+    backgroundColor: '#F8FAFC',
+    color: '#0F172A',
+    borderColor: '#CBD5E1',
+  }
+  const tdHarianStyle = {
+    padding: '4px 7px',
+    borderColor: '#E2E8F0',
+    color: '#1E293B',
+  }
+  const accBtnStyle = {
+    padding: '1px 6px',
+    fontSize: 11.5,
+    borderRadius: 4,
+    border: '1px solid #CBD5E1',
+    backgroundColor: '#FFFFFF',
+    color: '#0F172A',
+    cursor: 'pointer',
+  }
 
   return (
-    <div style={{ maxWidth: 1850, margin: '0 auto', padding: 16 }}>
+    <div style={{ maxWidth: 1850, margin: '0 auto', padding: 16, color: '#0F172A' }}>
       <div
         style={{
           display: 'flex',
@@ -1753,11 +1837,17 @@ export default function AdminRekap() {
         }}
       >
         <h2 style={{ margin: 0 }}>Dashboard Admin - Rekap Absensi</h2>
-        <button onClick={handleLogout}>Keluar</button>
+        <button onClick={handleLogout} style={accBtnStyle}>
+          Keluar
+        </button>
       </div>
 
-      {loading && <p>Memuat data...</p>}
-      {errMsg && <p style={{ color: 'crimson', fontWeight: 600 }}>{errMsg}</p>}
+      {loading && <p style={{ color: '#475569' }}>Memuat data...</p>}
+      {errMsg && (
+        <p style={{ color: '#991B1B', backgroundColor: '#FEF2F2', padding: '6px 10px', borderRadius: 6, fontWeight: 600 }}>
+          {errMsg}
+        </p>
+      )}
 
       <div style={{ display: 'flex', gap: 8, margin: '14px 0', flexWrap: 'wrap' }}>
         <button onClick={() => setMode('harian')} disabled={mode === 'harian'}>
@@ -1785,7 +1875,8 @@ export default function AdminRekap() {
             alignItems: 'center',
             marginBottom: 12,
             padding: 10,
-            border: '1px solid #d1d5db',
+            backgroundColor: '#F8FAFC',
+            border: '1px solid #CBD5E1',
             borderRadius: 6,
           }}
         >
@@ -1897,8 +1988,8 @@ export default function AdminRekap() {
               <span
                 style={{
                   padding: '6px 12px',
-                  backgroundColor: '#f1f5f9',
-                  border: '1px solid #cbd5e1',
+                  backgroundColor: '#F1F5F9',
+                  border: '1px solid #CBD5E1',
                   borderRadius: 4,
                   fontWeight: 700,
                 }}
@@ -1916,9 +2007,11 @@ export default function AdminRekap() {
             border="1"
             style={{
               borderCollapse: 'collapse',
+              borderColor: '#CBD5E1',
               width: '100%',
               whiteSpace: 'nowrap',
               fontSize: 12.5,
+              backgroundColor: '#FFFFFF',
             }}
           >
             <thead>
@@ -1977,10 +2070,7 @@ export default function AdminRekap() {
                           colSpan={isAdmin1 ? 26 : 20}
                           style={{
                             ...tdHarianStyle,
-                            textAlign: 'center',
-                            fontWeight: 600,
-                            color: '#991b1b',
-                            backgroundColor: '#fee2e2',
+                            ...getMarkerCellStyle(r.markerKind, r.markerLabel),
                           }}
                         >
                           {r.markerLabel}
@@ -1994,8 +2084,8 @@ export default function AdminRekap() {
                       key={r.id}
                       style={
                         r.isSyntheticAlfa
-                          ? { backgroundColor: '#fff5f5' }
-                          : undefined
+                          ? { backgroundColor: '#FDF2F8' }
+                          : { backgroundColor: '#FFFFFF' }
                       }
                     >
                       <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
@@ -2296,16 +2386,22 @@ export default function AdminRekap() {
           <table
             border="1"
             cellPadding="6"
-            style={{ borderCollapse: 'collapse', width: '100%', whiteSpace: 'nowrap' }}
+            style={{
+              borderCollapse: 'collapse',
+              borderColor: '#CBD5E1',
+              width: '100%',
+              whiteSpace: 'nowrap',
+              backgroundColor: '#FFFFFF',
+            }}
           >
             <thead>
-              <tr>
+              <tr style={{ backgroundColor: '#F8FAFC' }}>
                 <th rowSpan="2">Bulan</th>
                 <th colSpan="4">Masuk</th>
                 <th colSpan="3">Pulang</th>
                 <th colSpan="4">Ijin</th>
               </tr>
-              <tr>
+              <tr style={{ backgroundColor: '#F8FAFC' }}>
                 <th>Warning</th>
                 <th>Terlambat</th>
                 <th>Lupa absen</th>
@@ -2344,7 +2440,7 @@ export default function AdminRekap() {
                       <td style={{ textAlign: 'center' }}>{blankIfZero(row.cuti)}</td>
                     </tr>
                   ))}
-                  <tr style={{ fontWeight: 700, backgroundColor: '#f8fafc' }}>
+                  <tr style={{ fontWeight: 700, backgroundColor: '#F1F5F9' }}>
                     <td style={{ textAlign: 'center' }}>Total</td>
                     <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.warning)}</td>
                     <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.terlambat)}</td>
@@ -2358,7 +2454,7 @@ export default function AdminRekap() {
                     <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.tidakMasuk)}</td>
                     <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.cuti)}</td>
                   </tr>
-                  <tr style={{ fontWeight: 600, backgroundColor: '#f8fafc' }}>
+                  <tr style={{ fontWeight: 600, backgroundColor: '#F8FAFC' }}>
                     <td style={{ textAlign: 'center' }}>Average /hari</td>
                     <td style={{ textAlign: 'center' }}>
                       {bulananSummary.avgPerHari.warning}
@@ -2406,10 +2502,16 @@ export default function AdminRekap() {
           <table
             border="1"
             cellPadding="6"
-            style={{ borderCollapse: 'collapse', width: '100%', whiteSpace: 'nowrap' }}
+            style={{
+              borderCollapse: 'collapse',
+              borderColor: '#CBD5E1',
+              width: '100%',
+              whiteSpace: 'nowrap',
+              backgroundColor: '#FFFFFF',
+            }}
           >
             <thead>
-              <tr>
+              <tr style={{ backgroundColor: '#F8FAFC' }}>
                 <th rowSpan="2">NIP</th>
                 <th rowSpan="2">Nama Karyawan</th>
                 <th rowSpan="2">Cabang</th>
@@ -2418,7 +2520,7 @@ export default function AdminRekap() {
                 <th colSpan="4">Ijin</th>
                 <th rowSpan="2">Total Catatan</th>
               </tr>
-              <tr>
+              <tr style={{ backgroundColor: '#F8FAFC' }}>
                 <th>Warning</th>
                 <th>Terlambat</th>
                 <th>Lupa Absen</th>

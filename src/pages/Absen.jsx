@@ -14,10 +14,10 @@ const fieldStyle = {
 }
 
 const PDF_MARKER_THEME = {
-  saturday: { fill: [241, 245, 249], text: [51, 65, 85], accent: [100, 116, 139] },
-  sunday: { fill: [238, 242, 255], text: [55, 48, 163], accent: [99, 102, 241] },
-  joint_leave: { fill: [255, 251, 235], text: [146, 64, 14], accent: [217, 119, 6] },
-  holiday: { fill: [254, 242, 242], text: [153, 27, 27], accent: [220, 38, 38] },
+  saturday: { fill: [241, 245, 249], text: [51, 65, 85] },
+  sunday: { fill: [238, 242, 255], text: [55, 48, 163] },
+  joint_leave: { fill: [255, 251, 235], text: [146, 64, 14] },
+  holiday: { fill: [254, 242, 242], text: [153, 27, 27] },
 }
 
 const PDF_STATUS_THEME = {
@@ -1811,14 +1811,6 @@ export default function Absen() {
               data.cell.styles.fontStyle = 'bold'
             }
           }
-        },
-        didDrawCell(data) {
-          if (data.section !== 'body' || data.column.index !== 0) return
-          const markerKind = markerRowMeta.get(data.row.index)
-          if (!markerKind) return
-          const theme = PDF_MARKER_THEME[markerKind] || PDF_MARKER_THEME.holiday
-          doc.setFillColor(theme.accent[0], theme.accent[1], theme.accent[2])
-          doc.rect(data.cell.x, data.cell.y, 1.5, data.cell.height, 'F')
         },
       })
 
