@@ -863,6 +863,8 @@ export default function Absen() {
         { data: attData, error: attErr },
         { data: lvData, error: lvErr },
         { data: setData },
+        { data: bpjsKes },
+        { data: bpjsTk },
       ] = await Promise.all([
         sb
           .from('attendance')
@@ -873,6 +875,16 @@ export default function Absen() {
           .order('tanggal', { ascending: true }),
         sb.from('leaves').select('*').in('employee_id', idCandidates),
         sb.from('settings').select('out_from').maybeSingle(),
+        sb
+          .from('employee_bpjs_kesehatan')
+          .select('no_bpjs_kesehatan')
+          .eq('employee_id', emp.id)
+          .maybeSingle(),
+        sb
+          .from('employee_bpjs_tk')
+          .select('no_bpjs_tk')
+          .eq('employee_id', emp.id)
+          .maybeSingle(),
       ])
 
       if (attErr || lvErr) {
@@ -1017,20 +1029,21 @@ export default function Absen() {
       const subBpjsPensiun = 0
       const subBpjsKesehatan = 0
       const subBpjsTk = 0
-      const subBpjsKematian = 0
-      const subBpjsJkk = 0
-      const totalSubsidi =
-        subBpjsPensiun + subBpjsKesehatan + subBpjsTk + subBpjsKematian + subBpjsJkk
+      const totalSubsidi = subBpjsPensiun + subBpjsKesehatan + subBpjsTk
 
       const potBpjsPensiun = 0
       const potBpjsKesehatan = 0
       const potBpjsTk = 0
+      const potBpjsKematian = 0
+      const potBpjsJkk = 0
       const pinjamanKaryawan = 0
       const pph21 = 0
       const totalPotonganNetto =
         potBpjsPensiun +
         potBpjsKesehatan +
         potBpjsTk +
+        potBpjsKematian +
+        potBpjsJkk +
         potonganAbsensi +
         pinjamanKaryawan +
         pph21
@@ -1093,6 +1106,9 @@ export default function Absen() {
           : `BCA - ${emp.no_rekening}`
         : 'BCA -'
 
+      const noBpjsKes = bpjsKes?.no_bpjs_kesehatan || emp.no_bpjs_kesehatan || '-'
+      const noBpjsTk = bpjsTk?.no_bpjs_tk || emp.no_bpjs_tk || '-'
+
       const leftRows = [
         ['Nama', emp.nama || '-'],
         ['NIP', emp.nip || '-'],
@@ -1102,22 +1118,22 @@ export default function Absen() {
       const rightRows = [
         ['No. Rekening', rekeningSlip],
         ['NPWP', emp.npwp || '-'],
-        ['No. BPJS Kesehatan', emp.no_bpjs_kesehatan || '-'],
-        ['No. BPJS Tenaga Kerja', emp.no_bpjs_tk || '-'],
+        ['No. BPJS Kesehatan', noBpjsKes],
+        ['No. BPJS Tenaga Kerja', noBpjsTk],
       ]
 
-      const rowStep = 5.6
+      const infoRowStep = 5.6
       const firstRowY = infoTop + 6.2
 
       leftRows.forEach(([label, val], idx) => {
-        const y = firstRowY + idx * rowStep
+        const y = firstRowY + idx * infoRowStep
         doc.text(label, leftLabelX, y)
         doc.text(':', leftColonX, y)
         doc.text(String(val), leftValX, y)
       })
 
       rightRows.forEach(([label, val], idx) => {
-        const y = firstRowY + idx * rowStep
+        const y = firstRowY + idx * infoRowStep
         doc.text(label, rightLabelX, y)
         doc.text(':', rightColonX, y)
         doc.text(String(val), rightValX, y)
@@ -1126,10 +1142,10 @@ export default function Absen() {
       const gap = 4.5
       const colW = (pageW - margin * 2 - gap * 2) / 3
       const cardTop = 72.5
-      const cardH = 62
+      const cardH = 72
 
       const drawCard = (x, title, items, totalVal, _lipRgb, headerBgRgb, totalBgRgb) => {
-        const headerH = 11.5
+        const headerH = 10.5
         const r = 3
         const padX = 3.8
         const amountGap = 3.2
@@ -1153,7 +1169,7 @@ export default function Absen() {
         doc.setTextColor(15, 23, 42)
         doc.setFont('helvetica', 'bold')
         doc.setFontSize(7.5)
-        doc.text(title, x + colW / 2, cardTop + 7.6, { align: 'center' })
+        doc.text(title, x + colW / 2, cardTop + 6.9, { align: 'center' })
 
         let numFontSize = 7.0
         doc.setFont('helvetica', 'normal')
@@ -1181,7 +1197,8 @@ export default function Absen() {
           x + colW - padX - effectiveNumW - amountGap - rpW
         )
 
-        let y = cardTop + 17.5
+        let y = cardTop + 16
+        const rowStep = 4.9
         for (const [label, numVal] of items) {
           doc.setFont('helvetica', 'normal')
           const maxLabelW = rpColX - (x + padX) - 1.5
@@ -1200,7 +1217,7 @@ export default function Absen() {
           doc.setTextColor(15, 23, 42)
           doc.text('Rp', rpColX, y)
           doc.text(fmtNum(numVal), x + colW - padX, y, { align: 'right' })
-          y += 5.5
+          y += rowStep
         }
 
         const totalBarY = cardTop + cardH - 10.5
@@ -1238,8 +1255,6 @@ export default function Absen() {
           ['BPJS Pensiun', subBpjsPensiun],
           ['BPJS Kesehatan', subBpjsKesehatan],
           ['BPJS Tenaga Kerja', subBpjsTk],
-          ['BPJS Kematian', subBpjsKematian],
-          ['BPJS JKK', subBpjsJkk],
         ],
         totalSubsidi,
         [30, 64, 175],
@@ -1254,6 +1269,8 @@ export default function Absen() {
           ['BPJS Pensiun', potBpjsPensiun],
           ['BPJS Kesehatan', potBpjsKesehatan],
           ['BPJS Tenaga Kerja', potBpjsTk],
+          ['BPJS Kematian', potBpjsKematian],
+          ['BPJS JKK', potBpjsJkk],
           ['Potongan Absensi', potonganAbsensi],
           ['Pinjaman Karyawan', pinjamanKaryawan],
           ['PPh 21', pph21],
@@ -1570,7 +1587,7 @@ export default function Absen() {
           isNoOutRecord &&
           (noOutApprovalLower === 'disetujui' ||
             noOutStatusLower === 'tidak absen sore acc')
-        const isUnapprovedNoOut = isNoOutRecord && !isApprovedNoOut
+        const isUnapprovedNoOut = tidakAbsenSore && !isApprovedNoOut
 
         let statusMasuk = ''
         if (r.masuk_at) {
