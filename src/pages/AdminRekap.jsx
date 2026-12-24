@@ -1130,6 +1130,19 @@ export default function AdminRekap() {
       )
       filledRows.push(...dayExisting)
 
+      const dayMatchingFilter = dayExisting.filter((r) => {
+        if (selectedBranch !== 'ALL' && String(r.cabang).trim() !== selectedBranch) {
+          return false
+        }
+        if (
+          selectedEmployee !== 'ALL' &&
+          String(r.pegawai).trim() !== selectedEmployee
+        ) {
+          return false
+        }
+        return true
+      })
+
       let addedAlfa = false
       if (cat.type === 'workday' && isoDate <= todayWibIso) {
         for (const emp of activeEmployees) {
@@ -1209,8 +1222,7 @@ export default function AdminRekap() {
       }
 
       if (
-        selectedEmployee === 'ALL' &&
-        dayExisting.length === 0 &&
+        dayMatchingFilter.length === 0 &&
         !addedAlfa &&
         (cat.type === 'weekend' || cat.type === 'holiday')
       ) {
