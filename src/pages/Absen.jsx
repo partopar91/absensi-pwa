@@ -13,6 +13,24 @@ const fieldStyle = {
   boxSizing: 'border-box',
 }
 
+const PDF_MARKER_THEME = {
+  saturday: { fill: [241, 245, 249], text: [51, 65, 85], accent: [100, 116, 139] },
+  sunday: { fill: [238, 242, 255], text: [55, 48, 163], accent: [99, 102, 241] },
+  joint_leave: { fill: [255, 251, 235], text: [146, 64, 14], accent: [217, 119, 6] },
+  holiday: { fill: [254, 242, 242], text: [153, 27, 27], accent: [220, 38, 38] },
+}
+
+const PDF_STATUS_THEME = {
+  warning: { fill: [254, 249, 195], text: [133, 77, 14] },
+  late: { fill: [254, 226, 226], text: [153, 27, 27] },
+  alfa: { fill: [252, 231, 243], text: [131, 24, 67] },
+  forgot: { fill: [237, 233, 254], text: [91, 33, 182] },
+  early: { fill: [224, 242, 254], text: [7, 89, 133] },
+  missing: { fill: [255, 237, 213], text: [154, 52, 18] },
+  field: { fill: [204, 251, 241], text: [15, 118, 110] },
+  acc: { fill: [220, 252, 231], text: [22, 101, 52] },
+}
+
 function cardSurfaceStyle({
   isDark,
   lightBorder,
@@ -75,7 +93,9 @@ function bevelButtonStyle({
       ...(minHeight ? { minHeight } : {}),
       padding,
       borderRadius,
-      border: disabled ? '1px solid #cbd5e1' : `1px solid ${isDark ? darkBorder : lightBorder}`,
+      border: disabled
+        ? '1px solid #cbd5e1'
+        : `1px solid ${isDark ? darkBorder : lightBorder}`,
       background: disabled
         ? isDark
           ? '#1f2937'
@@ -173,6 +193,56 @@ function enumerateDatesInclusive(tglMulaiStr, tglSelesaiStr) {
   return dates
 }
 
+function buildHolidayMapForPdf(holidays = [], branchId = '') {
+  const map = new Map()
+  for (const row of holidays) {
+    if (
+      row?.branch_id &&
+      branchId &&
+      String(row.branch_id) !== String(branchId)
+    ) {
+      continue
+    }
+    const startIso = toIsoDateOnly(row?.start_date)
+    const endIso = toIsoDateOnly(row?.end_date || row?.start_date)
+    if (!startIso || !endIso) continue
+
+    for (const dt of enumerateDatesInclusive(startIso, endIso)) {
+      const label = row?.label || 'Libur Nasional'
+      const lower = label.toLowerCase()
+      const prev = map.get(dt)
+      const kind =
+        String(row?.kind || '').toLowerCase() === 'joint_leave' ||
+        lower.includes('cuti bersama')
+          ? 'joint_leave'
+          : row?.kind || 'holiday'
+      map.set(dt, {
+        label: prev ? `${prev.label}; ${label}` : label,
+        kind,
+      })
+    }
+  }
+  return map
+}
+
+function getPdfDayCategory(isoDate, holidayMap) {
+  const holiday = holidayMap.get(isoDate)
+  if (holiday?.kind === 'weekend_override') {
+    return { type: 'workday', label: holiday.label, kind: '' }
+  }
+  if (holiday) {
+    return { type: 'holiday', label: holiday.label, kind: holiday.kind }
+  }
+  const dayOfWeek = new Date(`${isoDate}T00:00:00Z`).getUTCDay()
+  if (dayOfWeek === 6) {
+    return { type: 'weekend', label: 'Libur Sabtu', kind: 'saturday' }
+  }
+  if (dayOfWeek === 0) {
+    return { type: 'weekend', label: 'Libur Minggu', kind: 'sunday' }
+  }
+  return { type: 'workday', label: '', kind: '' }
+}
+
 function getLeaveEntryDates(leaveRow) {
   if (leaveRow?.tanggal) {
     const iso = toIsoDateOnly(leaveRow.tanggal)
@@ -236,7 +306,7 @@ function terbilangRupiah(num) {
   function spell(x) {
     if (x < 12) return satuan[x]
     if (x < 20) return `${spell(x - 10)} Belas`
-    if (x < 100) return `${spell(Math.floor(x / 10))} Puluh ${spell(x % 10)}`.trim()
+    if (x < 100) return `${satuan[Math.floor(x / 10)]} Puluh ${spell(x % 10)}`.trim()
     if (x < 200) return `Seratus ${spell(x - 100)}`.trim()
     if (x < 1000) return `${satuan[Math.floor(x / 100)]} Ratus ${spell(x % 100)}`.trim()
     if (x < 2000) return `Seribu ${spell(x - 1000)}`.trim()
@@ -416,12 +486,10 @@ export default function Absen() {
   const [branchId, setBranchId] = useState('')
   const [note, setNote] = useState('')
 
-  // GPS otomatis + reverse geocoding alamat untuk Absensi Lapangan
   const [gpsCoords, setGpsCoords] = useState(null)
   const [gpsAddress, setGpsAddress] = useState('')
   const [gpsStatus, setGpsStatus] = useState('Mencari lokasi GPS...')
 
-  // Mode simulasi untuk uji coba lintas hari, bulan, tahun, dan jam
   const [simEnabled, setSimEnabled] = useState(false)
   const [simDateTime, setSimDateTime] = useState('2026-12-14T08:15')
 
@@ -436,7 +504,6 @@ export default function Absen() {
     tanggal_selesai: '',
   })
 
-  // State untuk download rekap harian & slip gaji PDF per bulan
   const currentMonthDefault = useMemo(() => {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Asia/Jakarta',
@@ -453,7 +520,7 @@ export default function Absen() {
   const [statusMsg, setStatusMsg] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
   const [submitting, setSubmitting] = useState(false)
-  const [activeKind, setActiveKind] = useState('') // 'in' | 'out' | 'field_in' | 'field_out'
+  const [activeKind, setActiveKind] = useState('')
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return
@@ -464,7 +531,6 @@ export default function Absen() {
     return () => mq.removeEventListener('change', onChange)
   }, [])
 
-  // Deteksi lokasi GPS real + reverse geocoding nama jalan, desa, kecamatan, kabupaten
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGpsStatus('GPS tidak didukung perangkat ini')
@@ -687,11 +753,11 @@ export default function Absen() {
       })
 
       if (isField) {
-        if (kind === 'in') {
-          setStatusMsg('Absen masuk Lapangan berhasil.')
-        } else {
-          setStatusMsg('Absen pulang Lapangan berhasil.')
-        }
+        setStatusMsg(
+          kind === 'in'
+            ? 'Absen masuk Lapangan berhasil.'
+            : 'Absen pulang Lapangan berhasil.'
+        )
       } else if (kind === 'in') {
         let baseMsg = 'Absen masuk berhasil. Tepat waktu.'
         if (res?.status === 'Warning') {
@@ -708,7 +774,9 @@ export default function Absen() {
       } else {
         const isEarly = Boolean(res?.early_out)
         const isForgotIn = res?.status === 'Lupa Absen'
-        const baseOutMsg = isEarly ? 'Absen pulang cepat berhasil' : 'Absen pulang berhasil.'
+        const baseOutMsg = isEarly
+          ? 'Absen pulang cepat berhasil'
+          : 'Absen pulang berhasil.'
 
         if (isForgotIn) {
           setStatusMsg(`${baseOutMsg}\nLupa absen pagi`)
@@ -785,7 +853,6 @@ export default function Absen() {
         new Set([emp.id, emp.auth_user_id].filter(Boolean))
       )
 
-      // Potongan absensi diambil dari bulan sebelumnya (mis. Desember -> November)
       const prevMonthYm = getPreviousMonthYm(selectedSlipMonth)
       const [pYear, pMonth] = prevMonthYm.split('-')
       const pLastDay = new Date(Number(pYear), Number(pMonth), 0).getDate()
@@ -941,7 +1008,6 @@ export default function Absen() {
         if (isFieldOut && !isApprovedFieldOut) potonganAbsensi += 5000
       }
 
-      // Komponen sementara (menunggu integrasi data gaji/payroll)
       const gajiPokok = 0
       const tunjanganJabatan = 0
       const tunjanganHadir = 0
@@ -977,7 +1043,6 @@ export default function Absen() {
       const pageW = doc.internal.pageSize.getWidth()
       const margin = 14
 
-      // Header perusahaan & judul Slip Gaji
       doc.setFillColor(14, 165, 233)
       doc.circle(margin + 9, 22, 9, 'F')
       doc.setFillColor(255, 255, 255)
@@ -1002,7 +1067,6 @@ export default function Absen() {
       doc.setLineWidth(1)
       doc.line(margin, 35, pageW - margin, 35)
 
-      // Box identitas karyawan (rapat: tinggi 15.5mm, baris 46.8 & 52.8)
       doc.setFillColor(241, 245, 249)
       doc.roundedRect(margin, 40.5, pageW - margin * 2, 15.5, 3, 3, 'F')
       doc.setTextColor(30, 41, 59)
@@ -1033,34 +1097,29 @@ export default function Absen() {
       doc.text(':', rightColonX, 52.8)
       doc.text(rekeningText, rightValX, 52.8)
 
-      // 3 Kolom kartu: rapat + kolom "Rp" lurus vertikal & aman untuk nominal besar
       const gap = 4.5
       const colW = (pageW - margin * 2 - gap * 2) / 3
       const cardTop = 61
       const cardH = 66
 
-      const drawCard = (x, title, items, totalVal, lipRgb, headerBgRgb, totalBgRgb) => {
+      const drawCard = (x, title, items, totalVal, _lipRgb, headerBgRgb, totalBgRgb) => {
         const headerH = 11.5
         const r = 3
         const padX = 3.8
         const amountGap = 3.2
         const minLabelRoom = 19.5
 
-        // Badan kartu (rounded penuh)
         doc.setFillColor(248, 250, 252)
         doc.roundedRect(x, cardTop, colW, cardH, r, r, 'F')
 
-        // Header: atas membulat, bawah rata lurus
         doc.setFillColor(headerBgRgb[0], headerBgRgb[1], headerBgRgb[2])
         doc.roundedRect(x, cardTop, colW, headerH, r, r, 'F')
         doc.rect(x, cardTop + headerH - r, colW, r, 'F')
 
-        // Border luar kartu
         doc.setDrawColor(203, 213, 225)
         doc.setLineWidth(0.35)
         doc.roundedRect(x, cardTop, colW, cardH, r, r, 'S')
 
-        // Garis pemisah header yang lurus
         doc.setDrawColor(203, 213, 225)
         doc.setLineWidth(0.3)
         doc.line(x, cardTop + headerH, x + colW, cardTop + headerH)
@@ -1078,7 +1137,10 @@ export default function Absen() {
           doc.getTextWidth(fmtNum(totalVal))
         )
         const rpW = doc.getTextWidth('Rp')
-        const maxAllowedNumW = Math.max(10, colW - padX * 2 - minLabelRoom - amountGap - rpW)
+        const maxAllowedNumW = Math.max(
+          10,
+          colW - padX * 2 - minLabelRoom - amountGap - rpW
+        )
         while (maxNumW > maxAllowedNumW && numFontSize > 6.1) {
           numFontSize -= 0.2
           doc.setFontSize(numFontSize)
@@ -1176,7 +1238,6 @@ export default function Absen() {
         [226, 232, 240]
       )
 
-      // Banner Take Home Pay lebih proporsional terhadap 3 kartu di atasnya
       const bannerY = cardTop + cardH + 5.5
       const bannerW = pageW - margin * 2
       const bannerH = 20
@@ -1205,7 +1266,6 @@ export default function Absen() {
         })
       }
 
-      // Footer
       doc.setFont('helvetica', 'normal')
       doc.setFontSize(7.8)
       doc.setTextColor(100, 116, 139)
@@ -1240,28 +1300,37 @@ export default function Absen() {
 
     setDownloadingPdf(true)
     try {
-      const idCandidates = Array.from(new Set([emp.id, emp.auth_user_id].filter(Boolean)))
+      const idCandidates = Array.from(
+        new Set([emp.id, emp.auth_user_id].filter(Boolean))
+      )
       const [yearStr, monthStr] = selectedMonth.split('-')
       const lastDay = new Date(Number(yearStr), Number(monthStr), 0).getDate()
       const startDate = `${selectedMonth}-01`
       const endDate = `${selectedMonth}-${String(lastDay).padStart(2, '0')}`
 
-      const [{ data: attData, error: attErr }, { data: lvData, error: lvErr }, { data: setData }] =
-        await Promise.all([
-          sb
-            .from('attendance')
-            .select('*, branches(nama)')
-            .in('employee_id', idCandidates)
-            .gte('tanggal', startDate)
-            .lte('tanggal', endDate)
-            .order('tanggal', { ascending: true })
-            .order('masuk_at', { ascending: true }),
-          sb.from('leaves').select('*').in('employee_id', idCandidates),
-          sb.from('settings').select('out_from').maybeSingle(),
-        ])
+      const [
+        { data: attData, error: attErr },
+        { data: lvData, error: lvErr },
+        { data: setData },
+        { data: holidayData },
+      ] = await Promise.all([
+        sb
+          .from('attendance')
+          .select('*, branches(nama)')
+          .in('employee_id', idCandidates)
+          .gte('tanggal', startDate)
+          .lte('tanggal', endDate)
+          .order('tanggal', { ascending: true })
+          .order('masuk_at', { ascending: true }),
+        sb.from('leaves').select('*').in('employee_id', idCandidates),
+        sb.from('settings').select('out_from').maybeSingle(),
+        sb.from('holidays').select('*').order('start_date', { ascending: true }),
+      ])
 
       if (attErr || lvErr) {
-        setErrorMsg(attErr?.message || lvErr?.message || 'Gagal mengambil data rekap harian.')
+        setErrorMsg(
+          attErr?.message || lvErr?.message || 'Gagal mengambil data rekap harian.'
+        )
         return
       }
 
@@ -1318,9 +1387,37 @@ export default function Absen() {
       })
 
       if (merged.length === 0) {
-        setErrorMsg(`Tidak ada data absensi pada bulan ${formatNamaBulan(selectedMonth)}.`)
+        setErrorMsg(
+          `Tidak ada data absensi pada bulan ${formatNamaBulan(selectedMonth)}.`
+        )
         return
       }
+
+      const holidayMap = buildHolidayMapForPdf(
+        holidayData || [],
+        selectedBranch?.id || ''
+      )
+      const datesWithRows = new Set(merged.map((r) => toIsoDateOnly(r.tanggal)))
+
+      const displayItems = merged.map((r) => ({ type: 'row', row: r }))
+      for (let d = 1; d <= lastDay; d++) {
+        const isoDate = `${yearStr}-${monthStr}-${String(d).padStart(2, '0')}`
+        if (datesWithRows.has(isoDate)) continue
+        const cat = getPdfDayCategory(isoDate, holidayMap)
+        if (cat.type === 'weekend' || cat.type === 'holiday') {
+          displayItems.push({
+            type: 'marker',
+            isoDate,
+            kind: cat.kind,
+            label: `${formatTanggalSlash(isoDate)} — ${cat.label}`,
+          })
+        }
+      }
+      displayItems.sort((a, b) => {
+        const da = a.type === 'marker' ? a.isoDate : toIsoDateOnly(a.row.tanggal)
+        const db = b.type === 'marker' ? b.isoDate : toIsoDateOnly(b.row.tanggal)
+        return da.localeCompare(db)
+      })
 
       let totalSakit = 0
       let totalPerjadin = 0
@@ -1334,13 +1431,28 @@ export default function Absen() {
       let totalPotLapanganPagi = 0
       let totalPotLapanganSore = 0
 
-      const bodyRows = merged.map((r) => {
+      const markerRowMeta = new Map()
+
+      const bodyRows = displayItems.map((item, idx) => {
+        if (item.type === 'marker') {
+          markerRowMeta.set(idx, item.kind)
+          return [
+            {
+              content: item.label,
+              colSpan: 17,
+              styles: { halign: 'center', fontStyle: 'bold' },
+            },
+          ]
+        }
+
+        const r = item.row
         const tgl = toIsoDateOnly(r.tanggal)
         const izinHariIni = leaveByDate.get(tgl)
 
         const jenisIzin = String(izinHariIni?._kategori || '').trim().toLowerCase()
         const isSakit = jenisIzin === 'sakit'
-        const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
+        const isPerjadin =
+          jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
         const isCuti = jenisIzin === 'cuti'
         const isTidakMasukIzin = jenisIzin === 'tidak masuk'
         const adaIzin = isSakit || isPerjadin || isCuti
@@ -1356,14 +1468,21 @@ export default function Absen() {
             statusLower === 'lapangan acc' ||
             Boolean(r.is_field_in) ||
             Boolean(r.field_in))
-        const fieldInApprovalLower = String(r.field_in_approval || approvalLower || '')
+        const fieldInApprovalLower = String(
+          r.field_in_approval || approvalLower || ''
+        )
           .trim()
           .toLowerCase()
         const isApprovedFieldIn =
-          isFieldIn && (fieldInApprovalLower === 'disetujui' || statusLower === 'lapangan acc')
+          isFieldIn &&
+          (fieldInApprovalLower === 'disetujui' || statusLower === 'lapangan acc')
 
-        const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
-        const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
+        const earlyStatusLower = String(r.early_out_status || '')
+          .trim()
+          .toLowerCase()
+        const earlyApprovalLower = String(r.early_out_approval || '')
+          .trim()
+          .toLowerCase()
 
         const isFieldOut =
           !adaIzin &&
@@ -1372,12 +1491,15 @@ export default function Absen() {
             earlyStatusLower === 'lapangan acc' ||
             Boolean(r.is_field_out) ||
             Boolean(r.field_out))
-        const fieldOutApprovalLower = String(r.field_out_approval || earlyApprovalLower || '')
+        const fieldOutApprovalLower = String(
+          r.field_out_approval || earlyApprovalLower || ''
+        )
           .trim()
           .toLowerCase()
         const isApprovedFieldOut =
           isFieldOut &&
-          (fieldOutApprovalLower === 'disetujui' || earlyStatusLower === 'lapangan acc')
+          (fieldOutApprovalLower === 'disetujui' ||
+            earlyStatusLower === 'lapangan acc')
 
         const isLateRecord =
           !isFieldIn &&
@@ -1385,7 +1507,8 @@ export default function Absen() {
             statusLower === 'terlambat' ||
             statusLower === 'terlambat acc')
         const isApprovedLate =
-          isLateRecord && (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
+          isLateRecord &&
+          (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
         const isUnapprovedLate = isLateRecord && !isApprovedLate
 
         const isLupaAbsenPagi =
@@ -1407,7 +1530,8 @@ export default function Absen() {
           noInStatusLower === 'tidak absen pagi acc'
         const isApprovedNoIn =
           isNoInRecord &&
-          (noInApprovalLower === 'disetujui' || noInStatusLower === 'tidak absen pagi acc')
+          (noInApprovalLower === 'disetujui' ||
+            noInStatusLower === 'tidak absen pagi acc')
         const isUnapprovedNoIn = tidakAbsenPagi && !isApprovedNoIn
 
         const noOutStatusLower = String(r.no_out_status || '').trim().toLowerCase()
@@ -1418,12 +1542,13 @@ export default function Absen() {
           noOutStatusLower === 'tidak absen sore acc'
         const isApprovedNoOut =
           isNoOutRecord &&
-          (noOutApprovalLower === 'disetujui' || noOutStatusLower === 'tidak absen sore acc')
+          (noOutApprovalLower === 'disetujui' ||
+            noOutStatusLower === 'tidak absen sore acc')
         const isUnapprovedNoOut = isNoOutRecord && !isApprovedNoOut
 
         let statusMasuk = ''
         if (r.masuk_at) {
-          if (isFieldIn) statusMasuk = 'Lapangan'
+          if (isFieldIn) statusMasuk = isApprovedFieldIn ? 'Lapangan ACC' : 'Lapangan'
           else if (isApprovedLate) statusMasuk = 'Terlambat ACC'
           else if (isUnapprovedLate) statusMasuk = 'Terlambat'
           else if (statusLower === 'warning') statusMasuk = 'Warning'
@@ -1457,15 +1582,20 @@ export default function Absen() {
             earlyStatusLower === 'pulang cepat acc')
         const isApprovedEarlyOut =
           isEarlyOutRecord &&
-          (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
+          (earlyApprovalLower === 'disetujui' ||
+            earlyStatusLower === 'pulang cepat acc')
         const isUnapprovedEarlyOut = isEarlyOutRecord && !isApprovedEarlyOut
 
         const statusPulang = tidakAbsenSore
           ? 'Tidak absen'
           : isFieldOut
-            ? 'Lapangan'
+            ? isApprovedFieldOut
+              ? 'Lapangan ACC'
+              : 'Lapangan'
             : isEarlyOutRecord
-              ? 'Pulang cepat'
+              ? isApprovedEarlyOut
+                ? 'Pulang Cepat ACC'
+                : 'Pulang cepat'
               : ''
 
         const potTerlambat = isUnapprovedLate ? 10000 : 0
@@ -1582,13 +1712,13 @@ export default function Absen() {
         styles: {
           fontSize: 7.5,
           cellPadding: 1.6,
-          lineColor: [0, 0, 0],
-          lineWidth: 0.1,
-          textColor: [20, 20, 20],
+          lineColor: [203, 213, 225],
+          lineWidth: 0.12,
+          textColor: [30, 41, 59],
         },
         headStyles: {
-          fillColor: [235, 238, 242],
-          textColor: [0, 0, 0],
+          fillColor: [241, 245, 249],
+          textColor: [15, 23, 42],
           fontStyle: 'bold',
           halign: 'center',
           valign: 'middle',
@@ -1640,39 +1770,55 @@ export default function Absen() {
           16: { halign: 'right' },
         },
         didParseCell(data) {
-          if (data.section === 'body') {
-            const isTotalRow = data.row.index === bodyRows.length - 1
-            if (isTotalRow) {
-              data.cell.styles.fontStyle = 'bold'
-              data.cell.styles.fillColor = [243, 244, 246]
-              return
-            }
+          if (data.section !== 'body') return
+          const rowIdx = data.row.index
+          const isTotalRow = rowIdx === bodyRows.length - 1
+          if (isTotalRow) {
+            data.cell.styles.fontStyle = 'bold'
+            data.cell.styles.fillColor = [241, 245, 249]
+            return
+          }
+
+          const markerKind = markerRowMeta.get(rowIdx)
+          if (markerKind) {
+            const theme = PDF_MARKER_THEME[markerKind] || PDF_MARKER_THEME.holiday
+            data.cell.styles.fillColor = theme.fill
+            data.cell.styles.textColor = theme.text
+            data.cell.styles.fontStyle = 'bold'
+            return
+          }
+
+          if (data.column.index === 3 || data.column.index === 5) {
             const val = String(data.cell.raw || '').trim().toLowerCase()
-            if (data.column.index === 3 || data.column.index === 5) {
-              if (val === 'terlambat') {
-                data.cell.styles.textColor = [220, 38, 38]
-                data.cell.styles.fontStyle = 'bold'
-              } else if (val === 'terlambat acc' || val === 'pulang cepat acc') {
-                data.cell.styles.textColor = [22, 163, 74]
-                data.cell.styles.fontStyle = 'bold'
-              } else if (val === 'warning') {
-                data.cell.styles.textColor = [217, 119, 6]
-                data.cell.styles.fontStyle = 'bold'
-              } else if (val === 'lupa absen') {
-                data.cell.styles.textColor = [124, 58, 237]
-                data.cell.styles.fontStyle = 'bold'
-              } else if (val === 'pulang cepat') {
-                data.cell.styles.textColor = [29, 78, 216]
-                data.cell.styles.fontStyle = 'bold'
-              } else if (val === 'tidak absen') {
-                data.cell.styles.textColor = [154, 52, 18]
-                data.cell.styles.fontStyle = 'bold'
-              } else if (val === 'lapangan') {
-                data.cell.styles.textColor = [15, 118, 110]
-                data.cell.styles.fontStyle = 'bold'
-              }
+            let t = null
+            if (val === 'warning') t = PDF_STATUS_THEME.warning
+            else if (val === 'terlambat') t = PDF_STATUS_THEME.late
+            else if (val === 'alfa' || val === 'alfa (auto)') t = PDF_STATUS_THEME.alfa
+            else if (val === 'lupa absen') t = PDF_STATUS_THEME.forgot
+            else if (val === 'pulang cepat') t = PDF_STATUS_THEME.early
+            else if (val === 'tidak absen') t = PDF_STATUS_THEME.missing
+            else if (val === 'lapangan') t = PDF_STATUS_THEME.field
+            else if (
+              val === 'terlambat acc' ||
+              val === 'pulang cepat acc' ||
+              val === 'lapangan acc'
+            ) {
+              t = PDF_STATUS_THEME.acc
+            }
+            if (t) {
+              data.cell.styles.fillColor = t.fill
+              data.cell.styles.textColor = t.text
+              data.cell.styles.fontStyle = 'bold'
             }
           }
+        },
+        didDrawCell(data) {
+          if (data.section !== 'body' || data.column.index !== 0) return
+          const markerKind = markerRowMeta.get(data.row.index)
+          if (!markerKind) return
+          const theme = PDF_MARKER_THEME[markerKind] || PDF_MARKER_THEME.holiday
+          doc.setFillColor(theme.accent[0], theme.accent[1], theme.accent[2])
+          doc.rect(data.cell.x, data.cell.y, 1.5, data.cell.height, 'F')
         },
       })
 
@@ -1920,7 +2066,6 @@ export default function Absen() {
       )}
       {errorMsg && <p style={{ color: 'crimson', fontWeight: 600 }}>{errorMsg}</p>}
 
-      {/* Kartu 1: Cabang + Kamera + Masuk/Pulang */}
       <div style={mainCardStyle}>
         <div style={{ marginBottom: 10 }}>
           <label
@@ -2079,14 +2224,8 @@ export default function Absen() {
         </div>
       </div>
 
-      {/* Kartu 2: Absensi Lapangan */}
       <div style={fieldCardStyle}>
-        <h3
-          style={{
-            ...sectionHeadingStyle(isDark),
-            textAlign: 'center',
-          }}
-        >
+        <h3 style={{ ...sectionHeadingStyle(isDark), textAlign: 'center' }}>
           Absensi Lapangan
         </h3>
 
@@ -2107,8 +2246,8 @@ export default function Absen() {
           <div>{gpsStatus}</div>
           {branchDistanceInfo && (
             <div style={{ fontSize: 11, marginTop: 3, opacity: 0.9 }}>
-              Jarak ke {branchDistanceInfo.branchName}: {branchDistanceInfo.meters} m (radius{' '}
-              {branchDistanceInfo.radius} m) —{' '}
+              Jarak ke {branchDistanceInfo.branchName}: {branchDistanceInfo.meters} m
+              (radius {branchDistanceInfo.radius} m) —{' '}
               <strong style={{ color: insideBranchRadius ? '#d97706' : '#0f766e' }}>
                 {insideBranchRadius
                   ? 'Dalam radius (tombol lapangan dikunci)'
@@ -2165,7 +2304,9 @@ export default function Absen() {
               <span style={{ fontSize: 13.5, fontWeight: 700 }}>
                 {submitting && activeKind === 'field_in' ? 'Memproses...' : 'Absen Masuk'}
               </span>
-              <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.85 }}>Lapangan</span>
+              <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.85 }}>
+                Lapangan
+              </span>
             </span>
           </button>
 
@@ -2207,15 +2348,18 @@ export default function Absen() {
               }}
             >
               <span style={{ fontSize: 13.5, fontWeight: 700 }}>
-                {submitting && activeKind === 'field_out' ? 'Memproses...' : 'Absen Pulang'}
+                {submitting && activeKind === 'field_out'
+                  ? 'Memproses...'
+                  : 'Absen Pulang'}
               </span>
-              <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.85 }}>Lapangan</span>
+              <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.85 }}>
+                Lapangan
+              </span>
             </span>
           </button>
         </div>
       </div>
 
-      {/* Kartu 3: Pengajuan Ijin */}
       <div style={izinCardStyle}>
         <h3 style={sectionHeadingStyle(isDark)}>Pengajuan Ijin</h3>
         <form onSubmit={handleIzinSubmit}>
@@ -2237,7 +2381,9 @@ export default function Absen() {
               <input
                 type="date"
                 value={izinForm.tanggal_mulai}
-                onChange={(e) => setIzinForm({ ...izinForm, tanggal_mulai: e.target.value })}
+                onChange={(e) =>
+                  setIzinForm({ ...izinForm, tanggal_mulai: e.target.value })
+                }
                 required
                 style={fieldStyle}
               />
@@ -2247,7 +2393,9 @@ export default function Absen() {
               <input
                 type="date"
                 value={izinForm.tanggal_selesai}
-                onChange={(e) => setIzinForm({ ...izinForm, tanggal_selesai: e.target.value })}
+                onChange={(e) =>
+                  setIzinForm({ ...izinForm, tanggal_selesai: e.target.value })
+                }
                 required
                 style={fieldStyle}
               />
@@ -2268,7 +2416,6 @@ export default function Absen() {
         </form>
       </div>
 
-      {/* Kartu 4: Download PDF */}
       <div style={rekapCardStyle}>
         <h3 style={sectionHeadingStyle(isDark)}>Download PDF</h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
