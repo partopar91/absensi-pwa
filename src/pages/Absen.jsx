@@ -1,3 +1,4 @@
+// --- IMPORTS & KONFIGURASI AWAL ---
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { get, set } from 'idb-keyval'
@@ -6,6 +7,7 @@ import autoTable from 'jspdf-autotable'
 import { sb } from '../supabase'
 import { kirimAbsen } from '../utils/absenClient'
 
+// --- STYLE FORM & TEMA WARNA PDF ---
 const fieldStyle = {
   width: '100%',
   padding: 8,
@@ -31,6 +33,7 @@ const PDF_STATUS_THEME = {
   acc: { fill: [220, 252, 231], text: [22, 101, 52] },
 }
 
+// --- HELPER STYLE KARTU & TOMBOL BEVEL ---
 function cardSurfaceStyle({
   isDark,
   lightBorder,
@@ -135,6 +138,7 @@ function bindBevelHandlers(disabled, restShadow, activeShadow) {
   }
 }
 
+// --- HELPER TANGGAL, WAKTU & TERBILANG ---
 function toIsoDateOnly(val) {
   if (!val) return ''
   if (val instanceof Date) {
@@ -318,6 +322,7 @@ function terbilangRupiah(num) {
   return `${spell(n)} Rupiah`
 }
 
+// --- BANNER CANVAS TAKE HOME PAY ---
 function buildTakeHomePayBannerPng(widthMm, heightMm, amountText, terbilangText) {
   if (typeof document === 'undefined') return null
   const scale = 2.5
@@ -402,6 +407,7 @@ function buildTakeHomePayBannerPng(widthMm, heightMm, amountText, terbilangText)
   return canvas.toDataURL('image/png')
 }
 
+// --- HELPER GPS & REVERSE GEOCODE ---
 function cleanAddressPart(val) {
   if (!val) return ''
   const trimmed = String(val).trim()
@@ -476,6 +482,7 @@ async function reverseGeocode(lat, lng) {
 }
 
 export default function Absen() {
+  // --- STATE & REF KOMPONEN ---
   const navigate = useNavigate()
   const videoRef = useRef(null)
   const streamRef = useRef(null)
@@ -522,6 +529,7 @@ export default function Absen() {
   const [submitting, setSubmitting] = useState(false)
   const [activeKind, setActiveKind] = useState('')
 
+  // --- EFFECT TEMA DARK / LIGHT ---
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
@@ -531,6 +539,7 @@ export default function Absen() {
     return () => mq.removeEventListener('change', onChange)
   }, [])
 
+  // --- EFFECT WATCH GPS & GEOCODE ---
   useEffect(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setGpsStatus('GPS tidak didukung perangkat ini')
@@ -581,6 +590,7 @@ export default function Absen() {
     }
   }, [])
 
+  // --- MEMO CABANG & JARAK RADIUS ---
   const selectedBranch = useMemo(
     () => branches.find((b) => b.id === branchId) || branches[0] || null,
     [branches, branchId]
@@ -602,6 +612,7 @@ export default function Absen() {
     }
   }, [gpsCoords, selectedBranch])
 
+  // --- REFRESH OPSI BULAN REKAP & SLIP ---
   async function refreshMonthOptions(employeeObj) {
     if (!employeeObj?.id) return
     const idCandidates = Array.from(
@@ -633,6 +644,7 @@ export default function Absen() {
     )
   }
 
+  // --- LOAD PROFIL PEGAWAI (TANPA KOLOM BPJS LAMA DI EMPLOYEES) & KAMERA ---
   useEffect(() => {
     let mounted = true
 
@@ -645,7 +657,7 @@ export default function Absen() {
       const { data: empData, error: empErr } = await sb
         .from('employees')
         .select(
-          'id, auth_user_id, nama, nip, role, sisa_cuti, jabatan, no_rekening, npwp, no_bpjs_kesehatan, no_bpjs_tk, employee_branches(branch_id, branches(id, nama, lat, lng, radius_m))'
+          'id, auth_user_id, nama, nip, role, sisa_cuti, jabatan, no_rekening, npwp, employee_branches(branch_id, branches(id, nama, lat, lng, radius_m))'
         )
         .eq('auth_user_id', user.id)
         .single()
@@ -705,6 +717,7 @@ export default function Absen() {
     }
   }, [currentMonthDefault])
 
+  // --- HANDLER GANTI CABANG ---
   async function handleBranchChange(val) {
     setErrorMsg('')
     setBranchId(val)
@@ -713,6 +726,7 @@ export default function Absen() {
     }
   }
 
+  // --- HANDLER ABSEN MASUK / PULANG / LAPANGAN ---
   async function handleAbsen(kind, isField = false) {
     setErrorMsg('')
     setStatusMsg('')
@@ -795,6 +809,7 @@ export default function Absen() {
     }
   }
 
+  // --- HANDLER PENGAJUAN IJIN ---
   async function handleIzinSubmit(e) {
     e.preventDefault()
     setErrorMsg('')
@@ -836,6 +851,7 @@ export default function Absen() {
     }
   }
 
+  // --- HANDLER DOWNLOAD PDF SLIP GAJI (BPJS DARI 2 TABEL TERPISAH) ---
   async function handleDownloadSlipGajiPdf() {
     setErrorMsg('')
     if (!emp?.id) {
@@ -859,6 +875,7 @@ export default function Absen() {
       const prevStartDate = `${prevMonthYm}-01`
       const prevEndDate = `${prevMonthYm}-${String(pLastDay).padStart(2, '0')}`
 
+      // Fetch potongan absensi + BPJS Kesehatan & BPJS TK dari tabel terpisah
       const [
         { data: attData, error: attErr },
         { data: lvData, error: lvErr },
@@ -1020,6 +1037,7 @@ export default function Absen() {
         if (isFieldOut && !isApprovedFieldOut) potonganAbsensi += 5000
       }
 
+      // Komponen gaji & potongan (BPJS Kematian & JKK ada di Potongan Netto)
       const gajiPokok = 0
       const tunjanganJabatan = 0
       const tunjanganHadir = 0
@@ -1056,6 +1074,7 @@ export default function Absen() {
       const pageW = doc.internal.pageSize.getWidth()
       const margin = 14
 
+      // --- HEADER PERUSAHAAN SLIP GAJI ---
       doc.setFillColor(14, 165, 233)
       doc.circle(margin + 9, 22, 9, 'F')
       doc.setFillColor(255, 255, 255)
@@ -1106,8 +1125,8 @@ export default function Absen() {
           : `BCA - ${emp.no_rekening}`
         : 'BCA -'
 
-      const noBpjsKes = bpjsKes?.no_bpjs_kesehatan || emp.no_bpjs_kesehatan || '-'
-      const noBpjsTk = bpjsTk?.no_bpjs_tk || emp.no_bpjs_tk || '-'
+      const noBpjsKes = bpjsKes?.no_bpjs_kesehatan || '-'
+      const noBpjsTk = bpjsTk?.no_bpjs_tk || '-'
 
       const leftRows = [
         ['Nama', emp.nama || '-'],
@@ -1139,6 +1158,7 @@ export default function Absen() {
         doc.text(String(val), rightValX, y)
       })
 
+      // --- 3 KARTU RINGKASAN SLIP GAJI ---
       const gap = 4.5
       const colW = (pageW - margin * 2 - gap * 2) / 3
       const cardTop = 72.5
@@ -1281,6 +1301,7 @@ export default function Absen() {
         [226, 232, 240]
       )
 
+      // --- BANNER TAKE HOME PAY & FOOTER SLIP GAJI ---
       const bannerY = cardTop + cardH + 5.5
       const bannerW = pageW - margin * 2
       const bannerH = 20
@@ -1330,6 +1351,7 @@ export default function Absen() {
     }
   }
 
+  // --- HANDLER DOWNLOAD PDF REKAP HARIAN ---
   async function handleDownloadRekapPdf() {
     setErrorMsg('')
     if (!emp?.id) {
@@ -1875,11 +1897,13 @@ export default function Absen() {
     }
   }
 
+  // --- HANDLER LOGOUT ---
   async function handleLogout() {
     await sb.auth.signOut()
     navigate('/login', { replace: true })
   }
 
+  // --- KONFIGURASI STATUS & TOMBOL UI ---
   const statusColor =
     statusMsg.includes('Warning') ||
     statusMsg.includes('Lupa absen pagi') ||
@@ -2069,8 +2093,10 @@ export default function Absen() {
     fontSize: 13.5,
   })
 
+  // --- RENDER UI ---
   return (
     <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
+      {/* HEADER HALAMAN & TOMBOL KELUAR */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ textAlign: 'left' }}>
           <h2 style={{ margin: 0, textAlign: 'left' }}>Absensi Karyawan</h2>
@@ -2101,6 +2127,7 @@ export default function Absen() {
         </button>
       </div>
 
+      {/* PESAN STATUS / ERROR */}
       {statusMsg && (
         <p style={{ color: statusColor, fontWeight: 600, whiteSpace: 'pre-line' }}>
           {statusMsg}
@@ -2108,6 +2135,7 @@ export default function Absen() {
       )}
       {errorMsg && <p style={{ color: 'crimson', fontWeight: 600 }}>{errorMsg}</p>}
 
+      {/* KARTU ABSENSI CABANG & KAMERA */}
       <div style={mainCardStyle}>
         <div style={{ marginBottom: 10 }}>
           <label
@@ -2266,6 +2294,7 @@ export default function Absen() {
         </div>
       </div>
 
+      {/* KARTU ABSENSI LAPANGAN & GPS */}
       <div style={fieldCardStyle}>
         <h3 style={{ ...sectionHeadingStyle(isDark), textAlign: 'center' }}>
           Absensi Lapangan
@@ -2402,6 +2431,7 @@ export default function Absen() {
         </div>
       </div>
 
+      {/* KARTU PENGAJUAN IJIN */}
       <div style={izinCardStyle}>
         <h3 style={sectionHeadingStyle(isDark)}>Pengajuan Ijin</h3>
         <form onSubmit={handleIzinSubmit}>
@@ -2458,6 +2488,7 @@ export default function Absen() {
         </form>
       </div>
 
+      {/* KARTU DOWNLOAD PDF (REKAP ABSENSI & SLIP GAJI) */}
       <div style={rekapCardStyle}>
         <h3 style={sectionHeadingStyle(isDark)}>Download PDF</h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
