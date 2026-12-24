@@ -254,7 +254,7 @@ function buildTakeHomePayBannerPng(widthMm, heightMm, amountText, terbilangText)
   const pxPerMm = 3.78
   const w = Math.max(1, Math.round(widthMm * pxPerMm * scale))
   const h = Math.max(1, Math.round(heightMm * pxPerMm * scale))
-  const radius = Math.min(w, h) * 0.16
+  const radius = Math.min(w, h) * 0.11
 
   const canvas = document.createElement('canvas')
   canvas.width = w
@@ -304,30 +304,30 @@ function buildTakeHomePayBannerPng(widthMm, heightMm, amountText, terbilangText)
 
   const maxTextW = w * 0.9
 
-  ctx.fillStyle = 'rgba(240, 249, 255, 0.96)'
-  ctx.font = `700 ${Math.round(h * 0.16)}px Helvetica, Arial, sans-serif`
-  ctx.fillText('TAKE HOME PAY', w / 2, h * 0.22)
+  ctx.fillStyle = 'rgba(240, 249, 255, 0.94)'
+  ctx.font = `700 ${Math.round(h * 0.135)}px Helvetica, Arial, sans-serif`
+  ctx.fillText('TAKE HOME PAY', w / 2, h * 0.23)
 
-  let amountPx = Math.round(h * 0.29)
+  let amountPx = Math.round(h * 0.235)
   ctx.font = `700 ${amountPx}px Helvetica, Arial, sans-serif`
-  while (ctx.measureText(amountText).width > maxTextW && amountPx > Math.round(h * 0.16)) {
+  while (ctx.measureText(amountText).width > maxTextW && amountPx > Math.round(h * 0.14)) {
     amountPx -= 2
     ctx.font = `700 ${amountPx}px Helvetica, Arial, sans-serif`
   }
   ctx.fillStyle = '#ffffff'
-  ctx.fillText(amountText, w / 2, h * 0.55)
+  ctx.fillText(amountText, w / 2, h * 0.54)
 
-  let terbilangPx = Math.round(h * 0.135)
+  let terbilangPx = Math.round(h * 0.125)
   ctx.font = `italic ${terbilangPx}px Helvetica, Arial, sans-serif`
   while (
     ctx.measureText(terbilangText).width > maxTextW &&
-    terbilangPx > Math.round(h * 0.09)
+    terbilangPx > Math.round(h * 0.085)
   ) {
     terbilangPx -= 1
     ctx.font = `italic ${terbilangPx}px Helvetica, Arial, sans-serif`
   }
   ctx.fillStyle = 'rgba(240, 249, 255, 0.92)'
-  ctx.fillText(terbilangText, w / 2, h * 0.83)
+  ctx.fillText(terbilangText, w / 2, h * 0.81)
 
   return canvas.toDataURL('image/png')
 }
@@ -1176,10 +1176,10 @@ export default function Absen() {
         [226, 232, 240]
       )
 
-      // Banner Take Home Pay naik mengikuti cardTop + cardH
-      const bannerY = cardTop + cardH + 6
+      // Banner Take Home Pay lebih proporsional terhadap 3 kartu di atasnya
+      const bannerY = cardTop + cardH + 5.5
       const bannerW = pageW - margin * 2
-      const bannerH = 24
+      const bannerH = 20
       const bannerPng = buildTakeHomePayBannerPng(
         bannerW,
         bannerH,
