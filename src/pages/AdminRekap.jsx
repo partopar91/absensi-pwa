@@ -285,7 +285,6 @@ function getMarkerCellStyle(markerKind, markerLabel = '') {
       fontWeight: 600,
       color: '#334155',
       backgroundColor: '#F1F5F9',
-      borderLeft: '4px solid #64748B',
       borderTop: '1px solid #CBD5E1',
       borderBottom: '1px solid #CBD5E1',
     }
@@ -297,7 +296,6 @@ function getMarkerCellStyle(markerKind, markerLabel = '') {
       fontWeight: 600,
       color: '#3730A3',
       backgroundColor: '#EEF2FF',
-      borderLeft: '4px solid #6366F1',
       borderTop: '1px solid #C7D2FE',
       borderBottom: '1px solid #C7D2FE',
     }
@@ -309,7 +307,6 @@ function getMarkerCellStyle(markerKind, markerLabel = '') {
       fontWeight: 600,
       color: '#92400E',
       backgroundColor: '#FFFBEB',
-      borderLeft: '4px solid #D97706',
       borderTop: '1px solid #FDE68A',
       borderBottom: '1px solid #FDE68A',
     }
@@ -320,7 +317,6 @@ function getMarkerCellStyle(markerKind, markerLabel = '') {
     fontWeight: 600,
     color: '#991B1B',
     backgroundColor: '#FEF2F2',
-    borderLeft: '4px solid #DC2626',
     borderTop: '1px solid #FECACA',
     borderBottom: '1px solid #FECACA',
   }
