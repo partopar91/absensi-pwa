@@ -29,6 +29,16 @@ function cardSurfaceStyle({
   }
 }
 
+function sectionHeadingStyle(isDark) {
+  return {
+    marginTop: 0,
+    marginBottom: 8,
+    lineHeight: 1.2,
+    fontWeight: 700,
+    color: isDark ? '#f8fafc' : '#0f172a',
+  }
+}
+
 function bevelButtonStyle({
   isDark,
   disabled = false,
@@ -1858,15 +1868,15 @@ export default function Absen() {
   const downloadSlipBtn = bevelButtonStyle({
     isDark,
     disabled: downloadingSlipPdf || !emp,
-    lightTop: '#eef2ff',
-    lightBottom: '#c7d2fe',
-    lightBorder: '#818cf8',
-    lightLip: '#4f46e5',
-    lightGlow: 'rgba(79, 70, 229, 0.2)',
-    darkTop: '#4338ca',
-    darkBottom: '#312e81',
-    darkBorder: '#818cf8',
-    darkLip: '#1e1b4b',
+    lightTop: '#e0f7fa',
+    lightBottom: '#bae6fd',
+    lightBorder: '#0284c7',
+    lightLip: '#0369a1',
+    lightGlow: 'rgba(2, 132, 199, 0.18)',
+    darkTop: '#075985',
+    darkBottom: '#0c4a6e',
+    darkBorder: '#38bdf8',
+    darkLip: '#082f49',
     padding: '9px 15px',
     fontSize: 13.5,
   })
@@ -1913,7 +1923,15 @@ export default function Absen() {
       {/* Kartu 1: Cabang + Kamera + Masuk/Pulang */}
       <div style={mainCardStyle}>
         <div style={{ marginBottom: 10 }}>
-          <label style={{ fontWeight: 700 }}>Cabang</label>
+          <label
+            style={{
+              ...sectionHeadingStyle(isDark),
+              display: 'block',
+              textAlign: 'center',
+            }}
+          >
+            Cabang
+          </label>
           <select
             value={branchId}
             onChange={(e) => handleBranchChange(e.target.value)}
@@ -2065,9 +2083,7 @@ export default function Absen() {
       <div style={fieldCardStyle}>
         <h3
           style={{
-            marginTop: 0,
-            marginBottom: 8,
-            lineHeight: 1.2,
+            ...sectionHeadingStyle(isDark),
             textAlign: 'center',
           }}
         >
@@ -2201,15 +2217,7 @@ export default function Absen() {
 
       {/* Kartu 3: Pengajuan Ijin */}
       <div style={izinCardStyle}>
-        <h3
-          style={{
-            marginTop: 0,
-            marginBottom: 8,
-            lineHeight: 1.2,
-          }}
-        >
-          Pengajuan Ijin
-        </h3>
+        <h3 style={sectionHeadingStyle(isDark)}>Pengajuan Ijin</h3>
         <form onSubmit={handleIzinSubmit}>
           <div style={{ marginBottom: 8 }}>
             <select
@@ -2262,15 +2270,7 @@ export default function Absen() {
 
       {/* Kartu 4: Download PDF */}
       <div style={rekapCardStyle}>
-        <h3
-          style={{
-            marginTop: 0,
-            marginBottom: 8,
-            lineHeight: 1.2,
-          }}
-        >
-          Download PDF
-        </h3>
+        <h3 style={sectionHeadingStyle(isDark)}>Download PDF</h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             <select
@@ -2319,7 +2319,7 @@ export default function Absen() {
               {...bindBevelHandlers(
                 downloadingSlipPdf || !emp,
                 downloadSlipBtn.restShadow,
-                'inset 0 2px 5px rgba(49, 46, 129, 0.35)'
+                'inset 0 2px 5px rgba(12, 74, 110, 0.35)'
               )}
             >
               {downloadingSlipPdf ? 'Membuat PDF...' : 'Slip Gaji'}
