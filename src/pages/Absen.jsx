@@ -645,7 +645,7 @@ export default function Absen() {
       const { data: empData, error: empErr } = await sb
         .from('employees')
         .select(
-          'id, auth_user_id, nama, nip, role, sisa_cuti, employee_branches(branch_id, branches(id, nama, lat, lng, radius_m))'
+          'id, auth_user_id, nama, nip, role, sisa_cuti, jabatan, no_rekening, npwp, no_bpjs_kesehatan, no_bpjs_tk, employee_branches(branch_id, branches(id, nama, lat, lng, radius_m))'
         )
         .eq('auth_user_id', user.id)
         .single()
@@ -1067,40 +1067,66 @@ export default function Absen() {
       doc.setLineWidth(1)
       doc.line(margin, 35, pageW - margin, 35)
 
+      // --- KOTAK IDENTITAS PEGAWAI (4 baris x 2 kolom) ---
+      const infoTop = 40.5
+      const infoH = 27
       doc.setFillColor(241, 245, 249)
-      doc.roundedRect(margin, 40.5, pageW - margin * 2, 15.5, 3, 3, 'F')
+      doc.roundedRect(margin, infoTop, pageW - margin * 2, infoH, 3, 3, 'F')
       doc.setTextColor(30, 41, 59)
-      doc.setFontSize(9.0)
+      doc.setFontSize(8.8)
 
-      const leftLabelX = margin + 6
-      const leftColonX = margin + 27
-      const leftValX = margin + 30
+      const leftLabelX = margin + 5
+      const leftColonX = margin + 24
+      const leftValX = margin + 27
 
-      const rightLabelX = pageW / 2 + 4
-      const rightColonX = pageW / 2 + 30
-      const rightValX = pageW / 2 + 33
+      const rightLabelX = pageW / 2 + 2
+      const rightColonX = pageW / 2 + 37
+      const rightValX = pageW / 2 + 40
 
-      doc.text('Nama', leftLabelX, 46.8)
-      doc.text(':', leftColonX, 46.8)
-      doc.text(String(emp.nama || '-'), leftValX, 46.8)
+      const cabangSlip =
+        selectedBranch?.nama ||
+        emp.employee_branches?.[0]?.branches?.nama ||
+        '-'
+      const rekeningSlip = emp.no_rekening
+        ? String(emp.no_rekening).toUpperCase().startsWith('BCA')
+          ? String(emp.no_rekening)
+          : `BCA - ${emp.no_rekening}`
+        : 'BCA -'
 
-      doc.text('NIP', leftLabelX, 52.8)
-      doc.text(':', leftColonX, 52.8)
-      doc.text(String(emp.nip || '-'), leftValX, 52.8)
+      const leftRows = [
+        ['Nama', emp.nama || '-'],
+        ['NIP', emp.nip || '-'],
+        ['Jabatan', emp.jabatan || '-'],
+        ['Cabang', cabangSlip],
+      ]
+      const rightRows = [
+        ['No. Rekening', rekeningSlip],
+        ['NPWP', emp.npwp || '-'],
+        ['No. BPJS Kesehatan', emp.no_bpjs_kesehatan || '-'],
+        ['No. BPJS Tenaga Kerja', emp.no_bpjs_tk || '-'],
+      ]
 
-      doc.text('Jabatan', rightLabelX, 46.8)
-      doc.text(':', rightColonX, 46.8)
-      doc.text(String(emp.jabatan || '-'), rightValX, 46.8)
+      const rowStep = 5.6
+      const firstRowY = infoTop + 6.2
 
-      const rekeningText = emp.no_rekening ? `BCA - ${emp.no_rekening}` : 'BCA -'
-      doc.text('No. Rekening', rightLabelX, 52.8)
-      doc.text(':', rightColonX, 52.8)
-      doc.text(rekeningText, rightValX, 52.8)
+      leftRows.forEach(([label, val], idx) => {
+        const y = firstRowY + idx * rowStep
+        doc.text(label, leftLabelX, y)
+        doc.text(':', leftColonX, y)
+        doc.text(String(val), leftValX, y)
+      })
+
+      rightRows.forEach(([label, val], idx) => {
+        const y = firstRowY + idx * rowStep
+        doc.text(label, rightLabelX, y)
+        doc.text(':', rightColonX, y)
+        doc.text(String(val), rightValX, y)
+      })
 
       const gap = 4.5
       const colW = (pageW - margin * 2 - gap * 2) / 3
-      const cardTop = 61
-      const cardH = 66
+      const cardTop = 72.5
+      const cardH = 62
 
       const drawCard = (x, title, items, totalVal, _lipRgb, headerBgRgb, totalBgRgb) => {
         const headerH = 11.5
@@ -1174,7 +1200,7 @@ export default function Absen() {
           doc.setTextColor(15, 23, 42)
           doc.text('Rp', rpColX, y)
           doc.text(fmtNum(numVal), x + colW - padX, y, { align: 'right' })
-          y += 5.8
+          y += 5.5
         }
 
         const totalBarY = cardTop + cardH - 10.5
