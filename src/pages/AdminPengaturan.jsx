@@ -62,6 +62,7 @@ export default function AdminPengaturan() {
   })
 
   const [outSchedules, setOutSchedules] = useState([])
+  const [selectedScheduleIds, setSelectedScheduleIds] = useState([])
   const [puasaForm, setPuasaForm] = useState({
     id: null,
     label: 'Puasa',
@@ -81,6 +82,7 @@ export default function AdminPengaturan() {
 
   const [savingNormal, setSavingNormal] = useState(false)
   const [savingPuasa, setSavingPuasa] = useState(false)
+  const [deletingCheckedPuasa, setDeletingCheckedPuasa] = useState(false)
   const [savingRadius, setSavingRadius] = useState(false)
   const [msg, setMsg] = useState('')
   const [errMsg, setErrMsg] = useState('')
@@ -126,6 +128,9 @@ export default function AdminPengaturan() {
 
     const listSched = schedRows || []
     setOutSchedules(listSched)
+    setSelectedScheduleIds((prev) =>
+      prev.filter((id) => listSched.some((sc) => sc.id === id))
+    )
 
     const targetId = preferredScheduleId ?? puasaForm.id
     const selected = listSched.find((x) => x.id === targetId) || listSched[0] || null
@@ -220,8 +225,46 @@ export default function AdminPengaturan() {
       setErrMsg(error.message)
       return
     }
+    setSelectedScheduleIds((prev) => prev.filter((item) => item !== id))
     setMsg('Jadwal bulan puasa dihapus dari Supabase.')
     await loadAll(null)
+  }
+
+  function toggleScheduleCheck(id) {
+    setSelectedScheduleIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    )
+  }
+
+  function toggleAllScheduleChecks() {
+    if (selectedScheduleIds.length === outSchedules.length) {
+      setSelectedScheduleIds([])
+    } else {
+      setSelectedScheduleIds(outSchedules.map((sc) => sc.id))
+    }
+  }
+
+  async function handleDeleteCheckedPuasa() {
+    if (selectedScheduleIds.length === 0) return
+    setDeletingCheckedPuasa(true)
+    setErrMsg('')
+    setMsg('')
+    try {
+      const { error } = await sb
+        .from('out_schedules')
+        .delete()
+        .in('id', selectedScheduleIds)
+      if (error) throw error
+
+      const removedActiveForm = selectedScheduleIds.includes(puasaForm.id)
+      setSelectedScheduleIds([])
+      setMsg('Jadwal bulan puasa tercentang dihapus dari Supabase.')
+      await loadAll(removedActiveForm ? null : puasaForm.id)
+    } catch (err) {
+      setErrMsg(err?.message || 'Gagal menghapus jadwal bulan puasa tercentang.')
+    } finally {
+      setDeletingCheckedPuasa(false)
+    }
   }
 
   async function handleSaveRadius(e) {
@@ -282,9 +325,6 @@ export default function AdminPengaturan() {
 
       <div style={{ marginBottom: 14 }}>
         <h2 style={{ margin: 0 }}>Pengaturan Absensi</h2>
-        <small style={{ color: '#475569' }}>
-          Kehadiran normal (settings), bulan puasa (out_schedules), radius cabang, dan hari libur
-        </small>
       </div>
 
       {msg && (
@@ -457,6 +497,26 @@ export default function AdminPengaturan() {
                   Hapus Jadwal
                 </button>
               )}
+              {selectedScheduleIds.length > 0 && (
+                <button
+                  type="button"
+                  disabled={deletingCheckedPuasa}
+                  onClick={handleDeleteCheckedPuasa}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: 10,
+                    border: '1px solid #FDA4AF',
+                    backgroundColor: '#FFE4E6',
+                    color: '#9F1239',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {deletingCheckedPuasa
+                    ? 'Menghapus...'
+                    : `Hapus Tercentang (${selectedScheduleIds.length})`}
+                </button>
+              )}
             </div>
 
             {outSchedules.length > 0 && (
@@ -472,7 +532,19 @@ export default function AdminPengaturan() {
                       <th>Mulai</th>
                       <th>Selesai</th>
                       <th>Jam Pulang</th>
-                      <th>Aksi</th>
+                      <th style={{ width: 76 }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                          <input
+                            type="checkbox"
+                            checked={
+                              outSchedules.length > 0 &&
+                              selectedScheduleIds.length === outSchedules.length
+                            }
+                            onChange={toggleAllScheduleChecks}
+                          />
+                          <span>Hapus</span>
+                        </label>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -488,21 +560,12 @@ export default function AdminPengaturan() {
                         <td>{normalizeDateInput(sc.end_date)}</td>
                         <td style={{ textAlign: 'center' }}>{normalizeTimeInput(sc.out_from, '-')}</td>
                         <td style={{ textAlign: 'center' }}>
-                          <button
-                            type="button"
-                            onClick={() => applyScheduleToForm(sc)}
-                            style={{
-                              padding: '3px 10px',
-                              borderRadius: 6,
-                              border: '1px solid #0284C7',
-                              backgroundColor: '#E0F2FE',
-                              color: '#0369A1',
-                              fontWeight: 600,
-                              cursor: 'pointer',
-                            }}
-                          >
-                            Edit
-                          </button>
+                          <input
+                            type="checkbox"
+                            aria-label={`Pilih hapus ${sc.label || sc.id}`}
+                            checked={selectedScheduleIds.includes(sc.id)}
+                            onChange={() => toggleScheduleCheck(sc.id)}
+                          />
                         </td>
                       </tr>
                     ))}
