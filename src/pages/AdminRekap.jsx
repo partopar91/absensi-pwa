@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import XLSX from 'xlsx-js-style'
+import AdminNav from '../components/AdminNav'
 import { sb } from '../supabase'
 
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -393,8 +393,6 @@ function getStatusCellStyle(statusText) {
 }
 
 export default function AdminRekap() {
-  const navigate = useNavigate()
-
   const [currentUserEmp, setCurrentUserEmp] = useState(null)
   const [att, setAtt] = useState([])
   const [empList, setEmpList] = useState([])
@@ -1809,11 +1807,6 @@ export default function AdminRekap() {
     XLSX.writeFile(wb, 'karyawan-absen.xlsx')
   }
 
-  async function handleLogout() {
-    await sb.auth.signOut()
-    navigate('/login', { replace: true })
-  }
-
   const thHarianStyle = {
     padding: '5px 7px',
     backgroundColor: '#F8FAFC',
@@ -1837,6 +1830,8 @@ export default function AdminRekap() {
 
   return (
     <div style={{ maxWidth: 1850, margin: '0 auto', padding: 16, color: '#0F172A' }}>
+      <AdminNav />
+
       <div
         style={{
           display: 'flex',
@@ -1845,9 +1840,6 @@ export default function AdminRekap() {
         }}
       >
         <h2 style={{ margin: 0 }}>Dashboard Admin - Rekap Absensi</h2>
-        <button onClick={handleLogout} style={accBtnStyle}>
-          Keluar
-        </button>
       </div>
 
       {loading && <p style={{ color: '#475569' }}>Memuat data...</p>}
