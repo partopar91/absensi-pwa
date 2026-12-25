@@ -875,13 +875,13 @@ export default function Absen() {
       const prevStartDate = `${prevMonthYm}-01`
       const prevEndDate = `${prevMonthYm}-${String(pLastDay).padStart(2, '0')}`
 
-      // Fetch potongan absensi + BPJS Kesehatan & BPJS TK dari tabel terpisah
+      // Fetch potongan absensi + BPJS Kesehatan (termasuk premi) & BPJS TK dari tabel terpisah
       const [
-  	{ data: attData, error: attErr },
-  	{ data: lvData, error: lvErr },
-  	{ data: setData },
-  	{ data: bpjsKes, error: bpjsKesErr },
-  	{ data: bpjsTk, error: bpjsTkErr },
+        { data: attData, error: attErr },
+        { data: lvData, error: lvErr },
+        { data: setData },
+        { data: bpjsKes, error: bpjsKesErr },
+        { data: bpjsTk, error: bpjsTkErr },
       ] = await Promise.all([
         sb
           .from('attendance')
@@ -894,7 +894,7 @@ export default function Absen() {
         sb.from('settings').select('out_from').maybeSingle(),
         sb
           .from('employee_bpjs_kesehatan')
-          .select('no_bpjs_kesehatan')
+          .select('no_bpjs_kesehatan, premi')
           .eq('employee_id', emp.id)
           .maybeSingle(),
         sb
@@ -913,8 +913,8 @@ export default function Absen() {
       if (bpjsKesErr || bpjsTkErr) {
         setErrorMsg(
           bpjsKesErr?.message || bpjsTkErr?.message || 'Gagal membaca data BPJS.'
-         )
-         return
+        )
+        return
       }
 
       const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
@@ -1043,7 +1043,9 @@ export default function Absen() {
         if (isFieldOut && !isApprovedFieldOut) potonganAbsensi += 5000
       }
 
-      // Komponen gaji & potongan (BPJS Kematian & JKK ada di Potongan Netto)
+      // Komponen gaji, subsidi 80%, & potongan netto 20% BPJS Kesehatan
+      const premiBpjsKes = Number(bpjsKes?.premi ?? 0)
+
       const gajiPokok = 0
       const tunjanganJabatan = 0
       const tunjanganHadir = 0
@@ -1051,12 +1053,12 @@ export default function Absen() {
       const totalGross = gajiPokok + tunjanganJabatan + tunjanganHadir + makanTransport
 
       const subBpjsPensiun = 0
-      const subBpjsKesehatan = 0
+      const subBpjsKesehatan = Math.round(premiBpjsKes * 0.8)
       const subBpjsTk = 0
       const totalSubsidi = subBpjsPensiun + subBpjsKesehatan + subBpjsTk
 
       const potBpjsPensiun = 0
-      const potBpjsKesehatan = 0
+      const potBpjsKesehatan = Math.round(premiBpjsKes * 0.2)
       const potBpjsTk = 0
       const potBpjsKematian = 0
       const potBpjsJkk = 0
