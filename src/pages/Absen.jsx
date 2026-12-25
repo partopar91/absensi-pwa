@@ -1185,7 +1185,7 @@ export default function Absen() {
       const gap = 4.5
       const colW = (pageW - margin * 2 - gap * 2) / 3
       const cardTop = 72.5
-      const cardH = 72
+      const cardH = 59
 
       const drawCard = (x, title, items, totalVal, _lipRgb, headerBgRgb, totalBgRgb) => {
         const headerH = 10.5
@@ -1240,8 +1240,8 @@ export default function Absen() {
           x + colW - padX - effectiveNumW - amountGap - rpW
         )
 
-        let y = cardTop + 16
-        const rowStep = 4.9
+        let y = cardTop + 15.2
+        const rowStep = 4.55
         for (const [label, numVal] of items) {
           doc.setFont('helvetica', 'normal')
           const maxLabelW = rpColX - (x + padX) - 1.5
