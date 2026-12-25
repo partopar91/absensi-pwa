@@ -4,6 +4,8 @@ import { sb } from './supabase'
 import Login from './pages/Login'
 import Absen from './pages/Absen'
 import AdminRekap from './pages/AdminRekap'
+import AdminKaryawan from './pages/AdminKaryawan'
+import AdminPengaturan from './pages/AdminPengaturan'
 
 function Guard({ children, roleRequired }) {
   const [state, setState] = useState({ loading: true, user: null, role: null })
@@ -60,6 +62,22 @@ export default function App() {
           element={
             <Guard roleRequired="admin">
               <AdminRekap />
+            </Guard>
+          }
+        />
+        <Route
+          path="/admin/karyawan"
+          element={
+            <Guard roleRequired="admin">
+              <AdminKaryawan />
+            </Guard>
+          }
+        />
+        <Route
+          path="/admin/pengaturan"
+          element={
+            <Guard roleRequired="admin">
+              <AdminPengaturan />
             </Guard>
           }
         />
