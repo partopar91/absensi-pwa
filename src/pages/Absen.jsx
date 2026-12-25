@@ -875,7 +875,7 @@ export default function Absen() {
       const prevStartDate = `${prevMonthYm}-01`
       const prevEndDate = `${prevMonthYm}-${String(pLastDay).padStart(2, '0')}`
 
-      // Fetch potongan absensi + BPJS Kesehatan (termasuk premi) & BPJS TK dari tabel terpisah
+      // Fetch potongan absensi + BPJS Kesehatan (premi) & BPJS TK (komponen subsidi/potongan)
       const [
         { data: attData, error: attErr },
         { data: lvData, error: lvErr },
@@ -899,7 +899,9 @@ export default function Absen() {
           .maybeSingle(),
         sb
           .from('employee_bpjs_tk')
-          .select('no_bpjs_tk')
+          .select(
+            'no_bpjs_tk, bpjs_jkk, bpjs_kematian, subsidi_bpjs_tk, potongan_bpjs_tk, subsidi_bpjs_pensiun, potongan_bpjs_pensiun'
+          )
           .eq('employee_id', emp.id)
           .maybeSingle(),
       ])
@@ -1043,7 +1045,7 @@ export default function Absen() {
         if (isFieldOut && !isApprovedFieldOut) potonganAbsensi += 5000
       }
 
-      // Komponen gaji, subsidi 80%, & potongan netto 20% BPJS Kesehatan
+      // Komponen gaji, subsidi, & potongan netto
       const premiBpjsKes = Number(bpjsKes?.premi ?? 0)
 
       const gajiPokok = 0
@@ -1052,16 +1054,16 @@ export default function Absen() {
       const makanTransport = 0
       const totalGross = gajiPokok + tunjanganJabatan + tunjanganHadir + makanTransport
 
-      const subBpjsPensiun = 0
+      const subBpjsPensiun = Number(bpjsTk?.subsidi_bpjs_pensiun ?? 0)
       const subBpjsKesehatan = Math.round(premiBpjsKes * 0.8)
-      const subBpjsTk = 0
+      const subBpjsTk = Number(bpjsTk?.subsidi_bpjs_tk ?? 0)
       const totalSubsidi = subBpjsPensiun + subBpjsKesehatan + subBpjsTk
 
-      const potBpjsPensiun = 0
+      const potBpjsPensiun = Number(bpjsTk?.potongan_bpjs_pensiun ?? 0)
       const potBpjsKesehatan = Math.round(premiBpjsKes * 0.2)
-      const potBpjsTk = 0
-      const potBpjsKematian = 0
-      const potBpjsJkk = 0
+      const potBpjsTk = Number(bpjsTk?.potongan_bpjs_tk ?? 0)
+      const potBpjsKematian = Number(bpjsTk?.bpjs_kematian ?? 0)
+      const potBpjsJkk = Number(bpjsTk?.bpjs_jkk ?? 0)
       const pinjamanKaryawan = 0
       const pph21 = 0
       const totalPotonganNetto =
