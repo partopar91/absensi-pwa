@@ -877,11 +877,11 @@ export default function Absen() {
 
       // Fetch potongan absensi + BPJS Kesehatan & BPJS TK dari tabel terpisah
       const [
-        { data: attData, error: attErr },
-        { data: lvData, error: lvErr },
-        { data: setData },
-        { data: bpjsKes },
-        { data: bpjsTk },
+  	{ data: attData, error: attErr },
+  	{ data: lvData, error: lvErr },
+  	{ data: setData },
+  	{ data: bpjsKes, error: bpjsKesErr },
+  	{ data: bpjsTk, error: bpjsTkErr },
       ] = await Promise.all([
         sb
           .from('attendance')
@@ -909,6 +909,12 @@ export default function Absen() {
           attErr?.message || lvErr?.message || 'Gagal mengambil data potongan absensi.'
         )
         return
+      }
+      if (bpjsKesErr || bpjsTkErr) {
+        setErrorMsg(
+          bpjsKesErr?.message || bpjsTkErr?.message || 'Gagal membaca data BPJS.'
+         )
+         return
       }
 
       const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
