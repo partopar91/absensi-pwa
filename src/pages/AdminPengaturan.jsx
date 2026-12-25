@@ -288,12 +288,32 @@ export default function AdminPengaturan() {
       </div>
 
       {msg && (
-        <p style={{ color: '#166534', backgroundColor: '#DCFCE7', padding: '8px 12px', borderRadius: 8, fontWeight: 600 }}>
+        <p
+          style={{
+            marginTop: 0,
+            marginBottom: 14,
+            color: '#166534',
+            backgroundColor: '#DCFCE7',
+            padding: '8px 12px',
+            borderRadius: 8,
+            fontWeight: 600,
+          }}
+        >
           {msg}
         </p>
       )}
       {errMsg && (
-        <p style={{ color: '#991B1B', backgroundColor: '#FEE2E2', padding: '8px 12px', borderRadius: 8, fontWeight: 600 }}>
+        <p
+          style={{
+            marginTop: 0,
+            marginBottom: 14,
+            color: '#991B1B',
+            backgroundColor: '#FEE2E2',
+            padding: '8px 12px',
+            borderRadius: 8,
+            fontWeight: 600,
+          }}
+        >
           {errMsg}
         </p>
       )}
@@ -304,9 +324,6 @@ export default function AdminPengaturan() {
           <form onSubmit={handleSaveNormal} style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
               <h3 style={{ margin: 0 }}>Jam Kerja &amp; Toleransi (WIB) — settings</h3>
-              <small style={{ color: '#475569' }}>
-                Jam masuk &amp; batas terlambat juga dipakai saat bulan puasa
-              </small>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
@@ -353,12 +370,7 @@ export default function AdminPengaturan() {
 
           <form onSubmit={handleSavePuasa} style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <div>
-                <h3 style={{ margin: 0 }}>Jam Kerja &amp; Toleransi (WIB) Bulan Puasa — out_schedules</h3>
-                <small style={{ color: '#475569' }}>
-                  Aktif di rentang tanggal; jam masuk &amp; batas terlambat mengikuti settings
-                </small>
-              </div>
+              <h3 style={{ margin: 0 }}>Jam Kerja &amp; Toleransi (WIB) Bulan Puasa — out_schedules</h3>
               <button
                 type="button"
                 onClick={() => applyScheduleToForm(null)}
