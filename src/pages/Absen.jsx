@@ -644,7 +644,7 @@ export default function Absen() {
     )
   }
 
-  // --- LOAD PROFIL PEGAWAI (TANPA KOLOM BPJS LAMA DI EMPLOYEES) & KAMERA ---
+  // --- LOAD PROFIL PEGAWAI & KAMERA ---
   useEffect(() => {
     let mounted = true
 
@@ -851,7 +851,7 @@ export default function Absen() {
     }
   }
 
-  // --- HANDLER DOWNLOAD PDF SLIP GAJI (BPJS DARI 2 TABEL TERPISAH) ---
+  // --- HANDLER DOWNLOAD PDF SLIP GAJI (GAJI + BPJS KES + BPJS TK) ---
   async function handleDownloadSlipGajiPdf() {
     setErrorMsg('')
     if (!emp?.id) {
@@ -875,11 +875,11 @@ export default function Absen() {
       const prevStartDate = `${prevMonthYm}-01`
       const prevEndDate = `${prevMonthYm}-${String(pLastDay).padStart(2, '0')}`
 
-      // Fetch potongan absensi + BPJS Kesehatan (premi) & BPJS TK (komponen subsidi/potongan)
       const [
         { data: attData, error: attErr },
         { data: lvData, error: lvErr },
         { data: setData },
+        { data: salaryData, error: salaryErr },
         { data: bpjsKes, error: bpjsKesErr },
         { data: bpjsTk, error: bpjsTkErr },
       ] = await Promise.all([
@@ -892,6 +892,13 @@ export default function Absen() {
           .order('tanggal', { ascending: true }),
         sb.from('leaves').select('*').in('employee_id', idCandidates),
         sb.from('settings').select('out_from').maybeSingle(),
+        sb
+          .from('employee_salaries')
+          .select(
+            'gaji_pokok, tunjangan_jabatan, tunjangan_hadir, makan_transport, pph_21'
+          )
+          .eq('employee_id', emp.id)
+          .maybeSingle(),
         sb
           .from('employee_bpjs_kesehatan')
           .select('no_bpjs_kesehatan, premi')
@@ -912,9 +919,12 @@ export default function Absen() {
         )
         return
       }
-      if (bpjsKesErr || bpjsTkErr) {
+      if (salaryErr || bpjsKesErr || bpjsTkErr) {
         setErrorMsg(
-          bpjsKesErr?.message || bpjsTkErr?.message || 'Gagal membaca data BPJS.'
+          salaryErr?.message ||
+            bpjsKesErr?.message ||
+            bpjsTkErr?.message ||
+            'Gagal membaca data gaji / BPJS.'
         )
         return
       }
@@ -1048,10 +1058,10 @@ export default function Absen() {
       // Komponen gaji, subsidi, & potongan netto
       const premiBpjsKes = Number(bpjsKes?.premi ?? 0)
 
-      const gajiPokok = 0
-      const tunjanganJabatan = 0
-      const tunjanganHadir = 0
-      const makanTransport = 0
+      const gajiPokok = Number(salaryData?.gaji_pokok ?? 0)
+      const tunjanganJabatan = Number(salaryData?.tunjangan_jabatan ?? 0)
+      const tunjanganHadir = Number(salaryData?.tunjangan_hadir ?? 0)
+      const makanTransport = Number(salaryData?.makan_transport ?? 0)
       const totalGross = gajiPokok + tunjanganJabatan + tunjanganHadir + makanTransport
 
       const subBpjsPensiun = Number(bpjsTk?.subsidi_bpjs_pensiun ?? 0)
@@ -1065,7 +1075,7 @@ export default function Absen() {
       const potBpjsKematian = Number(bpjsTk?.bpjs_kematian ?? 0)
       const potBpjsJkk = Number(bpjsTk?.bpjs_jkk ?? 0)
       const pinjamanKaryawan = 0
-      const pph21 = 0
+      const pph21 = Number(salaryData?.pph_21 ?? 0)
       const totalPotonganNetto =
         potBpjsPensiun +
         potBpjsKesehatan +
