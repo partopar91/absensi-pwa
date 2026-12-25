@@ -1055,7 +1055,7 @@ export default function Absen() {
         if (isFieldOut && !isApprovedFieldOut) potonganAbsensi += 5000
       }
 
-      // Komponen gaji, subsidi, & potongan netto
+      // Komponen gaji, subsidi (termasuk BPJS Kematian & JKK), & potongan netto
       const premiBpjsKes = Number(bpjsKes?.premi ?? 0)
 
       const gajiPokok = Number(salaryData?.gaji_pokok ?? 0)
@@ -1067,21 +1067,24 @@ export default function Absen() {
       const subBpjsPensiun = Number(bpjsTk?.subsidi_bpjs_pensiun ?? 0)
       const subBpjsKesehatan = Math.round(premiBpjsKes * 0.8)
       const subBpjsTk = Number(bpjsTk?.subsidi_bpjs_tk ?? 0)
-      const totalSubsidi = subBpjsPensiun + subBpjsKesehatan + subBpjsTk
+      const subBpjsKematian = Number(bpjsTk?.bpjs_kematian ?? 0)
+      const subBpjsJkk = Number(bpjsTk?.bpjs_jkk ?? 0)
+      const totalSubsidi =
+        subBpjsPensiun +
+        subBpjsKesehatan +
+        subBpjsTk +
+        subBpjsKematian +
+        subBpjsJkk
 
       const potBpjsPensiun = Number(bpjsTk?.potongan_bpjs_pensiun ?? 0)
       const potBpjsKesehatan = Math.round(premiBpjsKes * 0.2)
       const potBpjsTk = Number(bpjsTk?.potongan_bpjs_tk ?? 0)
-      const potBpjsKematian = Number(bpjsTk?.bpjs_kematian ?? 0)
-      const potBpjsJkk = Number(bpjsTk?.bpjs_jkk ?? 0)
       const pinjamanKaryawan = 0
       const pph21 = Number(salaryData?.pph_21 ?? 0)
       const totalPotonganNetto =
         potBpjsPensiun +
         potBpjsKesehatan +
         potBpjsTk +
-        potBpjsKematian +
-        potBpjsJkk +
         potonganAbsensi +
         pinjamanKaryawan +
         pph21
@@ -1295,6 +1298,8 @@ export default function Absen() {
           ['BPJS Pensiun', subBpjsPensiun],
           ['BPJS Kesehatan', subBpjsKesehatan],
           ['BPJS Tenaga Kerja', subBpjsTk],
+          ['BPJS Kematian', subBpjsKematian],
+          ['BPJS JKK', subBpjsJkk],
         ],
         totalSubsidi,
         [30, 64, 175],
@@ -1309,8 +1314,6 @@ export default function Absen() {
           ['BPJS Pensiun', potBpjsPensiun],
           ['BPJS Kesehatan', potBpjsKesehatan],
           ['BPJS Tenaga Kerja', potBpjsTk],
-          ['BPJS Kematian', potBpjsKematian],
-          ['BPJS JKK', potBpjsJkk],
           ['Potongan Absensi', potonganAbsensi],
           ['Pinjaman Karyawan', pinjamanKaryawan],
           ['PPh 21', pph21],
