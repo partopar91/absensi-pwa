@@ -851,7 +851,7 @@ export default function Absen() {
     }
   }
 
-  // --- HANDLER DOWNLOAD PDF SLIP GAJI (GAJI + BPJS KES + BPJS TK) ---
+  // --- HANDLER DOWNLOAD PDF SLIP GAJI (GAJI + PINJAMAN + BPJS KES + BPJS TK) ---
   async function handleDownloadSlipGajiPdf() {
     setErrorMsg('')
     if (!emp?.id) {
@@ -880,6 +880,7 @@ export default function Absen() {
         { data: lvData, error: lvErr },
         { data: setData },
         { data: salaryData, error: salaryErr },
+        { data: loanData, error: loanErr },
         { data: bpjsKes, error: bpjsKesErr },
         { data: bpjsTk, error: bpjsTkErr },
       ] = await Promise.all([
@@ -898,6 +899,14 @@ export default function Absen() {
             'gaji_pokok, tunjangan_jabatan, tunjangan_hadir, makan_transport, pph_21'
           )
           .eq('employee_id', emp.id)
+          .maybeSingle(),
+        sb
+          .from('employee_loans')
+          .select('saldo_pinjaman, angsuran, status, updated_at')
+          .eq('employee_id', emp.id)
+          .eq('status', 'aktif')
+          .order('updated_at', { ascending: false })
+          .limit(1)
           .maybeSingle(),
         sb
           .from('employee_bpjs_kesehatan')
@@ -919,12 +928,13 @@ export default function Absen() {
         )
         return
       }
-      if (salaryErr || bpjsKesErr || bpjsTkErr) {
+      if (salaryErr || loanErr || bpjsKesErr || bpjsTkErr) {
         setErrorMsg(
           salaryErr?.message ||
+            loanErr?.message ||
             bpjsKesErr?.message ||
             bpjsTkErr?.message ||
-            'Gagal membaca data gaji / BPJS.'
+            'Gagal membaca data gaji / pinjaman / BPJS.'
         )
         return
       }
@@ -1079,7 +1089,8 @@ export default function Absen() {
       const potBpjsPensiun = Number(bpjsTk?.potongan_bpjs_pensiun ?? 0)
       const potBpjsKesehatan = Math.round(premiBpjsKes * 0.2)
       const potBpjsTk = Number(bpjsTk?.potongan_bpjs_tk ?? 0)
-      const pinjamanKaryawan = 0
+      const saldoPinjamanKaryawan = Number(loanData?.saldo_pinjaman ?? 0)
+      const pinjamanKaryawan = Number(loanData?.angsuran ?? 0)
       const pph21 = Number(salaryData?.pph_21 ?? 0)
       const totalPotonganNetto =
         potBpjsPensiun +
@@ -1135,8 +1146,8 @@ export default function Absen() {
       const leftValX = margin + 27
 
       const rightLabelX = pageW / 2 + 2
-      const rightColonX = pageW / 2 + 37
-      const rightValX = pageW / 2 + 40
+      const rightColonX = pageW / 2 + 44
+      const rightValX = pageW / 2 + 47
 
       const cabangSlip =
         selectedBranch?.nama ||
@@ -1159,9 +1170,9 @@ export default function Absen() {
       ]
       const rightRows = [
         ['No. Rekening', rekeningSlip],
-        ['NPWP', emp.npwp || '-'],
         ['No. BPJS Kesehatan', noBpjsKes],
         ['No. BPJS Tenaga Kerja', noBpjsTk],
+        ['Saldo Pinjaman Karyawan', fmtRp(saldoPinjamanKaryawan)],
       ]
 
       const infoRowStep = 5.6
