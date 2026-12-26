@@ -53,6 +53,22 @@ function normalizeDateInput(val) {
   return String(val).slice(0, 10)
 }
 
+function formatDisplayDate(val) {
+  const iso = normalizeDateInput(val)
+  if (!iso) return '-'
+  const parts = iso.split('-')
+  if (parts.length !== 3) return iso
+  const [yyyy, mm, dd] = parts
+  return `${dd}-${mm}-${yyyy}`
+}
+
+function formatHolidayKind(kind) {
+  if (kind === 'holiday') return 'Libur Nasional'
+  if (kind === 'joint_leave') return 'Cuti Bersama'
+  if (kind === 'weekend_override') return 'Masuk Sabtu/Minggu'
+  return kind || '-'
+}
+
 export default function AdminPengaturan() {
   const [settingsForm, setSettingsForm] = useState({
     in_from: '07:45',
@@ -73,6 +89,7 @@ export default function AdminPengaturan() {
 
   const [branches, setBranches] = useState([])
   const [holidays, setHolidays] = useState([])
+  const [selectedHolidayIds, setSelectedHolidayIds] = useState([])
   const [newHoliday, setNewHoliday] = useState({
     start_date: '',
     end_date: '',
@@ -84,6 +101,8 @@ export default function AdminPengaturan() {
   const [savingPuasa, setSavingPuasa] = useState(false)
   const [deletingCheckedPuasa, setDeletingCheckedPuasa] = useState(false)
   const [savingRadius, setSavingRadius] = useState(false)
+  const [savingHoliday, setSavingHoliday] = useState(false)
+  const [deletingCheckedHolidays, setDeletingCheckedHolidays] = useState(false)
   const [msg, setMsg] = useState('')
   const [errMsg, setErrMsg] = useState('')
 
@@ -137,7 +156,12 @@ export default function AdminPengaturan() {
     applyScheduleToForm(selected)
 
     setBranches(brRows || [])
-    setHolidays(holRows || [])
+
+    const listHol = holRows || []
+    setHolidays(listHol)
+    setSelectedHolidayIds((prev) =>
+      prev.filter((id) => listHol.some((h) => h.id === id))
+    )
   }
 
   useEffect(() => {
@@ -165,10 +189,10 @@ export default function AdminPengaturan() {
       const { error } = await sb.from('settings').upsert(payload, { onConflict: 'id' })
       if (error) throw error
 
-      setMsg('Pengaturan kehadiran normal (settings) tersimpan ke Supabase.')
+      setMsg('Pengaturan kehadiran normal tersimpan.')
       await loadAll()
     } catch (err) {
-      setErrMsg(err?.message || 'Gagal menyimpan pengaturan settings.')
+      setErrMsg(err?.message || 'Gagal menyimpan pengaturan jam normal.')
     } finally {
       setSavingNormal(false)
     }
@@ -208,26 +232,13 @@ export default function AdminPengaturan() {
         savedId = data.id
       }
 
-      setMsg('Jadwal bulan puasa (out_schedules) tersimpan ke Supabase.')
+      setMsg('Jadwal bulan puasa tersimpan.')
       await loadAll(savedId)
     } catch (err) {
       setErrMsg(err?.message || 'Gagal menyimpan jadwal bulan puasa.')
     } finally {
       setSavingPuasa(false)
     }
-  }
-
-  async function handleDeletePuasa(id) {
-    if (!id) return
-    setErrMsg('')
-    const { error } = await sb.from('out_schedules').delete().eq('id', id)
-    if (error) {
-      setErrMsg(error.message)
-      return
-    }
-    setSelectedScheduleIds((prev) => prev.filter((item) => item !== id))
-    setMsg('Jadwal bulan puasa dihapus dari Supabase.')
-    await loadAll(null)
   }
 
   function toggleScheduleCheck(id) {
@@ -258,10 +269,10 @@ export default function AdminPengaturan() {
 
       const removedActiveForm = selectedScheduleIds.includes(puasaForm.id)
       setSelectedScheduleIds([])
-      setMsg('Jadwal bulan puasa tercentang dihapus dari Supabase.')
+      setMsg('Jadwal bulan puasa tercentang dihapus.')
       await loadAll(removedActiveForm ? null : puasaForm.id)
     } catch (err) {
-      setErrMsg(err?.message || 'Gagal menghapus jadwal bulan puasa tercentang.')
+      setErrMsg(err?.message || 'Gagal menghapus jadwal bulan puasa.')
     } finally {
       setDeletingCheckedPuasa(false)
     }
@@ -280,7 +291,7 @@ export default function AdminPengaturan() {
           .eq('id', b.id)
         if (error) throw error
       }
-      setMsg('Radius cabang tersimpan ke Supabase.')
+      setMsg('Radius cabang tersimpan.')
       await loadAll()
     } catch (err) {
       setErrMsg(err?.message || 'Gagal menyimpan radius cabang.')
@@ -292,31 +303,57 @@ export default function AdminPengaturan() {
   async function handleAddHoliday(e) {
     e.preventDefault()
     if (!newHoliday.start_date || !newHoliday.label) return
+    setSavingHoliday(true)
     setErrMsg('')
-    const { error } = await sb.from('holidays').insert({
-      start_date: newHoliday.start_date,
-      end_date: newHoliday.end_date || newHoliday.start_date,
-      label: newHoliday.label,
-      kind: newHoliday.kind,
-    })
-    if (error) {
-      setErrMsg(error.message)
-      return
+    setMsg('')
+    try {
+      const { error } = await sb.from('holidays').insert({
+        start_date: newHoliday.start_date,
+        end_date: newHoliday.end_date || newHoliday.start_date,
+        label: newHoliday.label.trim(),
+        kind: newHoliday.kind,
+      })
+      if (error) throw error
+      setNewHoliday({ start_date: '', end_date: '', label: '', kind: 'holiday' })
+      setMsg('Hari libur ditambahkan.')
+      await loadAll()
+    } catch (err) {
+      setErrMsg(err?.message || 'Gagal menambahkan hari libur.')
+    } finally {
+      setSavingHoliday(false)
     }
-    setNewHoliday({ start_date: '', end_date: '', label: '', kind: 'holiday' })
-    setMsg('Hari libur ditambahkan.')
-    await loadAll()
   }
 
-  async function handleDeleteHoliday(id) {
-    setErrMsg('')
-    const { error } = await sb.from('holidays').delete().eq('id', id)
-    if (error) {
-      setErrMsg(error.message)
-      return
+  function toggleHolidayCheck(id) {
+    setSelectedHolidayIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    )
+  }
+
+  function toggleAllHolidayChecks() {
+    if (selectedHolidayIds.length === holidays.length) {
+      setSelectedHolidayIds([])
+    } else {
+      setSelectedHolidayIds(holidays.map((h) => h.id))
     }
-    setMsg('Hari libur dihapus.')
-    await loadAll()
+  }
+
+  async function handleDeleteCheckedHolidays() {
+    if (selectedHolidayIds.length === 0) return
+    setDeletingCheckedHolidays(true)
+    setErrMsg('')
+    setMsg('')
+    try {
+      const { error } = await sb.from('holidays').delete().in('id', selectedHolidayIds)
+      if (error) throw error
+      setSelectedHolidayIds([])
+      setMsg('Hari libur tercentang dihapus.')
+      await loadAll()
+    } catch (err) {
+      setErrMsg(err?.message || 'Gagal menghapus hari libur.')
+    } finally {
+      setDeletingCheckedHolidays(false)
+    }
   }
 
   return (
@@ -359,15 +396,15 @@ export default function AdminPengaturan() {
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {/* KOTAK 1: Jam Kerja Normal (settings) + Jam Kerja Bulan Puasa (out_schedules) */}
+        {/* KOTAK 1: Jam Kerja Normal + Jam Kerja Bulan Puasa */}
         <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 14 }}>
           <form onSubmit={handleSaveNormal} style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <h3 style={{ margin: 0 }}>Jam Kerja &amp; Toleransi (WIB) — settings</h3>
+              <h3 style={{ margin: 0 }}>Jam Kerja &amp; Toleransi (WIB)</h3>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-                <span>Jam Masuk (in_from)</span>
+                <span>Jam Masuk</span>
                 <input
                   type="time"
                   value={settingsForm.in_from}
@@ -376,7 +413,7 @@ export default function AdminPengaturan() {
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-                <span>Batas Terlambat (late_after)</span>
+                <span>Batas Terlambat</span>
                 <input
                   type="time"
                   value={settingsForm.late_after}
@@ -385,7 +422,7 @@ export default function AdminPengaturan() {
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-                <span>Jam Pulang Standar (out_from)</span>
+                <span>Jam Pulang</span>
                 <input
                   type="time"
                   value={settingsForm.out_from}
@@ -394,7 +431,7 @@ export default function AdminPengaturan() {
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-                <span>Radius Default (radius_m)</span>
+                <span>Radius Default (m)</span>
                 <input
                   type="number"
                   value={settingsForm.radius_m}
@@ -410,7 +447,7 @@ export default function AdminPengaturan() {
 
           <form onSubmit={handleSavePuasa} style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <h3 style={{ margin: 0 }}>Jam Kerja &amp; Toleransi (WIB) Bulan Puasa — out_schedules</h3>
+              <h3 style={{ margin: 0 }}>Jam Kerja &amp; Toleransi (WIB) Bulan Puasa</h3>
               <button
                 type="button"
                 onClick={() => applyScheduleToForm(null)}
@@ -441,7 +478,7 @@ export default function AdminPengaturan() {
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-                <span>Tanggal Mulai (start_date)</span>
+                <span>Tanggal Mulai</span>
                 <input
                   type="date"
                   value={puasaForm.start_date}
@@ -451,7 +488,7 @@ export default function AdminPengaturan() {
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-                <span>Tanggal Selesai (end_date)</span>
+                <span>Tanggal Selesai</span>
                 <input
                   type="date"
                   value={puasaForm.end_date}
@@ -461,7 +498,7 @@ export default function AdminPengaturan() {
                 />
               </label>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-                <span>Jam Pulang Puasa (out_from)</span>
+                <span>Jam Pulang Puasa</span>
                 <input
                   type="time"
                   value={puasaForm.out_from}
@@ -477,46 +514,26 @@ export default function AdminPengaturan() {
                 {savingPuasa
                   ? 'Menyimpan...'
                   : puasaForm.id
-                    ? `Update Jadwal #${puasaForm.id}`
+                    ? 'Update'
                     : 'Simpan Jadwal Puasa'}
               </button>
-              {puasaForm.id && (
-                <button
-                  type="button"
-                  onClick={() => handleDeletePuasa(puasaForm.id)}
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: 10,
-                    border: '1px solid #FDA4AF',
-                    backgroundColor: '#FFE4E6',
-                    color: '#9F1239',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Hapus Jadwal
-                </button>
-              )}
-              {selectedScheduleIds.length > 0 && (
-                <button
-                  type="button"
-                  disabled={deletingCheckedPuasa}
-                  onClick={handleDeleteCheckedPuasa}
-                  style={{
-                    padding: '10px 14px',
-                    borderRadius: 10,
-                    border: '1px solid #FDA4AF',
-                    backgroundColor: '#FFE4E6',
-                    color: '#9F1239',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  {deletingCheckedPuasa
-                    ? 'Menghapus...'
-                    : `Hapus Tercentang (${selectedScheduleIds.length})`}
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={deletingCheckedPuasa || selectedScheduleIds.length === 0}
+                onClick={handleDeleteCheckedPuasa}
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  border: '1px solid #FDA4AF',
+                  backgroundColor: '#FFE4E6',
+                  color: '#9F1239',
+                  fontWeight: 700,
+                  cursor: selectedScheduleIds.length === 0 ? 'not-allowed' : 'pointer',
+                  opacity: selectedScheduleIds.length === 0 ? 0.55 : 1,
+                }}
+              >
+                {deletingCheckedPuasa ? 'Menghapus...' : 'Hapus'}
+              </button>
             </div>
 
             {outSchedules.length > 0 && (
@@ -551,15 +568,17 @@ export default function AdminPengaturan() {
                     {outSchedules.map((sc) => (
                       <tr
                         key={sc.id}
+                        onClick={() => applyScheduleToForm(sc)}
                         style={{
                           backgroundColor: puasaForm.id === sc.id ? '#F0F9FF' : '#FFFFFF',
+                          cursor: 'pointer',
                         }}
                       >
                         <td>{sc.label || '-'}</td>
-                        <td>{normalizeDateInput(sc.start_date)}</td>
-                        <td>{normalizeDateInput(sc.end_date)}</td>
+                        <td>{formatDisplayDate(sc.start_date)}</td>
+                        <td>{formatDisplayDate(sc.end_date)}</td>
                         <td style={{ textAlign: 'center' }}>{normalizeTimeInput(sc.out_from, '-')}</td>
-                        <td style={{ textAlign: 'center' }}>
+                        <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
                           <input
                             type="checkbox"
                             aria-label={`Pilih hapus ${sc.label || sc.id}`}
@@ -618,51 +637,74 @@ export default function AdminPengaturan() {
         {/* KOTAK 3: Hari Libur & Cuti Bersama */}
         <div style={cardStyle}>
           <h3 style={{ marginTop: 0 }}>Hari Libur &amp; Cuti Bersama</h3>
-          <form onSubmit={handleAddHoliday} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
-            <input
-              type="date"
-              value={newHoliday.start_date}
-              onChange={(e) => setNewHoliday({ ...newHoliday, start_date: e.target.value })}
-              required
-              style={inputStyle}
-            />
-            <input
-              type="date"
-              value={newHoliday.end_date}
-              onChange={(e) => setNewHoliday({ ...newHoliday, end_date: e.target.value })}
-              style={inputStyle}
-            />
-            <input
-              type="text"
-              placeholder="Keterangan libur"
-              value={newHoliday.label}
-              onChange={(e) => setNewHoliday({ ...newHoliday, label: e.target.value })}
-              required
-              style={{ ...inputStyle, flex: 1, minWidth: 180 }}
-            />
-            <select
-              value={newHoliday.kind}
-              onChange={(e) => setNewHoliday({ ...newHoliday, kind: e.target.value })}
-              style={inputStyle}
-            >
-              <option value="holiday">Libur Nasional</option>
-              <option value="joint_leave">Cuti Bersama</option>
-              <option value="weekend_override">Masuk Sabtu/Minggu</option>
-            </select>
-            <button
-              type="submit"
-              style={{
-                padding: '8px 14px',
-                borderRadius: 8,
-                border: '1px solid #0284C7',
-                backgroundColor: '#E0F2FE',
-                color: '#0369A1',
-                fontWeight: 700,
-                cursor: 'pointer',
-              }}
-            >
-              + Tambah
-            </button>
+          <form onSubmit={handleAddHoliday} style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 12 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+              <input
+                type="date"
+                value={newHoliday.start_date}
+                onChange={(e) => setNewHoliday({ ...newHoliday, start_date: e.target.value })}
+                required
+                style={inputStyle}
+              />
+              <input
+                type="date"
+                value={newHoliday.end_date}
+                onChange={(e) => setNewHoliday({ ...newHoliday, end_date: e.target.value })}
+                style={inputStyle}
+              />
+              <input
+                type="text"
+                placeholder="Keterangan libur"
+                value={newHoliday.label}
+                onChange={(e) => setNewHoliday({ ...newHoliday, label: e.target.value })}
+                required
+                style={{ ...inputStyle, flex: 1, minWidth: 180 }}
+              />
+              <select
+                value={newHoliday.kind}
+                onChange={(e) => setNewHoliday({ ...newHoliday, kind: e.target.value })}
+                style={inputStyle}
+              >
+                <option value="holiday">Libur Nasional</option>
+                <option value="joint_leave">Cuti Bersama</option>
+                <option value="weekend_override">Masuk Sabtu/Minggu</option>
+              </select>
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="submit"
+                disabled={savingHoliday}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: 8,
+                  border: '1px solid #0284C7',
+                  backgroundColor: '#E0F2FE',
+                  color: '#0369A1',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                {savingHoliday ? 'Menyimpan...' : '+ Tambah'}
+              </button>
+              <button
+                type="button"
+                disabled={deletingCheckedHolidays || selectedHolidayIds.length === 0}
+                onClick={handleDeleteCheckedHolidays}
+                style={{
+                  padding: '8px 14px',
+                  borderRadius: 8,
+                  border: '1px solid #FDA4AF',
+                  backgroundColor: '#FFE4E6',
+                  color: '#9F1239',
+                  fontWeight: 700,
+                  cursor: selectedHolidayIds.length === 0 ? 'not-allowed' : 'pointer',
+                  opacity: selectedHolidayIds.length === 0 ? 0.55 : 1,
+                }}
+              >
+                {deletingCheckedHolidays ? 'Menghapus...' : 'Hapus'}
+              </button>
+            </div>
           </form>
 
           <div style={{ overflowX: 'auto' }}>
@@ -677,32 +719,35 @@ export default function AdminPengaturan() {
                   <th>Selesai</th>
                   <th>Keterangan</th>
                   <th>Jenis</th>
-                  <th>Aksi</th>
+                  <th style={{ width: 76 }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={
+                          holidays.length > 0 &&
+                          selectedHolidayIds.length === holidays.length
+                        }
+                        onChange={toggleAllHolidayChecks}
+                      />
+                      <span>Hapus</span>
+                    </label>
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {holidays.map((h) => (
                   <tr key={h.id}>
-                    <td>{h.start_date}</td>
-                    <td>{h.end_date}</td>
+                    <td>{formatDisplayDate(h.start_date)}</td>
+                    <td>{formatDisplayDate(h.end_date)}</td>
                     <td>{h.label}</td>
-                    <td>{h.kind}</td>
+                    <td>{formatHolidayKind(h.kind)}</td>
                     <td style={{ textAlign: 'center' }}>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteHoliday(h.id)}
-                        style={{
-                          padding: '3px 8px',
-                          borderRadius: 6,
-                          border: '1px solid #FDA4AF',
-                          backgroundColor: '#FFE4E6',
-                          color: '#9F1239',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Hapus
-                      </button>
+                      <input
+                        type="checkbox"
+                        aria-label={`Pilih hapus ${h.label || h.id}`}
+                        checked={selectedHolidayIds.includes(h.id)}
+                        onChange={() => toggleHolidayCheck(h.id)}
+                      />
                     </td>
                   </tr>
                 ))}
