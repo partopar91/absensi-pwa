@@ -49,29 +49,37 @@ const EMPTY_LOAN = {
 const cardStyle = {
   backgroundColor: '#FFFFFF',
   border: '1px solid #CBD5E1',
-  borderRadius: 12,
-  padding: 16,
-  boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)',
+  borderRadius: 10,
+  padding: 12,
+  boxShadow: '0 1px 4px rgba(15, 23, 42, 0.04)',
 }
 
 const subBoxStyle = {
   backgroundColor: '#F8FAFC',
   border: '1px solid #E2E8F0',
-  borderRadius: 10,
-  padding: 12,
+  borderRadius: 8,
+  padding: '9px 10px',
 }
 
 const grid2Style = {
   display: 'grid',
   gridTemplateColumns: '1fr 1fr',
-  gap: 12,
+  gap: 8,
+}
+
+const fieldLabelStyle = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 2,
+  fontSize: 12.5,
+  minWidth: 0,
 }
 
 const inputStyle = {
-  padding: '8px 10px',
-  borderRadius: 8,
+  padding: '6px 9px',
+  borderRadius: 7,
   border: '1px solid #CBD5E1',
-  fontSize: 13.5,
+  fontSize: 13,
   backgroundColor: '#F8FAFC',
   color: '#0F172A',
   width: '100%',
@@ -80,13 +88,13 @@ const inputStyle = {
 }
 
 const saveBtnStyle = {
-  padding: '9px 14px',
-  borderRadius: 8,
+  padding: '7px 13px',
+  borderRadius: 7,
   border: 'none',
   backgroundColor: '#0284C7',
   color: '#FFFFFF',
   fontWeight: 700,
-  fontSize: 13,
+  fontSize: 12.5,
   cursor: 'pointer',
 }
 
@@ -122,7 +130,7 @@ function BoxFeedback({ status }) {
   return (
     <span
       style={{
-        fontSize: 12.5,
+        fontSize: 12,
         fontWeight: 600,
         color: status.type === 'error' ? '#991B1B' : '#166534',
       }}
@@ -143,7 +151,7 @@ function RupiahInput({ label, value, onChange }) {
   }, [value, focused])
 
   return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+    <label style={fieldLabelStyle}>
       <span>{label}</span>
       <input
         type="text"
@@ -354,9 +362,7 @@ export default function AdminKaryawan() {
 
   const jabatanOptions = useMemo(() => {
     const base = filterBranchId ? rows.filter((r) => r.branch_id === filterBranchId) : rows
-    const unique = new Set(
-      base.map((r) => String(r.jabatan || '').trim()).filter(Boolean)
-    )
+    const unique = new Set(base.map((r) => String(r.jabatan || '').trim()).filter(Boolean))
     return Array.from(unique).sort((a, b) => a.localeCompare(b, 'id'))
   }, [rows, filterBranchId])
 
@@ -610,7 +616,7 @@ export default function AdminKaryawan() {
   }
 
   return (
-    <div style={{ maxWidth: 1120, margin: '0 auto', padding: 16, color: '#0F172A' }}>
+    <div style={{ maxWidth: 1120, margin: '0 auto', padding: 12, color: '#0F172A' }}>
       <AdminNav />
 
       <div
@@ -619,21 +625,22 @@ export default function AdminKaryawan() {
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: 10,
-          marginBottom: 14,
+          gap: 8,
+          marginBottom: 10,
         }}
       >
-        <h2 style={{ margin: 0 }}>Manajemen Karyawan</h2>
+        <h2 style={{ margin: 0, fontSize: 20 }}>Manajemen Karyawan</h2>
         <button
           type="button"
           onClick={startNewEmployee}
           style={{
-            padding: '9px 16px',
-            borderRadius: 10,
+            padding: '7px 14px',
+            borderRadius: 8,
             border: '1px solid #0284C7',
             backgroundColor: '#0284C7',
             color: '#FFFFFF',
             fontWeight: 700,
+            fontSize: 13,
             cursor: 'pointer',
           }}
         >
@@ -641,13 +648,13 @@ export default function AdminKaryawan() {
         </button>
       </div>
 
-      {loading && <p>Memuat data...</p>}
-      {globalErr && <p style={{ color: '#991B1B', fontWeight: 600 }}>{globalErr}</p>}
+      {loading && <p style={{ margin: '6px 0' }}>Memuat data...</p>}
+      {globalErr && <p style={{ margin: '6px 0', color: '#991B1B', fontWeight: 600 }}>{globalErr}</p>}
 
       {/* Panel Filter 2x2 */}
-      <section style={{ ...cardStyle, marginBottom: 14 }}>
+      <section style={{ ...cardStyle, marginBottom: 10 }}>
         <div style={grid2Style}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+          <label style={fieldLabelStyle}>
             <span>Cabang</span>
             <select
               value={filterBranchId}
@@ -663,7 +670,7 @@ export default function AdminKaryawan() {
             </select>
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+          <label style={fieldLabelStyle}>
             <span>Jabatan</span>
             <select
               value={filterJabatan}
@@ -679,7 +686,7 @@ export default function AdminKaryawan() {
             </select>
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+          <label style={fieldLabelStyle}>
             <span>Nama Karyawan</span>
             <select
               value={isNewMode ? '' : selectedId}
@@ -699,7 +706,7 @@ export default function AdminKaryawan() {
             </select>
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+          <label style={fieldLabelStyle}>
             <span>Cari</span>
             <input
               type="text"
@@ -712,13 +719,13 @@ export default function AdminKaryawan() {
         </div>
       </section>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {/* KOTAK 1: IDENTITAS KEPEGAWAIAN */}
-        <form onSubmit={handleSaveIdentity} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <h3 style={{ margin: 0 }}>1. Identitas Kepegawaian</h3>
+        <form onSubmit={handleSaveIdentity} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16 }}>1. Identitas Kepegawaian</h3>
 
           <div style={grid2Style}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+            <label style={fieldLabelStyle}>
               <span>Nama Lengkap *</span>
               <input
                 type="text"
@@ -728,7 +735,7 @@ export default function AdminKaryawan() {
                 style={inputStyle}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+            <label style={fieldLabelStyle}>
               <span>NIP</span>
               <input
                 type="text"
@@ -737,7 +744,7 @@ export default function AdminKaryawan() {
                 style={inputStyle}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+            <label style={fieldLabelStyle}>
               <span>Jabatan</span>
               <input
                 type="text"
@@ -746,7 +753,7 @@ export default function AdminKaryawan() {
                 style={inputStyle}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+            <label style={fieldLabelStyle}>
               <span>No. Rekening (BCA)</span>
               <input
                 type="text"
@@ -755,7 +762,7 @@ export default function AdminKaryawan() {
                 style={inputStyle}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+            <label style={fieldLabelStyle}>
               <span>Cabang</span>
               <select
                 value={identity.branch_id}
@@ -770,7 +777,7 @@ export default function AdminKaryawan() {
                 ))}
               </select>
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+            <label style={fieldLabelStyle}>
               <span>Sisa Cuti</span>
               <input
                 type="number"
@@ -779,7 +786,7 @@ export default function AdminKaryawan() {
                 style={inputStyle}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+            <label style={fieldLabelStyle}>
               <span>Status Karyawan</span>
               <select
                 value={identity.active ? 'aktif' : 'tidak_aktif'}
@@ -790,7 +797,7 @@ export default function AdminKaryawan() {
                 <option value="tidak_aktif">Tidak Aktif</option>
               </select>
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+            <label style={fieldLabelStyle}>
               <span>Role</span>
               <select
                 value={identity.role}
@@ -803,7 +810,7 @@ export default function AdminKaryawan() {
             </label>
           </div>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+          <label style={fieldLabelStyle}>
             <span>Auth User ID (opsional, UUID Supabase Auth)</span>
             <input
               type="text"
@@ -813,7 +820,7 @@ export default function AdminKaryawan() {
             />
           </label>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <BoxFeedback status={feedback.identity} />
             <button type="submit" disabled={saving.identity} style={saveBtnStyle}>
               {saving.identity ? 'Menyimpan...' : 'Simpan Identitas'}
@@ -822,11 +829,11 @@ export default function AdminKaryawan() {
         </form>
 
         {/* KOTAK 2: GAJI & POTONGAN */}
-        <form onSubmit={handleSaveSalary} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <h3 style={{ margin: 0 }}>2. Gaji & Potongan</h3>
+        <form onSubmit={handleSaveSalary} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16 }}>2. Gaji & Potongan</h3>
 
           <div style={subBoxStyle}>
-            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Komponen Gaji</div>
+            <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 5 }}>Komponen Gaji</div>
             <div style={grid2Style}>
               <RupiahInput
                 label="Gaji Pokok"
@@ -852,7 +859,7 @@ export default function AdminKaryawan() {
           </div>
 
           <div style={subBoxStyle}>
-            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Potongan</div>
+            <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 5 }}>Potongan</div>
             <RupiahInput
               label="PPh 21"
               value={salary.pph_21}
@@ -860,7 +867,7 @@ export default function AdminKaryawan() {
             />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <BoxFeedback status={feedback.salary} />
             <button type="submit" disabled={saving.salary} style={saveBtnStyle}>
               {saving.salary ? 'Menyimpan...' : 'Simpan Gaji & Potongan'}
@@ -869,11 +876,11 @@ export default function AdminKaryawan() {
         </form>
 
         {/* KOTAK 3: BPJS KESEHATAN */}
-        <form onSubmit={handleSaveBpjsKes} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <h3 style={{ margin: 0 }}>3. BPJS Kesehatan</h3>
+        <form onSubmit={handleSaveBpjsKes} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16 }}>3. BPJS Kesehatan</h3>
 
           <div style={grid2Style}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
+            <label style={fieldLabelStyle}>
               <span>No. BPJS Kesehatan *</span>
               <input
                 type="text"
@@ -890,7 +897,7 @@ export default function AdminKaryawan() {
             />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <BoxFeedback status={feedback.bpjsKes} />
             <button type="submit" disabled={saving.bpjsKes} style={saveBtnStyle}>
               {saving.bpjsKes ? 'Menyimpan...' : 'Simpan BPJS Kesehatan'}
@@ -899,10 +906,10 @@ export default function AdminKaryawan() {
         </form>
 
         {/* KOTAK 4: BPJS KETENAGAKERJAAN */}
-        <form onSubmit={handleSaveBpjsTk} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <h3 style={{ margin: 0 }}>4. BPJS Ketenagakerjaan</h3>
+        <form onSubmit={handleSaveBpjsTk} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16 }}>4. BPJS Ketenagakerjaan</h3>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+          <label style={fieldLabelStyle}>
             <span>No. BPJS Tenaga Kerja *</span>
             <input
               type="text"
@@ -914,8 +921,8 @@ export default function AdminKaryawan() {
           </label>
 
           <div style={grid2Style}>
-            <div style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 700 }}>Potongan</div>
+            <div style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 7, minWidth: 0 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700 }}>Potongan</div>
               <RupiahInput
                 label="BPJS Pensiun"
                 value={bpjsTk.potongan_bpjs_pensiun}
@@ -928,8 +935,8 @@ export default function AdminKaryawan() {
               />
             </div>
 
-            <div style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
-              <div style={{ fontSize: 13, fontWeight: 700 }}>Subsidi Perusahaan</div>
+            <div style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 7, minWidth: 0 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700 }}>Subsidi Perusahaan</div>
               <RupiahInput
                 label="BPJS Pensiun"
                 value={bpjsTk.subsidi_bpjs_pensiun}
@@ -953,7 +960,7 @@ export default function AdminKaryawan() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <BoxFeedback status={feedback.bpjsTk} />
             <button type="submit" disabled={saving.bpjsTk} style={saveBtnStyle}>
               {saving.bpjsTk ? 'Menyimpan...' : 'Simpan BPJS Tenaga Kerja'}
@@ -962,8 +969,8 @@ export default function AdminKaryawan() {
         </form>
 
         {/* KOTAK 5: PINJAMAN KARYAWAN */}
-        <form onSubmit={handleSaveLoan} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <h3 style={{ margin: 0 }}>5. Pinjaman Karyawan</h3>
+        <form onSubmit={handleSaveLoan} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16 }}>5. Pinjaman Karyawan</h3>
 
           <div style={grid2Style}>
             <RupiahInput
@@ -978,7 +985,7 @@ export default function AdminKaryawan() {
             />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <BoxFeedback status={feedback.loan} />
             <button type="submit" disabled={saving.loan} style={saveBtnStyle}>
               {saving.loan ? 'Menyimpan...' : 'Simpan Pinjaman'}
