@@ -10,11 +10,30 @@ const cardStyle = {
   boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)',
 }
 
-const subBoxStyle = {
-  border: '1px solid #E2E8F0',
+const normalBoxStyle = {
+  border: '1px solid #CBD5E1',
   borderRadius: 10,
   padding: 14,
-  backgroundColor: '#F8FAFC',
+  backgroundColor: '#F4F8FB',
+}
+
+const puasaBoxStyle = {
+  border: '1px solid #E6D5B8',
+  borderRadius: 10,
+  padding: 14,
+  backgroundColor: '#FDF8EE',
+}
+
+const radiusCardStyle = {
+  ...cardStyle,
+  border: '1px solid #CFE0E8',
+  backgroundColor: '#F6FAFC',
+}
+
+const holidayCardStyle = {
+  ...cardStyle,
+  border: '1px solid #C8DFD5',
+  backgroundColor: '#F4FAF7',
 }
 
 const inputStyle = {
@@ -361,7 +380,7 @@ export default function AdminPengaturan() {
       <AdminNav />
 
       <div style={{ marginBottom: 14 }}>
-        <h2 style={{ margin: 0 }}>Pengaturan Absensi</h2>
+        <h2 style={{ margin: 0, textAlign: 'center' }}>Pengaturan Absensi</h2>
       </div>
 
       {msg && (
@@ -398,10 +417,8 @@ export default function AdminPengaturan() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* KOTAK 1: Jam Kerja Normal + Jam Kerja Bulan Puasa */}
         <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <form onSubmit={handleSaveNormal} style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <h3 style={{ margin: 0 }}>Jam Kerja &amp; Toleransi (WIB)</h3>
-            </div>
+          <form onSubmit={handleSaveNormal} style={{ ...normalBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <h3 style={{ margin: 0, textAlign: 'center' }}>Jam Kerja &amp; Toleransi (WIB)</h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
                 <span>Jam Masuk</span>
@@ -445,26 +462,8 @@ export default function AdminPengaturan() {
             </button>
           </form>
 
-          <form onSubmit={handleSavePuasa} style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-              <h3 style={{ margin: 0 }}>Jam Kerja &amp; Toleransi (WIB) Bulan Puasa</h3>
-              <button
-                type="button"
-                onClick={() => applyScheduleToForm(null)}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #0284C7',
-                  backgroundColor: '#E0F2FE',
-                  color: '#0369A1',
-                  fontWeight: 700,
-                  fontSize: 12.5,
-                  cursor: 'pointer',
-                }}
-              >
-                + Jadwal Baru
-              </button>
-            </div>
+          <form onSubmit={handleSavePuasa} style={{ ...puasaBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <h3 style={{ margin: 0, textAlign: 'center' }}>Jam Kerja &amp; Toleransi (WIB) Bulan Puasa</h3>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
@@ -509,7 +508,23 @@ export default function AdminPengaturan() {
               </label>
             </div>
 
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => applyScheduleToForm(null)}
+                style={{
+                  padding: '10px 14px',
+                  borderRadius: 10,
+                  border: '1px solid #0F766E',
+                  backgroundColor: '#F0FDFA',
+                  color: '#0F766E',
+                  fontWeight: 700,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                }}
+              >
+                + Jadwal Baru
+              </button>
               <button type="submit" disabled={savingPuasa} style={primaryBtnStyle}>
                 {savingPuasa
                   ? 'Menyimpan...'
@@ -544,7 +559,7 @@ export default function AdminPengaturan() {
                   style={{ width: '100%', borderCollapse: 'collapse', borderColor: '#CBD5E1', fontSize: 13, backgroundColor: '#FFFFFF' }}
                 >
                   <thead>
-                    <tr style={{ backgroundColor: '#F1F5F9' }}>
+                    <tr style={{ backgroundColor: '#FEF3C7' }}>
                       <th>Label</th>
                       <th>Mulai</th>
                       <th>Selesai</th>
@@ -570,7 +585,7 @@ export default function AdminPengaturan() {
                         key={sc.id}
                         onClick={() => applyScheduleToForm(sc)}
                         style={{
-                          backgroundColor: puasaForm.id === sc.id ? '#F0F9FF' : '#FFFFFF',
+                          backgroundColor: puasaForm.id === sc.id ? '#FEF9C3' : '#FFFFFF',
                           cursor: 'pointer',
                         }}
                       >
@@ -596,8 +611,8 @@ export default function AdminPengaturan() {
         </div>
 
         {/* KOTAK 2: Radius Cabang */}
-        <form onSubmit={handleSaveRadius} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <h3 style={{ margin: 0 }}>Radius Cabang</h3>
+        <form onSubmit={handleSaveRadius} style={{ ...radiusCardStyle, display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <h3 style={{ margin: 0, textAlign: 'center' }}>Radius Cabang</h3>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
             {branches.map((b, idx) => (
               <label
@@ -609,8 +624,8 @@ export default function AdminPengaturan() {
                   gap: 8,
                   padding: 10,
                   borderRadius: 8,
-                  border: '1px solid #E2E8F0',
-                  backgroundColor: '#F8FAFC',
+                  border: '1px solid #CBD5E1',
+                  backgroundColor: '#FFFFFF',
                   fontSize: 13,
                 }}
               >
@@ -635,8 +650,8 @@ export default function AdminPengaturan() {
         </form>
 
         {/* KOTAK 3: Hari Libur & Cuti Bersama */}
-        <div style={cardStyle}>
-          <h3 style={{ marginTop: 0 }}>Hari Libur &amp; Cuti Bersama</h3>
+        <div style={holidayCardStyle}>
+          <h3 style={{ marginTop: 0, textAlign: 'center' }}>Hari Libur &amp; Cuti Bersama</h3>
           <form onSubmit={handleAddHoliday} style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 12 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <input
@@ -678,9 +693,9 @@ export default function AdminPengaturan() {
                 style={{
                   padding: '8px 14px',
                   borderRadius: 8,
-                  border: '1px solid #0284C7',
-                  backgroundColor: '#E0F2FE',
-                  color: '#0369A1',
+                  border: '1px solid #0F766E',
+                  backgroundColor: '#CCFBF1',
+                  color: '#115E59',
                   fontWeight: 700,
                   cursor: 'pointer',
                 }}
@@ -711,10 +726,10 @@ export default function AdminPengaturan() {
             <table
               border="1"
               cellPadding="6"
-              style={{ width: '100%', borderCollapse: 'collapse', borderColor: '#CBD5E1', fontSize: 13 }}
+              style={{ width: '100%', borderCollapse: 'collapse', borderColor: '#CBD5E1', fontSize: 13, backgroundColor: '#FFFFFF' }}
             >
               <thead>
-                <tr style={{ backgroundColor: '#F8FAFC' }}>
+                <tr style={{ backgroundColor: '#E6F4EE' }}>
                   <th>Mulai</th>
                   <th>Selesai</th>
                   <th>Keterangan</th>
