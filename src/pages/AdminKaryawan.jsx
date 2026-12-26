@@ -109,7 +109,8 @@ export default function AdminKaryawan() {
   const [rows, setRows] = useState([])
   const [branches, setBranches] = useState([])
   const [selectedId, setSelectedId] = useState('')
-  const [search, setSearch] = useState('')
+  const [filterBranchId, setFilterBranchId] = useState('')
+  const [filterJabatan, setFilterJabatan] = useState('')
   const [isNewMode, setIsNewMode] = useState(false)
 
   const [identity, setIdentity] = useState(EMPTY_IDENTITY)
@@ -223,10 +224,7 @@ export default function AdminKaryawan() {
         sb.from('employee_salaries').select('*'),
         sb.from('employee_bpjs_kesehatan').select('*'),
         sb.from('employee_bpjs_tk').select('*'),
-        sb
-          .from('employee_loans')
-          .select('*')
-          .order('updated_at', { ascending: false }),
+        sb.from('employee_loans').select('*').order('updated_at', { ascending: false }),
       ])
       if (empErr) throw empErr
 
@@ -280,24 +278,55 @@ export default function AdminKaryawan() {
     setSelectedId('')
     setGlobalErr('')
     clearAllFeedback()
-    setIdentity({ ...EMPTY_IDENTITY })
+    setIdentity({ ...EMPTY_IDENTITY, branch_id: filterBranchId || '' })
     setSalary({ ...EMPTY_SALARY })
     setBpjsKes({ ...EMPTY_BPJS_KES })
     setBpjsTk({ ...EMPTY_BPJS_TK })
     setLoan({ ...EMPTY_LOAN })
   }
 
-  const filteredRows = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    if (!q) return rows
-    return rows.filter(
-      (r) =>
-        (r.nama || '').toLowerCase().includes(q) ||
-        (r.branch_name || '').toLowerCase().includes(q) ||
-        (r.jabatan || '').toLowerCase().includes(q) ||
-        String(r.nip || '').toLowerCase().includes(q)
+  // Opsi jabatan mengikuti cabang terpilih (jika cabang dipilih)
+  const jabatanOptions = useMemo(() => {
+    const base = filterBranchId ? rows.filter((r) => r.branch_id === filterBranchId) : rows
+    const unique = new Set(
+      base.map((r) => String(r.jabatan || '').trim()).filter(Boolean)
     )
-  }, [rows, search])
+    return Array.from(unique).sort((a, b) => a.localeCompare(b, 'id'))
+  }, [rows, filterBranchId])
+
+  // Daftar nama karyawan yang lolos filter Cabang & Jabatan
+  const filteredRows = useMemo(() => {
+    return rows.filter((r) => {
+      const okBranch = !filterBranchId || r.branch_id === filterBranchId
+      const okJabatan = !filterJabatan || String(r.jabatan || '').trim() === filterJabatan
+      return okBranch && okJabatan
+    })
+  }, [rows, filterBranchId, filterJabatan])
+
+  function handleBranchFilterChange(nextBranchId) {
+    setFilterBranchId(nextBranchId)
+    setFilterJabatan('')
+    const nextList = nextBranchId ? rows.filter((r) => r.branch_id === nextBranchId) : rows
+    if (nextList[0]) {
+      applyEmployeeToForms(nextList[0])
+    } else {
+      setSelectedId('')
+    }
+  }
+
+  function handleJabatanFilterChange(nextJabatan) {
+    setFilterJabatan(nextJabatan)
+    const nextList = rows.filter((r) => {
+      const okBranch = !filterBranchId || r.branch_id === filterBranchId
+      const okJab = !nextJabatan || String(r.jabatan || '').trim() === nextJabatan
+      return okBranch && okJab
+    })
+    if (nextList[0]) {
+      applyEmployeeToForms(nextList[0])
+    } else {
+      setSelectedId('')
+    }
+  }
 
   // 1. Simpan Identitas Kepegawaian (employees + employee_branches)
   async function handleSaveIdentity(e) {
@@ -555,21 +584,49 @@ export default function AdminKaryawan() {
       {loading && <p>Memuat data...</p>}
       {globalErr && <p style={{ color: '#991B1B', fontWeight: 600 }}>{globalErr}</p>}
 
-      {/* Drop List Ringkas Karyawan */}
+      {/* 3 Dropdown Terpisah & Saling Menyaring */}
       <section style={{ ...cardStyle, marginBottom: 14 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+            gap: 12,
+          }}
+        >
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-            <span>Cari Karyawan</span>
-            <input
-              type="text"
-              placeholder="Nama, cabang, jabatan, atau NIP..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+            <span>Cabang</span>
+            <select
+              value={filterBranchId}
+              onChange={(e) => handleBranchFilterChange(e.target.value)}
               style={inputStyle}
-            />
+            >
+              <option value="">Semua Cabang</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.nama}
+                </option>
+              ))}
+            </select>
           </label>
+
           <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-            <span>Pilih Karyawan (Drop List)</span>
+            <span>Jabatan</span>
+            <select
+              value={filterJabatan}
+              onChange={(e) => handleJabatanFilterChange(e.target.value)}
+              style={inputStyle}
+            >
+              <option value="">Semua Jabatan</option>
+              {jabatanOptions.map((jab) => (
+                <option key={jab} value={jab}>
+                  {jab}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <span>Nama Karyawan</span>
             <select
               value={isNewMode ? '' : selectedId}
               onChange={(e) => {
@@ -579,9 +636,12 @@ export default function AdminKaryawan() {
               style={inputStyle}
             >
               {isNewMode && <option value="">-- Mode Karyawan Baru --</option>}
+              {filteredRows.length === 0 && (
+                <option value="">Tidak ada karyawan cocok</option>
+              )}
               {filteredRows.map((r) => (
                 <option key={r.id} value={r.id}>
-                  {r.nama} — {r.branch_name} — {r.jabatan || '-'}
+                  {r.nama}
                 </option>
               ))}
             </select>
