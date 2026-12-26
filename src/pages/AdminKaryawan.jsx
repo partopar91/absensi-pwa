@@ -599,7 +599,6 @@ export default function AdminKaryawan() {
         if (brErr) throw brErr
       }
 
-      setIsNewMode(false)
       setSelectedId(empId)
       await loadAll(empId)
       setBoxFeedback(
@@ -615,8 +614,12 @@ export default function AdminKaryawan() {
   }
 
   async function handleInviteAuthUser() {
-    if (!identity.id) {
-      setBoxFeedback('identity', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+    if (!isNewMode || !identity.id) {
+      setBoxFeedback(
+        'identity',
+        'error',
+        'Klik + Tambah Karyawan Baru lalu simpan identitas dulu sebelum mengirim undangan Auth.'
+      )
       return
     }
     const cleanEmail = String(isEmailLocked ? lockedEmail : identity.email || '').trim().toLowerCase()
@@ -646,6 +649,7 @@ export default function AdminKaryawan() {
       if (error) throw error
       if (data?.error) throw new Error(data.error)
 
+      setIsNewMode(false)
       await loadAll(identity.id)
       setBoxFeedback(
         'identity',
@@ -810,7 +814,7 @@ export default function AdminKaryawan() {
       disabled,
     })
 
-  const inviteDisabled = !identity.id || inviting
+  const inviteDisabled = !isNewMode || !identity.id || inviting
 
   return (
     <div style={{ maxWidth: 1120, margin: '0 auto', padding: 12, color: '#0F172A' }}>
