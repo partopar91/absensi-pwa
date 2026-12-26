@@ -129,26 +129,53 @@ const disabledInputStyle = {
   cursor: 'not-allowed',
 }
 
-const saveBtnStyle = {
-  padding: '7px 13px',
-  borderRadius: 7,
-  border: 'none',
-  backgroundColor: '#0284C7',
-  color: '#FFFFFF',
-  fontWeight: 700,
-  fontSize: 12.5,
-  cursor: 'pointer',
-}
+function bevelButtonStyle({
+  bg,
+  border,
+  color,
+  lip,
+  highlight = 'rgba(255, 255, 255, 0.45)',
+  pressed = false,
+  disabled = false,
+  padding = '7px 13px',
+  fontSize = 12.5,
+  borderRadius = 7,
+  whiteSpace = 'normal',
+}) {
+  if (disabled) {
+    return {
+      padding,
+      borderRadius,
+      border: `1px solid ${border}`,
+      backgroundColor: bg,
+      color,
+      fontWeight: 700,
+      fontSize,
+      whiteSpace,
+      cursor: 'not-allowed',
+      opacity: 0.55,
+      boxShadow: 'none',
+      transform: 'translateY(1px)',
+      transition: 'transform 70ms ease, box-shadow 70ms ease, opacity 120ms ease',
+    }
+  }
 
-const inviteBtnStyle = {
-  padding: '7px 12px',
-  borderRadius: 7,
-  border: '1px solid #0F766E',
-  backgroundColor: '#F0FDFA',
-  color: '#0F766E',
-  fontWeight: 700,
-  fontSize: 12.5,
-  cursor: 'pointer',
+  return {
+    padding,
+    borderRadius,
+    border: `1px solid ${border}`,
+    backgroundColor: bg,
+    color,
+    fontWeight: 700,
+    fontSize,
+    whiteSpace,
+    cursor: 'pointer',
+    boxShadow: pressed
+      ? `inset 0 2px 4px rgba(15, 23, 42, 0.24), 0 1px 0 ${lip}`
+      : `inset 0 1px 0 ${highlight}, 0 3px 0 ${lip}`,
+    transform: pressed ? 'translateY(2px)' : 'translateY(0)',
+    transition: 'transform 70ms ease, box-shadow 70ms ease, background-color 120ms ease',
+  }
 }
 
 function RequiredStar() {
@@ -244,6 +271,7 @@ export default function AdminKaryawan() {
   const [filterJabatan, setFilterJabatan] = useState('')
   const [searchName, setSearchName] = useState('')
   const [isNewMode, setIsNewMode] = useState(false)
+  const [pressedBtn, setPressedBtn] = useState('')
 
   const [identity, setIdentity] = useState(EMPTY_IDENTITY)
   const [lockedAuthUserId, setLockedAuthUserId] = useState('')
@@ -287,6 +315,14 @@ export default function AdminKaryawan() {
       bpjsTk: null,
       loan: null,
     })
+
+  const pressHandlers = (key) => ({
+    onPointerDown: () => setPressedBtn(key),
+    onPointerUp: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onPointerLeave: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onPointerCancel: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onBlur: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+  })
 
   function applyEmployeeToForms(item) {
     setIsNewMode(false)
@@ -550,8 +586,6 @@ export default function AdminKaryawan() {
         empId = inserted.id
       }
 
-      // Tabel employee_branches memakai composite PK (branch_id, employee_id),
-      // sehingga sinkronisasi cabang tunggal dilakukan via delete lama + insert baru.
       const { error: delBrErr } = await sb
         .from('employee_branches')
         .delete()
@@ -766,6 +800,18 @@ export default function AdminKaryawan() {
     }
   }
 
+  const primaryBevel = (key, disabled = false) =>
+    bevelButtonStyle({
+      bg: '#0284C7',
+      border: '#0369A1',
+      color: '#FFFFFF',
+      lip: '#075985',
+      pressed: pressedBtn === key,
+      disabled,
+    })
+
+  const inviteDisabled = !identity.id || inviting
+
   return (
     <div style={{ maxWidth: 1120, margin: '0 auto', padding: 12, color: '#0F172A' }}>
       <AdminNav />
@@ -784,16 +830,17 @@ export default function AdminKaryawan() {
         <button
           type="button"
           onClick={startNewEmployee}
-          style={{
-            padding: '7px 14px',
-            borderRadius: 8,
-            border: '1px solid #0284C7',
-            backgroundColor: '#0284C7',
+          {...pressHandlers('newEmployee')}
+          style={bevelButtonStyle({
+            bg: '#0284C7',
+            border: '#0369A1',
             color: '#FFFFFF',
-            fontWeight: 700,
+            lip: '#075985',
+            pressed: pressedBtn === 'newEmployee',
+            padding: '7px 14px',
             fontSize: 13,
-            cursor: 'pointer',
-          }}
+            borderRadius: 8,
+          })}
         >
           + Tambah Karyawan Baru
         </button>
@@ -987,17 +1034,17 @@ export default function AdminKaryawan() {
                   <button
                     type="button"
                     onClick={handleCopyAuthUserId}
-                    style={{
-                      padding: '6px 10px',
-                      borderRadius: 7,
-                      border: '1px solid #64748B',
-                      backgroundColor: copiedUuid ? '#DCFCE7' : '#FFFFFF',
+                    {...pressHandlers('copyUuid')}
+                    style={bevelButtonStyle({
+                      bg: copiedUuid ? '#DCFCE7' : '#FFFFFF',
+                      border: copiedUuid ? '#16A34A' : '#64748B',
                       color: copiedUuid ? '#166534' : '#0F172A',
-                      fontWeight: 700,
+                      lip: copiedUuid ? '#15803D' : '#94A3B8',
+                      pressed: pressedBtn === 'copyUuid',
+                      padding: '6px 10px',
                       fontSize: 12,
-                      cursor: 'pointer',
                       whiteSpace: 'nowrap',
-                    }}
+                    })}
                   >
                     {copiedUuid ? 'Tersalin' : 'Salin'}
                   </button>
@@ -1019,16 +1066,27 @@ export default function AdminKaryawan() {
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
                 type="button"
-                disabled={!identity.id || inviting}
+                disabled={inviteDisabled}
                 onClick={handleInviteAuthUser}
-                style={{
-                  ...inviteBtnStyle,
-                  opacity: !identity.id || inviting ? 0.6 : 1,
-                }}
+                {...pressHandlers('invite')}
+                style={bevelButtonStyle({
+                  bg: '#F0FDFA',
+                  border: '#0F766E',
+                  color: '#0F766E',
+                  lip: '#115E59',
+                  pressed: pressedBtn === 'invite',
+                  disabled: inviteDisabled,
+                  padding: '7px 12px',
+                })}
               >
                 {inviting ? 'Mengirim...' : 'Kirim Undangan Auth'}
               </button>
-              <button type="submit" disabled={saving.identity} style={saveBtnStyle}>
+              <button
+                type="submit"
+                disabled={saving.identity}
+                {...pressHandlers('saveIdentity')}
+                style={primaryBevel('saveIdentity', saving.identity)}
+              >
                 {saving.identity ? 'Menyimpan...' : 'Simpan Identitas'}
               </button>
             </div>
@@ -1076,7 +1134,12 @@ export default function AdminKaryawan() {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <BoxFeedback status={feedback.salary} />
-            <button type="submit" disabled={saving.salary} style={saveBtnStyle}>
+            <button
+              type="submit"
+              disabled={saving.salary}
+              {...pressHandlers('saveSalary')}
+              style={primaryBevel('saveSalary', saving.salary)}
+            >
               {saving.salary ? 'Menyimpan...' : 'Simpan Gaji & Potongan'}
             </button>
           </div>
@@ -1108,7 +1171,12 @@ export default function AdminKaryawan() {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <BoxFeedback status={feedback.bpjsKes} />
-            <button type="submit" disabled={saving.bpjsKes} style={saveBtnStyle}>
+            <button
+              type="submit"
+              disabled={saving.bpjsKes}
+              {...pressHandlers('saveBpjsKes')}
+              style={primaryBevel('saveBpjsKes', saving.bpjsKes)}
+            >
               {saving.bpjsKes ? 'Menyimpan...' : 'Simpan BPJS Kesehatan'}
             </button>
           </div>
@@ -1173,7 +1241,12 @@ export default function AdminKaryawan() {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <BoxFeedback status={feedback.bpjsTk} />
-            <button type="submit" disabled={saving.bpjsTk} style={saveBtnStyle}>
+            <button
+              type="submit"
+              disabled={saving.bpjsTk}
+              {...pressHandlers('saveBpjsTk')}
+              style={primaryBevel('saveBpjsTk', saving.bpjsTk)}
+            >
               {saving.bpjsTk ? 'Menyimpan...' : 'Simpan BPJS Tenaga Kerja'}
             </button>
           </div>
@@ -1198,7 +1271,12 @@ export default function AdminKaryawan() {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <BoxFeedback status={feedback.loan} />
-            <button type="submit" disabled={saving.loan} style={saveBtnStyle}>
+            <button
+              type="submit"
+              disabled={saving.loan}
+              {...pressHandlers('saveLoan')}
+              style={primaryBevel('saveLoan', saving.loan)}
+            >
               {saving.loan ? 'Menyimpan...' : 'Simpan Pinjaman'}
             </button>
           </div>
