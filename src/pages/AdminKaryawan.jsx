@@ -1,35 +1,49 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import AdminNav from '../components/AdminNav'
 import { sb } from '../supabase'
 
-const EMPTY_FORM = {
+const EMPTY_IDENTITY = {
   id: null,
   auth_user_id: '',
   nip: '',
   nama: '',
   jabatan: '',
   no_rekening: '',
+  branch_id: '',
   sisa_cuti: 12,
   role: 'user',
   active: true,
+}
+
+const EMPTY_SALARY = {
   gaji_pokok: 0,
   tunjangan_jabatan: 0,
   tunjangan_hadir: 0,
   makan_transport: 0,
   pph_21: 0,
+}
+
+const EMPTY_BPJS_KES = {
   no_bpjs_kesehatan: '',
-  premi_bpjs_kes: 0,
+  premi: 0,
+}
+
+const EMPTY_BPJS_TK = {
   no_bpjs_tk: '',
-  bpjs_jkk: 0,
-  bpjs_kematian: 0,
-  subsidi_bpjs_tk: 0,
+  potongan_bpjs_pensiun: 0,
   potongan_bpjs_tk: 0,
   subsidi_bpjs_pensiun: 0,
-  potongan_bpjs_pensiun: 0,
-  loan_id: null,
+  subsidi_bpjs_tk: 0,
+  bpjs_kematian: 0,
+  bpjs_jkk: 0,
+}
+
+const EMPTY_LOAN = {
+  id: null,
   saldo_pinjaman: 0,
   angsuran: 0,
-  loan_status: 'aktif',
+  status: 'aktif',
+  keterangan: '',
 }
 
 const cardStyle = {
@@ -40,6 +54,13 @@ const cardStyle = {
   boxShadow: '0 2px 6px rgba(15, 23, 42, 0.04)',
 }
 
+const subBoxStyle = {
+  backgroundColor: '#F8FAFC',
+  border: '1px solid #E2E8F0',
+  borderRadius: 10,
+  padding: 12,
+}
+
 const inputStyle = {
   padding: '8px 10px',
   borderRadius: 8,
@@ -47,104 +68,203 @@ const inputStyle = {
   fontSize: 13.5,
   backgroundColor: '#F8FAFC',
   color: '#0F172A',
+  width: '100%',
+  boxSizing: 'border-box',
+}
+
+const saveBtnStyle = {
+  padding: '9px 14px',
+  borderRadius: 8,
+  border: 'none',
+  backgroundColor: '#0284C7',
+  color: '#FFFFFF',
+  fontWeight: 700,
+  fontSize: 13,
+  cursor: 'pointer',
+}
+
+function parseNum(v, fallback = 0) {
+  if (v === null || v === undefined || v === '') return fallback
+  if (typeof v === 'number') return Number.isFinite(v) ? v : fallback
+  const n = Number(String(v).trim().replace(',', '.'))
+  return Number.isFinite(n) ? n : fallback
+}
+
+function BoxFeedback({ status }) {
+  if (!status?.message) return null
+  return (
+    <span
+      style={{
+        fontSize: 12.5,
+        fontWeight: 600,
+        color: status.type === 'error' ? '#991B1B' : '#166534',
+      }}
+    >
+      {status.message}
+    </span>
+  )
 }
 
 export default function AdminKaryawan() {
   const [rows, setRows] = useState([])
+  const [branches, setBranches] = useState([])
   const [selectedId, setSelectedId] = useState('')
+  const [search, setSearch] = useState('')
   const [isNewMode, setIsNewMode] = useState(false)
-  const [form, setForm] = useState(EMPTY_FORM)
-  const [loading, setLoading] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const [msg, setMsg] = useState('')
-  const [errMsg, setErrMsg] = useState('')
 
-  function applyEmployeeToForm(item) {
+  const [identity, setIdentity] = useState(EMPTY_IDENTITY)
+  const [salary, setSalary] = useState(EMPTY_SALARY)
+  const [bpjsKes, setBpjsKes] = useState(EMPTY_BPJS_KES)
+  const [bpjsTk, setBpjsTk] = useState(EMPTY_BPJS_TK)
+  const [loan, setLoan] = useState(EMPTY_LOAN)
+
+  const [loading, setLoading] = useState(false)
+  const [globalErr, setGlobalErr] = useState('')
+
+  const [saving, setSaving] = useState({
+    identity: false,
+    salary: false,
+    bpjsKes: false,
+    bpjsTk: false,
+    loan: false,
+  })
+
+  const [feedback, setFeedback] = useState({
+    identity: null,
+    salary: null,
+    bpjsKes: null,
+    bpjsTk: null,
+    loan: null,
+  })
+
+  const setBoxSaving = (key, val) => setSaving((p) => ({ ...p, [key]: val }))
+  const setBoxFeedback = (key, type, message) =>
+    setFeedback((p) => ({ ...p, [key]: message ? { type, message } : null }))
+
+  const clearAllFeedback = () =>
+    setFeedback({
+      identity: null,
+      salary: null,
+      bpjsKes: null,
+      bpjsTk: null,
+      loan: null,
+    })
+
+  function applyEmployeeToForms(item) {
     setIsNewMode(false)
     setSelectedId(item.id)
-    setMsg('')
-    setErrMsg('')
-    setForm({
+    setGlobalErr('')
+    clearAllFeedback()
+
+    setIdentity({
       id: item.id,
       auth_user_id: item.auth_user_id ?? '',
       nip: item.nip ?? '',
       nama: item.nama ?? '',
       jabatan: item.jabatan ?? '',
       no_rekening: item.no_rekening ?? '',
+      branch_id: item.branch_id ?? '',
       sisa_cuti: item.sisa_cuti ?? 12,
       role: item.role ?? 'user',
       active: item.active !== false,
+    })
+
+    setSalary({
       gaji_pokok: item.salary?.gaji_pokok ?? 0,
       tunjangan_jabatan: item.salary?.tunjangan_jabatan ?? 0,
       tunjangan_hadir: item.salary?.tunjangan_hadir ?? 0,
       makan_transport: item.salary?.makan_transport ?? 0,
       pph_21: item.salary?.pph_21 ?? 0,
+    })
+
+    setBpjsKes({
       no_bpjs_kesehatan: item.bpjsKes?.no_bpjs_kesehatan ?? '',
-      premi_bpjs_kes: item.bpjsKes?.premi ?? 0,
+      premi: item.bpjsKes?.premi ?? 0,
+    })
+
+    setBpjsTk({
       no_bpjs_tk: item.bpjsTk?.no_bpjs_tk ?? '',
-      bpjs_jkk: item.bpjsTk?.bpjs_jkk ?? 0,
-      bpjs_kematian: item.bpjsTk?.bpjs_kematian ?? 0,
-      subsidi_bpjs_tk: item.bpjsTk?.subsidi_bpjs_tk ?? 0,
+      potongan_bpjs_pensiun: item.bpjsTk?.potongan_bpjs_pensiun ?? 0,
       potongan_bpjs_tk: item.bpjsTk?.potongan_bpjs_tk ?? 0,
       subsidi_bpjs_pensiun: item.bpjsTk?.subsidi_bpjs_pensiun ?? 0,
-      potongan_bpjs_pensiun: item.bpjsTk?.potongan_bpjs_pensiun ?? 0,
-      loan_id: item.loan?.id ?? null,
+      subsidi_bpjs_tk: item.bpjsTk?.subsidi_bpjs_tk ?? 0,
+      bpjs_kematian: item.bpjsTk?.bpjs_kematian ?? 0,
+      bpjs_jkk: item.bpjsTk?.bpjs_jkk ?? 0,
+    })
+
+    setLoan({
+      id: item.loan?.id ?? null,
       saldo_pinjaman: item.loan?.saldo_pinjaman ?? 0,
       angsuran: item.loan?.angsuran ?? 0,
-      loan_status: item.loan?.status ?? 'aktif',
+      status: item.loan?.status ?? 'aktif',
+      keterangan: item.loan?.keterangan ?? '',
     })
   }
 
   async function loadAll(preferredId = '') {
     setLoading(true)
-    setErrMsg('')
+    setGlobalErr('')
     try {
       const [
         { data: emps, error: empErr },
+        { data: brs },
+        { data: empBrs },
         { data: salaries },
-        { data: bpjsKes },
-        { data: bpjsTk },
+        { data: bpjsKesRows },
+        { data: bpjsTkRows },
         { data: loans },
       ] = await Promise.all([
         sb
           .from('employees')
           .select('id, auth_user_id, nip, nama, jabatan, no_rekening, sisa_cuti, role, active')
           .order('nama'),
+        sb.from('branches').select('id, nama').order('nama'),
+        sb.from('employee_branches').select('employee_id, branch_id'),
         sb.from('employee_salaries').select('*'),
         sb.from('employee_bpjs_kesehatan').select('*'),
         sb.from('employee_bpjs_tk').select('*'),
         sb
           .from('employee_loans')
           .select('*')
-          .eq('status', 'aktif')
           .order('updated_at', { ascending: false }),
       ])
       if (empErr) throw empErr
 
+      const branchList = brs || []
+      const branchMap = new Map(branchList.map((b) => [b.id, b.nama]))
+      const empBranchMap = new Map((empBrs || []).map((eb) => [eb.employee_id, eb.branch_id]))
       const salMap = new Map((salaries || []).map((x) => [x.employee_id, x]))
-      const kesMap = new Map((bpjsKes || []).map((x) => [x.employee_id, x]))
-      const tkMap = new Map((bpjsTk || []).map((x) => [x.employee_id, x]))
+      const kesMap = new Map((bpjsKesRows || []).map((x) => [x.employee_id, x]))
+      const tkMap = new Map((bpjsTkRows || []).map((x) => [x.employee_id, x]))
+
       const loanMap = new Map()
       for (const ln of loans || []) {
         if (!loanMap.has(ln.employee_id)) loanMap.set(ln.employee_id, ln)
       }
 
-      const merged = (emps || []).map((e) => ({
-        ...e,
-        salary: salMap.get(e.id) || null,
-        bpjsKes: kesMap.get(e.id) || null,
-        bpjsTk: tkMap.get(e.id) || null,
-        loan: loanMap.get(e.id) || null,
-      }))
+      const merged = (emps || []).map((e) => {
+        const branchId = empBranchMap.get(e.id) || ''
+        return {
+          ...e,
+          branch_id: branchId,
+          branch_name: branchMap.get(branchId) || '-',
+          salary: salMap.get(e.id) || null,
+          bpjsKes: kesMap.get(e.id) || null,
+          bpjsTk: tkMap.get(e.id) || null,
+          loan: loanMap.get(e.id) || null,
+        }
+      })
 
+      setBranches(branchList)
       setRows(merged)
+
       const targetId = preferredId || selectedId
       const activeEmp = merged.find((x) => x.id === targetId) || merged[0]
       if (activeEmp && !isNewMode) {
-        applyEmployeeToForm(activeEmp)
+        applyEmployeeToForms(activeEmp)
       }
     } catch (e) {
-      setErrMsg(e?.message || 'Gagal memuat data karyawan.')
+      setGlobalErr(e?.message || 'Gagal memuat data karyawan.')
     } finally {
       setLoading(false)
     }
@@ -152,40 +272,57 @@ export default function AdminKaryawan() {
 
   useEffect(() => {
     loadAll()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   function startNewEmployee() {
     setIsNewMode(true)
     setSelectedId('')
-    setMsg('')
-    setErrMsg('')
-    setForm({ ...EMPTY_FORM })
+    setGlobalErr('')
+    clearAllFeedback()
+    setIdentity({ ...EMPTY_IDENTITY })
+    setSalary({ ...EMPTY_SALARY })
+    setBpjsKes({ ...EMPTY_BPJS_KES })
+    setBpjsTk({ ...EMPTY_BPJS_TK })
+    setLoan({ ...EMPTY_LOAN })
   }
 
-  async function handleSave(e) {
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    if (!q) return rows
+    return rows.filter(
+      (r) =>
+        (r.nama || '').toLowerCase().includes(q) ||
+        (r.branch_name || '').toLowerCase().includes(q) ||
+        (r.jabatan || '').toLowerCase().includes(q) ||
+        String(r.nip || '').toLowerCase().includes(q)
+    )
+  }, [rows, search])
+
+  // 1. Simpan Identitas Kepegawaian (employees + employee_branches)
+  async function handleSaveIdentity(e) {
     e.preventDefault()
-    if (!String(form.nama || '').trim()) {
-      setErrMsg('Nama karyawan wajib diisi.')
+    if (!String(identity.nama || '').trim()) {
+      setBoxFeedback('identity', 'error', 'Nama karyawan wajib diisi.')
       return
     }
-    setSaving(true)
-    setMsg('')
-    setErrMsg('')
+    setBoxSaving('identity', true)
+    setBoxFeedback('identity', null, null)
     try {
       const empPayload = {
-        nip: String(form.nip || '').trim() || null,
-        nama: String(form.nama || '').trim(),
-        jabatan: String(form.jabatan || '').trim() || null,
-        no_rekening: String(form.no_rekening || '').trim() || null,
-        sisa_cuti: Number(form.sisa_cuti) || 0,
-        role: form.role || 'user',
-        active: Boolean(form.active),
+        nip: String(identity.nip || '').trim() || null,
+        nama: String(identity.nama || '').trim(),
+        jabatan: String(identity.jabatan || '').trim() || null,
+        no_rekening: String(identity.no_rekening || '').trim() || null,
+        sisa_cuti: parseNum(identity.sisa_cuti, 0),
+        role: identity.role || 'user',
+        active: Boolean(identity.active),
       }
-      if (String(form.auth_user_id || '').trim()) {
-        empPayload.auth_user_id = String(form.auth_user_id).trim()
+      if (String(identity.auth_user_id || '').trim()) {
+        empPayload.auth_user_id = String(identity.auth_user_id).trim()
       }
 
-      let empId = form.id
+      let empId = identity.id
       if (empId) {
         const { error: updErr } = await sb.from('employees').update(empPayload).eq('id', empId)
         if (updErr) throw updErr
@@ -199,92 +336,204 @@ export default function AdminKaryawan() {
         empId = inserted.id
       }
 
-      const { error: salErr } = await sb.from('employee_salaries').upsert(
-        {
-          employee_id: empId,
-          gaji_pokok: Number(form.gaji_pokok) || 0,
-          tunjangan_jabatan: Number(form.tunjangan_jabatan) || 0,
-          tunjangan_hadir: Number(form.tunjangan_hadir) || 0,
-          makan_transport: Number(form.makan_transport) || 0,
-          pph_21: Number(form.pph_21) || 0,
-        },
-        { onConflict: 'employee_id' }
-      )
-      if (salErr) throw salErr
-
-      const { error: kesErr } = await sb.from('employee_bpjs_kesehatan').upsert(
-        {
-          employee_id: empId,
-          no_bpjs_kesehatan: form.no_bpjs_kesehatan || null,
-          premi: Number(form.premi_bpjs_kes) || 0,
-        },
-        { onConflict: 'employee_id' }
-      )
-      if (kesErr) throw kesErr
-
-      const { error: tkErr } = await sb.from('employee_bpjs_tk').upsert(
-        {
-          employee_id: empId,
-          no_bpjs_tk: form.no_bpjs_tk || null,
-          bpjs_jkk: Number(form.bpjs_jkk) || 0,
-          bpjs_kematian: Number(form.bpjs_kematian) || 0,
-          subsidi_bpjs_tk: Number(form.subsidi_bpjs_tk) || 0,
-          potongan_bpjs_tk: Number(form.potongan_bpjs_tk) || 0,
-          subsidi_bpjs_pensiun: Number(form.subsidi_bpjs_pensiun) || 0,
-          potongan_bpjs_pensiun: Number(form.potongan_bpjs_pensiun) || 0,
-        },
-        { onConflict: 'employee_id' }
-      )
-      if (tkErr) throw tkErr
-
-      const loanPayload = {
-        employee_id: empId,
-        nip: empPayload.nip,
-        saldo_pinjaman: Number(form.saldo_pinjaman) || 0,
-        angsuran: Number(form.angsuran) || 0,
-        status: form.loan_status || 'aktif',
-        updated_at: new Date().toISOString(),
-      }
-      if (form.loan_id) {
-        const { error: lnErr } = await sb.from('employee_loans').update(loanPayload).eq('id', form.loan_id)
-        if (lnErr) throw lnErr
-      } else {
-        const { error: lnErr } = await sb.from('employee_loans').insert(loanPayload)
-        if (lnErr) throw lnErr
+      if (identity.branch_id) {
+        const { error: brErr } = await sb
+          .from('employee_branches')
+          .upsert({ employee_id: empId, branch_id: identity.branch_id }, { onConflict: 'employee_id' })
+        if (brErr) throw brErr
       }
 
       setIsNewMode(false)
       setSelectedId(empId)
-      setMsg(form.id ? 'Data karyawan diperbarui.' : 'Karyawan baru berhasil ditambahkan.')
       await loadAll(empId)
+      setBoxFeedback('identity', 'success', 'Identitas kepegawaian tersimpan.')
     } catch (err) {
-      setErrMsg(err?.message || 'Gagal menyimpan data karyawan.')
+      setBoxFeedback('identity', 'error', err?.message || 'Gagal menyimpan identitas.')
     } finally {
-      setSaving(false)
+      setBoxSaving('identity', false)
     }
   }
 
-  const numField = (label, key) => (
+  // 2. Simpan Gaji & Potongan (employee_salaries) - tidak menyentuh nip
+  async function handleSaveSalary(e) {
+    e.preventDefault()
+    if (!identity.id) {
+      setBoxFeedback('salary', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    setBoxSaving('salary', true)
+    setBoxFeedback('salary', null, null)
+    try {
+      const { error } = await sb.from('employee_salaries').upsert(
+        {
+          employee_id: identity.id,
+          gaji_pokok: parseNum(salary.gaji_pokok, 0),
+          tunjangan_jabatan: parseNum(salary.tunjangan_jabatan, 0),
+          tunjangan_hadir: parseNum(salary.tunjangan_hadir, 0),
+          makan_transport: parseNum(salary.makan_transport, 0),
+          pph_21: parseNum(salary.pph_21, 0),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'employee_id' }
+      )
+      if (error) throw error
+      await loadAll(identity.id)
+      setBoxFeedback('salary', 'success', 'Gaji & PPh 21 tersimpan.')
+    } catch (err) {
+      setBoxFeedback('salary', 'error', err?.message || 'Gagal menyimpan gaji.')
+    } finally {
+      setBoxSaving('salary', false)
+    }
+  }
+
+  // 3. Simpan BPJS Kesehatan (employee_bpjs_kesehatan) - no_bpjs_kesehatan wajib
+  async function handleSaveBpjsKes(e) {
+    e.preventDefault()
+    if (!identity.id) {
+      setBoxFeedback('bpjsKes', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    const noKes = String(bpjsKes.no_bpjs_kesehatan || '').trim()
+    if (!noKes) {
+      setBoxFeedback('bpjsKes', 'error', 'No. BPJS Kesehatan wajib diisi.')
+      return
+    }
+    setBoxSaving('bpjsKes', true)
+    setBoxFeedback('bpjsKes', null, null)
+    try {
+      const { error } = await sb.from('employee_bpjs_kesehatan').upsert(
+        {
+          employee_id: identity.id,
+          no_bpjs_kesehatan: noKes,
+          premi: parseNum(bpjsKes.premi, 0),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'employee_id' }
+      )
+      if (error) throw error
+      await loadAll(identity.id)
+      setBoxFeedback('bpjsKes', 'success', 'BPJS Kesehatan tersimpan.')
+    } catch (err) {
+      setBoxFeedback('bpjsKes', 'error', err?.message || 'Gagal menyimpan BPJS Kesehatan.')
+    } finally {
+      setBoxSaving('bpjsKes', false)
+    }
+  }
+
+  // 4. Simpan BPJS Ketenagakerjaan (employee_bpjs_tk) - no_bpjs_tk wajib
+  async function handleSaveBpjsTk(e) {
+    e.preventDefault()
+    if (!identity.id) {
+      setBoxFeedback('bpjsTk', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    const noTk = String(bpjsTk.no_bpjs_tk || '').trim()
+    if (!noTk) {
+      setBoxFeedback('bpjsTk', 'error', 'No. BPJS Tenaga Kerja wajib diisi.')
+      return
+    }
+    setBoxSaving('bpjsTk', true)
+    setBoxFeedback('bpjsTk', null, null)
+    try {
+      const { error } = await sb.from('employee_bpjs_tk').upsert(
+        {
+          employee_id: identity.id,
+          no_bpjs_tk: noTk,
+          potongan_bpjs_pensiun: parseNum(bpjsTk.potongan_bpjs_pensiun, 0),
+          potongan_bpjs_tk: parseNum(bpjsTk.potongan_bpjs_tk, 0),
+          subsidi_bpjs_pensiun: parseNum(bpjsTk.subsidi_bpjs_pensiun, 0),
+          subsidi_bpjs_tk: parseNum(bpjsTk.subsidi_bpjs_tk, 0),
+          bpjs_kematian: parseNum(bpjsTk.bpjs_kematian, 0),
+          bpjs_jkk: parseNum(bpjsTk.bpjs_jkk, 0),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'employee_id' }
+      )
+      if (error) throw error
+      await loadAll(identity.id)
+      setBoxFeedback('bpjsTk', 'success', 'BPJS Ketenagakerjaan tersimpan.')
+    } catch (err) {
+      setBoxFeedback('bpjsTk', 'error', err?.message || 'Gagal menyimpan BPJS Tenaga Kerja.')
+    } finally {
+      setBoxSaving('bpjsTk', false)
+    }
+  }
+
+  // 5. Simpan Pinjaman Karyawan (employee_loans) - update manual bulanan
+  async function handleSaveLoan(e) {
+    e.preventDefault()
+    if (!identity.id) {
+      setBoxFeedback('loan', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    setBoxSaving('loan', true)
+    setBoxFeedback('loan', null, null)
+    try {
+      const payload = {
+        employee_id: identity.id,
+        saldo_pinjaman: parseNum(loan.saldo_pinjaman, 0),
+        angsuran: parseNum(loan.angsuran, 0),
+        status: loan.status || 'aktif',
+        keterangan: String(loan.keterangan || '').trim() || null,
+        updated_at: new Date().toISOString(),
+      }
+      if (loan.id) {
+        const { error } = await sb
+          .from('employee_loans')
+          .update(payload)
+          .eq('id', loan.id)
+          .eq('employee_id', identity.id)
+        if (error) throw error
+      } else {
+        const { error } = await sb.from('employee_loans').insert(payload)
+        if (error) throw error
+      }
+      await loadAll(identity.id)
+      setBoxFeedback('loan', 'success', 'Pinjaman karyawan tersimpan.')
+    } catch (err) {
+      setBoxFeedback('loan', 'error', err?.message || 'Gagal menyimpan pinjaman.')
+    } finally {
+      setBoxSaving('loan', false)
+    }
+  }
+
+  const numField = (label, value, onChange) => (
     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
       <span>{label}</span>
       <input
         type="number"
         step="any"
-        value={form[key]}
-        onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
         style={inputStyle}
       />
     </label>
   )
 
+  const estSaldoSetelahAngsuran = Math.max(
+    0,
+    parseNum(loan.saldo_pinjaman, 0) - parseNum(loan.angsuran, 0)
+  )
+
   return (
-    <div style={{ maxWidth: 1200, margin: '0 auto', padding: 16, color: '#0F172A' }}>
+    <div style={{ maxWidth: 1120, margin: '0 auto', padding: 16, color: '#0F172A' }}>
       <AdminNav />
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 10,
+          marginBottom: 14,
+        }}
+      >
         <div>
           <h2 style={{ margin: 0 }}>Manajemen Karyawan</h2>
-          <small style={{ color: '#475569' }}>Input karyawan baru, profil, gaji, BPJS, dan pinjaman aktif</small>
+          <small style={{ color: '#475569' }}>
+            Simpan modular per kotak sesuai tabel Supabase (aman dari overwrite)
+          </small>
         </div>
         <button
           type="button"
@@ -304,124 +553,317 @@ export default function AdminKaryawan() {
       </div>
 
       {loading && <p>Memuat data...</p>}
-      {msg && <p style={{ color: '#166534', fontWeight: 600 }}>{msg}</p>}
-      {errMsg && <p style={{ color: '#991B1B', fontWeight: 600 }}>{errMsg}</p>}
+      {globalErr && <p style={{ color: '#991B1B', fontWeight: 600 }}>{globalErr}</p>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 16 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {rows.map((r) => {
-            const activeCard = !isNewMode && r.id === selectedId
-            return (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => applyEmployeeToForm(r)}
-                style={{
-                  ...cardStyle,
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  borderColor: activeCard ? '#0284C7' : '#CBD5E1',
-                  backgroundColor: activeCard ? '#F0F9FF' : '#FFFFFF',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                  <strong>{r.nama}</strong>
-                  <span style={{ fontSize: 12, color: '#475569' }}>NIP: {r.nip || '-'}</span>
-                </div>
-                <div style={{ fontSize: 12.5, color: '#334155', marginTop: 4 }}>
-                  {r.jabatan || '-'} • Role: {r.role || 'user'} • {r.active === false ? 'Nonaktif' : 'Aktif'}
-                </div>
-                <div style={{ fontSize: 12, color: '#0369A1', marginTop: 6 }}>
-                  Saldo Pinjaman: Rp {Number(r.loan?.saldo_pinjaman || 0).toLocaleString('id-ID')} | Angsuran: Rp {Number(r.loan?.angsuran || 0).toLocaleString('id-ID')}
-                </div>
-              </button>
-            )
-          })}
+      {/* Drop List Ringkas Karyawan */}
+      <section style={{ ...cardStyle, marginBottom: 14 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <span>Cari Karyawan</span>
+            <input
+              type="text"
+              placeholder="Nama, cabang, jabatan, atau NIP..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              style={inputStyle}
+            />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <span>Pilih Karyawan (Drop List)</span>
+            <select
+              value={isNewMode ? '' : selectedId}
+              onChange={(e) => {
+                const found = filteredRows.find((r) => r.id === e.target.value)
+                if (found) applyEmployeeToForms(found)
+              }}
+              style={inputStyle}
+            >
+              {isNewMode && <option value="">-- Mode Karyawan Baru --</option>}
+              {filteredRows.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.nama} — {r.branch_name} — {r.jabatan || '-'}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
+      </section>
 
-        <form onSubmit={handleSave} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <h3 style={{ margin: 0 }}>
-            {isNewMode ? 'Form Karyawan Baru' : `Edit: ${form.nama || '-'}`}
-          </h3>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {/* KOTAK 1: IDENTITAS KEPEGAWAIAN */}
+        <form onSubmit={handleSaveIdentity} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3 style={{ margin: 0 }}>1. Identitas Kepegawaian</h3>
+            <small style={{ color: '#64748B' }}>employees & employee_branches</small>
+          </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
               <span>Nama Lengkap *</span>
-              <input type="text" required value={form.nama} onChange={(e) => setForm({ ...form, nama: e.target.value })} style={inputStyle} />
+              <input
+                type="text"
+                required
+                value={identity.nama}
+                onChange={(e) => setIdentity({ ...identity, nama: e.target.value })}
+                style={inputStyle}
+              />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
               <span>NIP</span>
-              <input type="text" value={form.nip} onChange={(e) => setForm({ ...form, nip: e.target.value })} style={inputStyle} />
+              <input
+                type="text"
+                value={identity.nip}
+                onChange={(e) => setIdentity({ ...identity, nip: e.target.value })}
+                style={inputStyle}
+              />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
               <span>Jabatan</span>
-              <input type="text" value={form.jabatan} onChange={(e) => setForm({ ...form, jabatan: e.target.value })} style={inputStyle} />
+              <input
+                type="text"
+                value={identity.jabatan}
+                onChange={(e) => setIdentity({ ...identity, jabatan: e.target.value })}
+                style={inputStyle}
+              />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
               <span>No. Rekening (BCA)</span>
-              <input type="text" value={form.no_rekening} onChange={(e) => setForm({ ...form, no_rekening: e.target.value })} style={inputStyle} />
+              <input
+                type="text"
+                value={identity.no_rekening}
+                onChange={(e) => setIdentity({ ...identity, no_rekening: e.target.value })}
+                style={inputStyle}
+              />
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-              <span>Role</span>
-              <select value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} style={inputStyle}>
-                <option value="user">user</option>
-                <option value="admin">admin</option>
+              <span>Cabang</span>
+              <select
+                value={identity.branch_id}
+                onChange={(e) => setIdentity({ ...identity, branch_id: e.target.value })}
+                style={inputStyle}
+              >
+                <option value="">-- Pilih Cabang --</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.nama}
+                  </option>
+                ))}
               </select>
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
               <span>Sisa Cuti</span>
-              <input type="number" value={form.sisa_cuti} onChange={(e) => setForm({ ...form, sisa_cuti: e.target.value })} style={inputStyle} />
+              <input
+                type="number"
+                step="any"
+                value={identity.sisa_cuti}
+                onChange={(e) => setIdentity({ ...identity, sisa_cuti: e.target.value })}
+                style={inputStyle}
+              />
             </label>
-            <label style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-              <span>Auth User ID (opsional, UUID Supabase Auth)</span>
-              <input type="text" value={form.auth_user_id} onChange={(e) => setForm({ ...form, auth_user_id: e.target.value })} style={inputStyle} />
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span>Status Karyawan</span>
+              <select
+                value={identity.active ? 'aktif' : 'tidak_aktif'}
+                onChange={(e) => setIdentity({ ...identity, active: e.target.value === 'aktif' })}
+                style={inputStyle}
+              >
+                <option value="aktif">Aktif</option>
+                <option value="tidak_aktif">Tidak Aktif</option>
+              </select>
             </label>
-            <label style={{ gridColumn: '1 / -1', display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-              <input type="checkbox" checked={form.active} onChange={(e) => setForm({ ...form, active: e.target.checked })} />
-              <span>Karyawan Aktif</span>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span>Role</span>
+              <select
+                value={identity.role}
+                onChange={(e) => setIdentity({ ...identity, role: e.target.value })}
+                style={inputStyle}
+              >
+                <option value="user">user</option>
+                <option value="admin">admin</option>
+              </select>
             </label>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            {numField('Gaji Pokok', 'gaji_pokok')}
-            {numField('Tunjangan Jabatan', 'tunjangan_jabatan')}
-            {numField('Tunjangan Hadir', 'tunjangan_hadir')}
-            {numField('Makan & Transport', 'makan_transport')}
-            {numField('PPh 21', 'pph_21')}
-            {numField('Premi BPJS Kesehatan', 'premi_bpjs_kes')}
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-              <span>No. BPJS Kesehatan</span>
-              <input type="text" value={form.no_bpjs_kesehatan} onChange={(e) => setForm({ ...form, no_bpjs_kesehatan: e.target.value })} style={inputStyle} />
-            </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
-              <span>No. BPJS Tenaga Kerja</span>
-              <input type="text" value={form.no_bpjs_tk} onChange={(e) => setForm({ ...form, no_bpjs_tk: e.target.value })} style={inputStyle} />
-            </label>
-            {numField('Subsidi BPJS Pensiun', 'subsidi_bpjs_pensiun')}
-            {numField('Potongan BPJS Pensiun', 'potongan_bpjs_pensiun')}
-            {numField('Subsidi BPJS TK', 'subsidi_bpjs_tk')}
-            {numField('Potongan BPJS TK', 'potongan_bpjs_tk')}
-            {numField('BPJS Kematian', 'bpjs_kematian')}
-            {numField('BPJS JKK', 'bpjs_jkk')}
-            {numField('Saldo Pinjaman', 'saldo_pinjaman')}
-            {numField('Angsuran / Bulan', 'angsuran')}
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <span>Auth User ID (opsional, UUID Supabase Auth)</span>
+            <input
+              type="text"
+              value={identity.auth_user_id}
+              onChange={(e) => setIdentity({ ...identity, auth_user_id: e.target.value })}
+              style={inputStyle}
+            />
+          </label>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <BoxFeedback status={feedback.identity} />
+            <button type="submit" disabled={saving.identity} style={saveBtnStyle}>
+              {saving.identity ? 'Menyimpan...' : 'Simpan Identitas'}
+            </button>
+          </div>
+        </form>
+
+        {/* KOTAK 2: GAJI & POTONGAN */}
+        <form onSubmit={handleSaveSalary} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3 style={{ margin: 0 }}>2. Gaji & Potongan</h3>
+            <small style={{ color: '#64748B' }}>employee_salaries</small>
           </div>
 
-          <button
-            type="submit"
-            disabled={saving}
-            style={{
-              padding: '11px 16px',
-              borderRadius: 10,
-              border: 'none',
-              backgroundColor: '#0284C7',
-              color: '#FFFFFF',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            {saving ? 'Menyimpan...' : isNewMode ? 'Simpan Karyawan Baru' : 'Simpan Perubahan'}
-          </button>
+          <div style={subBoxStyle}>
+            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Komponen Gaji</div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+              {numField('Gaji Pokok', salary.gaji_pokok, (v) => setSalary({ ...salary, gaji_pokok: v }))}
+              {numField('Tunjangan Jabatan', salary.tunjangan_jabatan, (v) =>
+                setSalary({ ...salary, tunjangan_jabatan: v })
+              )}
+              {numField('Tunjangan Hadir', salary.tunjangan_hadir, (v) =>
+                setSalary({ ...salary, tunjangan_hadir: v })
+              )}
+              {numField('Makan & Transport', salary.makan_transport, (v) =>
+                setSalary({ ...salary, makan_transport: v })
+              )}
+            </div>
+          </div>
+
+          <div style={subBoxStyle}>
+            <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Potongan</div>
+            <div style={{ maxWidth: 320 }}>
+              {numField('PPh 21', salary.pph_21, (v) => setSalary({ ...salary, pph_21: v }))}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <BoxFeedback status={feedback.salary} />
+            <button type="submit" disabled={saving.salary} style={saveBtnStyle}>
+              {saving.salary ? 'Menyimpan...' : 'Simpan Gaji & Potongan'}
+            </button>
+          </div>
+        </form>
+
+        {/* KOTAK 3: BPJS KESEHATAN */}
+        <form onSubmit={handleSaveBpjsKes} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3 style={{ margin: 0 }}>3. BPJS Kesehatan</h3>
+            <small style={{ color: '#64748B' }}>employee_bpjs_kesehatan</small>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span>No. BPJS Kesehatan *</span>
+              <input
+                type="text"
+                required
+                value={bpjsKes.no_bpjs_kesehatan}
+                onChange={(e) => setBpjsKes({ ...bpjsKes, no_bpjs_kesehatan: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+            {numField('Premi BPJS Kesehatan', bpjsKes.premi, (v) => setBpjsKes({ ...bpjsKes, premi: v }))}
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <BoxFeedback status={feedback.bpjsKes} />
+            <button type="submit" disabled={saving.bpjsKes} style={saveBtnStyle}>
+              {saving.bpjsKes ? 'Menyimpan...' : 'Simpan BPJS Kesehatan'}
+            </button>
+          </div>
+        </form>
+
+        {/* KOTAK 4: BPJS KETENAGAKERJAAN */}
+        <form onSubmit={handleSaveBpjsTk} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3 style={{ margin: 0 }}>4. BPJS Ketenagakerjaan</h3>
+            <small style={{ color: '#64748B' }}>employee_bpjs_tk</small>
+          </div>
+
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <span>No. BPJS Tenaga Kerja *</span>
+            <input
+              type="text"
+              required
+              value={bpjsTk.no_bpjs_tk}
+              onChange={(e) => setBpjsTk({ ...bpjsTk, no_bpjs_tk: e.target.value })}
+              style={inputStyle}
+            />
+          </label>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
+            <div style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 13, fontWeight: 700 }}>Potongan</div>
+              {numField('BPJS Pensiun', bpjsTk.potongan_bpjs_pensiun, (v) =>
+                setBpjsTk({ ...bpjsTk, potongan_bpjs_pensiun: v })
+              )}
+              {numField('BPJS Tenaga Kerja', bpjsTk.potongan_bpjs_tk, (v) =>
+                setBpjsTk({ ...bpjsTk, potongan_bpjs_tk: v })
+              )}
+            </div>
+
+            <div style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ fontSize: 13, fontWeight: 700 }}>Subsidi Perusahaan</div>
+              {numField('BPJS Pensiun', bpjsTk.subsidi_bpjs_pensiun, (v) =>
+                setBpjsTk({ ...bpjsTk, subsidi_bpjs_pensiun: v })
+              )}
+              {numField('BPJS Tenaga Kerja', bpjsTk.subsidi_bpjs_tk, (v) =>
+                setBpjsTk({ ...bpjsTk, subsidi_bpjs_tk: v })
+              )}
+              {numField('BPJS Kematian', bpjsTk.bpjs_kematian, (v) =>
+                setBpjsTk({ ...bpjsTk, bpjs_kematian: v })
+              )}
+              {numField('BPJS JKK', bpjsTk.bpjs_jkk, (v) => setBpjsTk({ ...bpjsTk, bpjs_jkk: v }))}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <BoxFeedback status={feedback.bpjsTk} />
+            <button type="submit" disabled={saving.bpjsTk} style={saveBtnStyle}>
+              {saving.bpjsTk ? 'Menyimpan...' : 'Simpan BPJS Tenaga Kerja'}
+            </button>
+          </div>
+        </form>
+
+        {/* KOTAK 5: PINJAMAN KARYAWAN */}
+        <form onSubmit={handleSaveLoan} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <h3 style={{ margin: 0 }}>5. Pinjaman Karyawan</h3>
+            <small style={{ color: '#64748B' }}>employee_loans</small>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+            {numField('Saldo Pinjaman', loan.saldo_pinjaman, (v) => setLoan({ ...loan, saldo_pinjaman: v }))}
+            {numField('Angsuran / Bulan', loan.angsuran, (v) => setLoan({ ...loan, angsuran: v }))}
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span>Status Pinjaman</span>
+              <select
+                value={loan.status}
+                onChange={(e) => setLoan({ ...loan, status: e.target.value })}
+                style={inputStyle}
+              >
+                <option value="aktif">aktif</option>
+                <option value="lunas">lunas</option>
+              </select>
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span>Keterangan</span>
+              <input
+                type="text"
+                placeholder="Opsional"
+                value={loan.keterangan}
+                onChange={(e) => setLoan({ ...loan, keterangan: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+          </div>
+
+          <small style={{ color: '#475569' }}>
+            Estimasi sisa setelah 1x angsuran: <strong>Rp {estSaldoSetelahAngsuran.toLocaleString('id-ID')}</strong>
+          </small>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <BoxFeedback status={feedback.loan} />
+            <button type="submit" disabled={saving.loan} style={saveBtnStyle}>
+              {saving.loan ? 'Menyimpan...' : 'Simpan Pinjaman'}
+            </button>
+          </div>
         </form>
       </div>
     </div>
