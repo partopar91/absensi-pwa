@@ -47,16 +47,50 @@ const EMPTY_LOAN = {
   keterangan: '',
 }
 
-const cardStyle = {
-  backgroundColor: '#FFFFFF',
-  border: '1px solid #CBD5E1',
+const baseCardStyle = {
   borderRadius: 10,
   padding: 12,
   boxShadow: '0 1px 4px rgba(15, 23, 42, 0.04)',
 }
 
-const subBoxStyle = {
+const filterCardStyle = {
+  ...baseCardStyle,
   backgroundColor: '#F8FAFC',
+  border: '1px solid #CBD5E1',
+}
+
+const identityCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#F4F8FB',
+  border: '1px solid #BFDBFE',
+}
+
+const salaryCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#FDF8EE',
+  border: '1px solid #E6D5B8',
+}
+
+const bpjsKesCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#F3FAF7',
+  border: '1px solid #C8DFD5',
+}
+
+const bpjsTkCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#F5F7FC',
+  border: '1px solid #CBD5E1',
+}
+
+const loanCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#FDF6F6',
+  border: '1px solid #E8D2D5',
+}
+
+const subBoxStyle = {
+  backgroundColor: '#FFFFFF',
   border: '1px solid #E2E8F0',
   borderRadius: 8,
   padding: '9px 10px',
@@ -81,11 +115,18 @@ const inputStyle = {
   borderRadius: 7,
   border: '1px solid #CBD5E1',
   fontSize: 13,
-  backgroundColor: '#F8FAFC',
+  backgroundColor: '#FFFFFF',
   color: '#0F172A',
   width: '100%',
   minWidth: 0,
   boxSizing: 'border-box',
+}
+
+const disabledInputStyle = {
+  ...inputStyle,
+  backgroundColor: '#E2E8F0',
+  color: '#334155',
+  cursor: 'not-allowed',
 }
 
 const saveBtnStyle = {
@@ -108,6 +149,10 @@ const inviteBtnStyle = {
   fontWeight: 700,
   fontSize: 12.5,
   cursor: 'pointer',
+}
+
+function RequiredStar() {
+  return <span style={{ color: '#DC2626', fontWeight: 700 }}>*</span>
 }
 
 function parseNum(v, fallback = 0) {
@@ -201,6 +246,9 @@ export default function AdminKaryawan() {
   const [isNewMode, setIsNewMode] = useState(false)
 
   const [identity, setIdentity] = useState(EMPTY_IDENTITY)
+  const [lockedAuthUserId, setLockedAuthUserId] = useState('')
+  const [copiedUuid, setCopiedUuid] = useState(false)
+
   const [salary, setSalary] = useState(EMPTY_SALARY)
   const [bpjsKes, setBpjsKes] = useState(EMPTY_BPJS_KES)
   const [bpjsTk, setBpjsTk] = useState(EMPTY_BPJS_TK)
@@ -243,11 +291,15 @@ export default function AdminKaryawan() {
     setIsNewMode(false)
     setSelectedId(item.id)
     setGlobalErr('')
+    setCopiedUuid(false)
     clearAllFeedback()
+
+    const existingUid = String(item.auth_user_id || '').trim()
+    setLockedAuthUserId(existingUid)
 
     setIdentity({
       id: item.id,
-      auth_user_id: item.auth_user_id ?? '',
+      auth_user_id: existingUid,
       email: item.email ?? '',
       nip: item.nip ?? '',
       nama: item.nama ?? '',
@@ -366,12 +418,28 @@ export default function AdminKaryawan() {
     setIsNewMode(true)
     setSelectedId('')
     setGlobalErr('')
+    setCopiedUuid(false)
+    setLockedAuthUserId('')
     clearAllFeedback()
     setIdentity({ ...EMPTY_IDENTITY, branch_id: filterBranchId || '' })
     setSalary({ ...EMPTY_SALARY })
     setBpjsKes({ ...EMPTY_BPJS_KES })
     setBpjsTk({ ...EMPTY_BPJS_TK })
     setLoan({ ...EMPTY_LOAN })
+  }
+
+  const isAuthIdLocked = Boolean(lockedAuthUserId)
+
+  async function handleCopyAuthUserId() {
+    const uid = String(identity.auth_user_id || lockedAuthUserId || '').trim()
+    if (!uid) return
+    try {
+      await navigator.clipboard.writeText(uid)
+      setCopiedUuid(true)
+      setTimeout(() => setCopiedUuid(false), 1800)
+    } catch {
+      setBoxFeedback('identity', 'error', 'Gagal menyalin UUID ke clipboard.')
+    }
   }
 
   const jabatanOptions = useMemo(() => {
@@ -455,7 +523,8 @@ export default function AdminKaryawan() {
         role: identity.role || 'user',
         active: Boolean(identity.active),
       }
-      if (String(identity.auth_user_id || '').trim()) {
+      // Jika sudah terkunci, abaikan perubahan manual dari form; jika kosong, izinkan fallback manual
+      if (!isAuthIdLocked && String(identity.auth_user_id || '').trim()) {
         empPayload.auth_user_id = String(identity.auth_user_id).trim()
       }
 
@@ -509,7 +578,6 @@ export default function AdminKaryawan() {
     setInviting(true)
     setBoxFeedback('identity', null, null)
     try {
-      // Pastikan email terbaru tersimpan sebelum mengirim undangan
       const { error: syncErr } = await sb
         .from('employees')
         .update({ email: cleanEmail })
@@ -717,7 +785,7 @@ export default function AdminKaryawan() {
       {globalErr && <p style={{ margin: '6px 0', color: '#991B1B', fontWeight: 600 }}>{globalErr}</p>}
 
       {/* Panel Filter 2x2 */}
-      <section style={{ ...cardStyle, marginBottom: 10 }}>
+      <section style={{ ...filterCardStyle, marginBottom: 10 }}>
         <div style={grid2Style}>
           <label style={fieldLabelStyle}>
             <span>Cabang</span>
@@ -786,12 +854,14 @@ export default function AdminKaryawan() {
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         {/* KOTAK 1: IDENTITAS KEPEGAWAIAN */}
-        <form onSubmit={handleSaveIdentity} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <h3 style={{ margin: 0, fontSize: 16 }}>1. Identitas Kepegawaian</h3>
+        <form onSubmit={handleSaveIdentity} style={{ ...identityCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Identitas Kepegawaian</h3>
 
           <div style={grid2Style}>
             <label style={fieldLabelStyle}>
-              <span>Nama Lengkap *</span>
+              <span>
+                Nama Lengkap <RequiredStar />
+              </span>
               <input
                 type="text"
                 required
@@ -885,12 +955,35 @@ export default function AdminKaryawan() {
             </label>
             <label style={fieldLabelStyle}>
               <span>Auth User ID (otomatis setelah undangan / UUID Auth)</span>
-              <input
-                type="text"
-                value={identity.auth_user_id}
-                onChange={(e) => setIdentity({ ...identity, auth_user_id: e.target.value })}
-                style={inputStyle}
-              />
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  type="text"
+                  disabled={isAuthIdLocked}
+                  placeholder="Kosongkan atau isi UUID manual jika darurat"
+                  value={identity.auth_user_id}
+                  onChange={(e) => setIdentity({ ...identity, auth_user_id: e.target.value })}
+                  style={isAuthIdLocked ? disabledInputStyle : inputStyle}
+                />
+                {identity.auth_user_id && (
+                  <button
+                    type="button"
+                    onClick={handleCopyAuthUserId}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: 7,
+                      border: '1px solid #64748B',
+                      backgroundColor: copiedUuid ? '#DCFCE7' : '#FFFFFF',
+                      color: copiedUuid ? '#166534' : '#0F172A',
+                      fontWeight: 700,
+                      fontSize: 12,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {copiedUuid ? 'Tersalin' : 'Salin'}
+                  </button>
+                )}
+              </div>
             </label>
           </div>
 
@@ -924,8 +1017,8 @@ export default function AdminKaryawan() {
         </form>
 
         {/* KOTAK 2: GAJI & POTONGAN */}
-        <form onSubmit={handleSaveSalary} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <h3 style={{ margin: 0, fontSize: 16 }}>2. Gaji & Potongan</h3>
+        <form onSubmit={handleSaveSalary} style={{ ...salaryCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Gaji &amp; Potongan</h3>
 
           <div style={subBoxStyle}>
             <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 5 }}>Komponen Gaji</div>
@@ -971,12 +1064,14 @@ export default function AdminKaryawan() {
         </form>
 
         {/* KOTAK 3: BPJS KESEHATAN */}
-        <form onSubmit={handleSaveBpjsKes} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <h3 style={{ margin: 0, fontSize: 16 }}>3. BPJS Kesehatan</h3>
+        <form onSubmit={handleSaveBpjsKes} style={{ ...bpjsKesCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>BPJS Kesehatan</h3>
 
           <div style={grid2Style}>
             <label style={fieldLabelStyle}>
-              <span>No. BPJS Kesehatan *</span>
+              <span>
+                No. BPJS Kesehatan <RequiredStar />
+              </span>
               <input
                 type="text"
                 required
@@ -1001,11 +1096,13 @@ export default function AdminKaryawan() {
         </form>
 
         {/* KOTAK 4: BPJS KETENAGAKERJAAN */}
-        <form onSubmit={handleSaveBpjsTk} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <h3 style={{ margin: 0, fontSize: 16 }}>4. BPJS Ketenagakerjaan</h3>
+        <form onSubmit={handleSaveBpjsTk} style={{ ...bpjsTkCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>BPJS Ketenagakerjaan</h3>
 
           <label style={fieldLabelStyle}>
-            <span>No. BPJS Tenaga Kerja *</span>
+            <span>
+              No. BPJS Tenaga Kerja <RequiredStar />
+            </span>
             <input
               type="text"
               required
@@ -1064,8 +1161,8 @@ export default function AdminKaryawan() {
         </form>
 
         {/* KOTAK 5: PINJAMAN KARYAWAN */}
-        <form onSubmit={handleSaveLoan} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <h3 style={{ margin: 0, fontSize: 16 }}>5. Pinjaman Karyawan</h3>
+        <form onSubmit={handleSaveLoan} style={{ ...loanCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Pinjaman Karyawan</h3>
 
           <div style={grid2Style}>
             <RupiahInput
