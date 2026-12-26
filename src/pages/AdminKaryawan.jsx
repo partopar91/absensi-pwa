@@ -16,6 +16,12 @@ const EMPTY_IDENTITY = {
   active: true,
 }
 
+const EMPTY_AUTH_FORM = {
+  email: '',
+  password: '',
+  autoConfirm: true,
+}
+
 const EMPTY_SALARY = {
   gaji_pokok: 0,
   tunjangan_jabatan: 0,
@@ -57,6 +63,12 @@ const filterCardStyle = {
   ...baseCardStyle,
   backgroundColor: '#F8FAFC',
   border: '1px solid #CBD5E1',
+}
+
+const authCreateCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#ECFDF5',
+  border: '1px solid #6EE7B7',
 }
 
 const identityCardStyle = {
@@ -274,6 +286,7 @@ export default function AdminKaryawan() {
   const [pressedBtn, setPressedBtn] = useState('')
 
   const [identity, setIdentity] = useState(EMPTY_IDENTITY)
+  const [authForm, setAuthForm] = useState(EMPTY_AUTH_FORM)
   const [lockedAuthUserId, setLockedAuthUserId] = useState('')
   const [lockedEmail, setLockedEmail] = useState('')
   const [copiedUuid, setCopiedUuid] = useState(false)
@@ -284,10 +297,12 @@ export default function AdminKaryawan() {
   const [loan, setLoan] = useState(EMPTY_LOAN)
 
   const [loading, setLoading] = useState(false)
+  const [creatingAuth, setCreatingAuth] = useState(false)
   const [inviting, setInviting] = useState(false)
   const [globalErr, setGlobalErr] = useState('')
 
   const [saving, setSaving] = useState({
+    auth: false,
     identity: false,
     salary: false,
     bpjsKes: false,
@@ -296,6 +311,7 @@ export default function AdminKaryawan() {
   })
 
   const [feedback, setFeedback] = useState({
+    auth: null,
     identity: null,
     salary: null,
     bpjsKes: null,
@@ -309,6 +325,7 @@ export default function AdminKaryawan() {
 
   const clearAllFeedback = () =>
     setFeedback({
+      auth: null,
       identity: null,
       salary: null,
       bpjsKes: null,
@@ -335,6 +352,7 @@ export default function AdminKaryawan() {
     const existingEmail = String(item.email || '').trim().toLowerCase()
     setLockedAuthUserId(existingUid)
     setLockedEmail(existingEmail)
+    setAuthForm({ ...EMPTY_AUTH_FORM })
 
     setIdentity({
       id: item.id,
@@ -461,15 +479,76 @@ export default function AdminKaryawan() {
     setLockedAuthUserId('')
     setLockedEmail('')
     clearAllFeedback()
+    setAuthForm({ ...EMPTY_AUTH_FORM })
     setIdentity({ ...EMPTY_IDENTITY, branch_id: filterBranchId || '' })
     setSalary({ ...EMPTY_SALARY })
     setBpjsKes({ ...EMPTY_BPJS_KES })
     setBpjsTk({ ...EMPTY_BPJS_TK })
     setLoan({ ...EMPTY_LOAN })
+    setBoxFeedback(
+      'auth',
+      'success',
+      'Buat akun Auth terlebih dahulu (email & password), lalu lengkapi Identitas Kepegawaian.'
+    )
   }
 
   const isAuthIdLocked = Boolean(lockedAuthUserId)
   const isEmailLocked = !isNewMode && Boolean(identity.id) && Boolean(lockedEmail)
+  const hasEmail = Boolean(String(identity.email || '').trim())
+  const alreadyLinkedAuth = Boolean(lockedAuthUserId || identity.auth_user_id)
+  const inviteDisabled = isNewMode || !identity.id || !hasEmail || alreadyLinkedAuth || inviting
+
+  async function handleCreateAuthUser(e) {
+    e.preventDefault()
+    const cleanEmail = String(authForm.email || '').trim().toLowerCase()
+    const cleanPassword = String(authForm.password || '')
+    if (!cleanEmail) {
+      setBoxFeedback('auth', 'error', 'Email login wajib diisi.')
+      return
+    }
+    if (cleanPassword.length < 6) {
+      setBoxFeedback('auth', 'error', 'Password awal minimal 6 karakter.')
+      return
+    }
+
+    setCreatingAuth(true)
+    setBoxSaving('auth', true)
+    setBoxFeedback('auth', null, null)
+    try {
+      const { data, error } = await sb.functions.invoke('create-employee-auth', {
+        body: {
+          email: cleanEmail,
+          password: cleanPassword,
+          email_confirm: Boolean(authForm.autoConfirm),
+        },
+      })
+      if (error) throw error
+      if (data?.error) throw new Error(data.error)
+
+      const createdUid = String(data?.auth_user_id || data?.user?.id || '').trim()
+      if (!createdUid) {
+        throw new Error('Edge Function tidak mengembalikan auth_user_id.')
+      }
+
+      setIdentity((prev) => ({
+        ...prev,
+        email: cleanEmail,
+        auth_user_id: createdUid,
+      }))
+      setLockedAuthUserId(createdUid)
+      setAuthForm((prev) => ({ ...prev, password: '' }))
+      setBoxFeedback(
+        'auth',
+        'success',
+        `Akun Auth dibuat (${createdUid}). Email & Auth User ID sudah terisi di Identitas Kepegawaian.`
+      )
+    } catch (err) {
+      setBoxFeedback('auth', 'error', err?.message || 'Gagal membuat akun Auth.')
+    } finally {
+      setCreatingAuth(false)
+      setBoxSaving('auth', false)
+    }
+  }
 
   async function handleCopyAuthUserId() {
     const uid = String(identity.auth_user_id || lockedAuthUserId || '').trim()
@@ -568,8 +647,9 @@ export default function AdminKaryawan() {
         role: identity.role || 'user',
         active: Boolean(identity.active),
       }
-      if (!isAuthIdLocked && String(identity.auth_user_id || '').trim()) {
-        empPayload.auth_user_id = String(identity.auth_user_id).trim()
+      const trimmedUid = String(identity.auth_user_id || lockedAuthUserId || '').trim()
+      if (trimmedUid) {
+        empPayload.auth_user_id = trimmedUid
       }
 
       let empId = identity.id
@@ -599,13 +679,10 @@ export default function AdminKaryawan() {
         if (brErr) throw brErr
       }
 
+      setIsNewMode(false)
       setSelectedId(empId)
       await loadAll(empId)
-      setBoxFeedback(
-        'identity',
-        'success',
-        'Identitas & cabang tersimpan. Sekarang bisa klik Kirim Undangan Auth.'
-      )
+      setBoxFeedback('identity', 'success', 'Identitas & cabang tersimpan.')
     } catch (err) {
       setBoxFeedback('identity', 'error', err?.message || 'Gagal menyimpan identitas.')
     } finally {
@@ -614,12 +691,12 @@ export default function AdminKaryawan() {
   }
 
   async function handleInviteAuthUser() {
-    if (!isNewMode || !identity.id) {
-      setBoxFeedback(
-        'identity',
-        'error',
-        'Klik + Tambah Karyawan Baru lalu simpan identitas dulu sebelum mengirim undangan Auth.'
-      )
+    if (!identity.id) {
+      setBoxFeedback('identity', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    if (alreadyLinkedAuth) {
+      setBoxFeedback('identity', 'error', 'Karyawan ini sudah memiliki Auth User ID.')
       return
     }
     const cleanEmail = String(isEmailLocked ? lockedEmail : identity.email || '').trim().toLowerCase()
@@ -814,8 +891,6 @@ export default function AdminKaryawan() {
       disabled,
     })
 
-  const inviteDisabled = !isNewMode || !identity.id || inviting
-
   return (
     <div style={{ maxWidth: 1120, margin: '0 auto', padding: 12, color: '#0F172A' }}>
       <AdminNav />
@@ -922,6 +997,90 @@ export default function AdminKaryawan() {
       </section>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {/* KOTAK 0 (HANYA MUNCUL SAAT + TAMBAH KARYAWAN BARU): BUAT AKUN LOGIN (AUTH) */}
+        {isNewMode && (
+          <form
+            onSubmit={handleCreateAuthUser}
+            style={{ ...authCreateCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
+            <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Buat Akun Login (Auth)</h3>
+
+            <div style={grid2Style}>
+              <label style={fieldLabelStyle}>
+                <span>
+                  Email Login <RequiredStar />
+                </span>
+                <input
+                  type="email"
+                  required
+                  placeholder="karyawan@email.com"
+                  value={authForm.email}
+                  onChange={(e) => {
+                    const nextEmail = e.target.value
+                    setAuthForm((prev) => ({ ...prev, email: nextEmail }))
+                    setIdentity((prev) => ({ ...prev, email: nextEmail }))
+                  }}
+                  style={inputStyle}
+                />
+              </label>
+
+              <label style={fieldLabelStyle}>
+                <span>
+                  Password Awal <RequiredStar />
+                </span>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  placeholder="Minimal 6 karakter"
+                  value={authForm.password}
+                  onChange={(e) => setAuthForm((prev) => ({ ...prev, password: e.target.value }))}
+                  style={inputStyle}
+                />
+              </label>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={authForm.autoConfirm}
+                    onChange={(e) => setAuthForm((prev) => ({ ...prev, autoConfirm: e.target.checked }))}
+                  />
+                  <span>Auto confirm user (tanpa email konfirmasi)</span>
+                </label>
+                <BoxFeedback status={feedback.auth} />
+              </div>
+
+              <button
+                type="submit"
+                disabled={creatingAuth || saving.auth}
+                {...pressHandlers('createAuth')}
+                style={bevelButtonStyle({
+                  bg: '#059669',
+                  border: '#047857',
+                  color: '#FFFFFF',
+                  lip: '#065F46',
+                  pressed: pressedBtn === 'createAuth',
+                  disabled: creatingAuth || saving.auth,
+                  padding: '7px 14px',
+                })}
+              >
+                {creatingAuth ? 'Membuat Akun...' : 'Buat Akun Auth'}
+              </button>
+            </div>
+          </form>
+        )}
+
         {/* KOTAK 1: IDENTITAS KEPEGAWAIAN */}
         <form onSubmit={handleSaveIdentity} style={{ ...identityCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Identitas Kepegawaian</h3>
