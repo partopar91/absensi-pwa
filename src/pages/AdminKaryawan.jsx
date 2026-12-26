@@ -523,7 +523,6 @@ export default function AdminKaryawan() {
         role: identity.role || 'user',
         active: Boolean(identity.active),
       }
-      // Jika sudah terkunci, abaikan perubahan manual dari form; jika kosong, izinkan fallback manual
       if (!isAuthIdLocked && String(identity.auth_user_id || '').trim()) {
         empPayload.auth_user_id = String(identity.auth_user_id).trim()
       }
@@ -542,10 +541,18 @@ export default function AdminKaryawan() {
         empId = inserted.id
       }
 
+      // Tabel employee_branches memakai composite PK (branch_id, employee_id),
+      // sehingga sinkronisasi cabang tunggal dilakukan via delete lama + insert baru.
+      const { error: delBrErr } = await sb
+        .from('employee_branches')
+        .delete()
+        .eq('employee_id', empId)
+      if (delBrErr) throw delBrErr
+
       if (identity.branch_id) {
         const { error: brErr } = await sb
           .from('employee_branches')
-          .upsert({ employee_id: empId, branch_id: identity.branch_id }, { onConflict: 'employee_id' })
+          .insert({ employee_id: empId, branch_id: identity.branch_id })
         if (brErr) throw brErr
       }
 
@@ -555,7 +562,7 @@ export default function AdminKaryawan() {
       setBoxFeedback(
         'identity',
         'success',
-        'Identitas tersimpan. Sekarang bisa klik Kirim Undangan Auth.'
+        'Identitas & cabang tersimpan. Sekarang bisa klik Kirim Undangan Auth.'
       )
     } catch (err) {
       setBoxFeedback('identity', 'error', err?.message || 'Gagal menyimpan identitas.')
