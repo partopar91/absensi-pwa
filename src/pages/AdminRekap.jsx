@@ -24,6 +24,55 @@ function isUuidString(val) {
   return uuidRegex.test(String(val || '').trim())
 }
 
+function bevelButtonStyle({
+  bg,
+  border,
+  color,
+  lip,
+  highlight = 'rgba(255, 255, 255, 0.45)',
+  pressed = false,
+  disabled = false,
+  padding = '7px 14px',
+  fontSize = 13,
+  borderRadius = 7,
+  whiteSpace = 'nowrap',
+}) {
+  if (disabled) {
+    return {
+      padding,
+      borderRadius,
+      border: `1px solid ${border}`,
+      backgroundColor: bg,
+      color,
+      fontWeight: 700,
+      fontSize,
+      whiteSpace,
+      cursor: 'not-allowed',
+      opacity: 0.55,
+      boxShadow: 'none',
+      transform: 'translateY(1px)',
+      transition: 'transform 70ms ease, box-shadow 70ms ease, opacity 120ms ease',
+    }
+  }
+
+  return {
+    padding,
+    borderRadius,
+    border: `1px solid ${border}`,
+    backgroundColor: bg,
+    color,
+    fontWeight: 700,
+    fontSize,
+    whiteSpace,
+    cursor: 'pointer',
+    boxShadow: pressed
+      ? `inset 0 2px 4px rgba(15, 23, 42, 0.24), 0 1px 0 ${lip}`
+      : `inset 0 1px 0 ${highlight}, 0 3px 0 ${lip}`,
+    transform: pressed ? 'translateY(2px)' : 'translateY(0)',
+    transition: 'transform 70ms ease, box-shadow 70ms ease, background-color 120ms ease',
+  }
+}
+
 const borderStyle = {
   top: { style: 'thin', color: { rgb: 'CBD5E1' } },
   bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
@@ -406,12 +455,49 @@ export default function AdminRekap() {
   const [loading, setLoading] = useState(false)
   const [savingId, setSavingId] = useState(null)
   const [errMsg, setErrMsg] = useState('')
+  const [pressedBtn, setPressedBtn] = useState('')
 
   const [selectedDay, setSelectedDay] = useState('ALL')
   const [selectedMonth, setSelectedMonth] = useState('ALL')
   const [selectedYear, setSelectedYear] = useState('ALL')
   const [selectedBranch, setSelectedBranch] = useState('ALL')
   const [selectedEmployee, setSelectedEmployee] = useState('ALL')
+
+  const pressHandlers = (key) => ({
+    onPointerDown: () => setPressedBtn(key),
+    onPointerUp: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onPointerLeave: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onPointerCancel: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onBlur: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+  })
+
+  const tabButtonStyle = (tabKey) => {
+    const isActive = mode === tabKey
+    return bevelButtonStyle({
+      bg: isActive ? '#0284C7' : '#FFFFFF',
+      border: isActive ? '#0369A1' : '#94A3B8',
+      color: isActive ? '#FFFFFF' : '#0F172A',
+      lip: isActive ? '#075985' : '#CBD5E1',
+      pressed: pressedBtn === `tab-${tabKey}`,
+      disabled: false,
+      padding: '7px 14px',
+      fontSize: 13,
+      borderRadius: 8,
+    })
+  }
+
+  const accBevelStyle = (key, disabled, isApprove = true) =>
+    bevelButtonStyle({
+      bg: isApprove ? '#DCFCE7' : '#FEE2E2',
+      border: isApprove ? '#16A34A' : '#DC2626',
+      color: isApprove ? '#166534' : '#991B1B',
+      lip: isApprove ? '#15803D' : '#B91C1C',
+      pressed: pressedBtn === key,
+      disabled,
+      padding: '2px 7px',
+      fontSize: 11,
+      borderRadius: 5,
+    })
 
   async function loadData() {
     setLoading(true)
@@ -1818,15 +1904,6 @@ export default function AdminRekap() {
     borderColor: '#E2E8F0',
     color: '#1E293B',
   }
-  const accBtnStyle = {
-    padding: '1px 6px',
-    fontSize: 11.5,
-    borderRadius: 4,
-    border: '1px solid #CBD5E1',
-    backgroundColor: '#FFFFFF',
-    color: '#0F172A',
-    cursor: 'pointer',
-  }
 
   return (
     <div style={{ maxWidth: 1850, margin: '0 auto', padding: 16, color: '#0F172A' }}>
@@ -1850,20 +1927,66 @@ export default function AdminRekap() {
       )}
 
       <div style={{ display: 'flex', gap: 8, margin: '14px 0', flexWrap: 'wrap' }}>
-        <button onClick={() => setMode('harian')} disabled={mode === 'harian'}>
+        <button
+          type="button"
+          onClick={() => setMode('harian')}
+          {...pressHandlers('tab-harian')}
+          style={tabButtonStyle('harian')}
+        >
           Harian
         </button>
-        <button onClick={() => setMode('bulanan')} disabled={mode === 'bulanan'}>
+        <button
+          type="button"
+          onClick={() => setMode('bulanan')}
+          {...pressHandlers('tab-bulanan')}
+          style={tabButtonStyle('bulanan')}
+        >
           Bulanan
         </button>
         <button
+          type="button"
           onClick={() => setMode('karyawan_absen')}
-          disabled={mode === 'karyawan_absen'}
+          {...pressHandlers('tab-karyawan_absen')}
+          style={tabButtonStyle('karyawan_absen')}
         >
           Karyawan Absen
         </button>
-        <button onClick={handleExportExcel}>Ekspor Excel (.xlsx)</button>
-        <button onClick={loadData}>Muat Ulang</button>
+        <button
+          type="button"
+          onClick={handleExportExcel}
+          {...pressHandlers('export')}
+          style={bevelButtonStyle({
+            bg: '#059669',
+            border: '#047857',
+            color: '#FFFFFF',
+            lip: '#065F46',
+            pressed: pressedBtn === 'export',
+            padding: '7px 14px',
+            fontSize: 13,
+            borderRadius: 8,
+          })}
+        >
+          Ekspor Excel (.xlsx)
+        </button>
+        <button
+          type="button"
+          onClick={loadData}
+          disabled={loading}
+          {...pressHandlers('reload')}
+          style={bevelButtonStyle({
+            bg: '#FFFFFF',
+            border: '#64748B',
+            color: '#0F172A',
+            lip: '#94A3B8',
+            pressed: pressedBtn === 'reload',
+            disabled: loading,
+            padding: '7px 14px',
+            fontSize: 13,
+            borderRadius: 8,
+          })}
+        >
+          {loading ? 'Memuat...' : 'Muat Ulang'}
+        </button>
       </div>
 
       {(mode === 'harian' || mode === 'bulanan' || mode === 'karyawan_absen') && (
@@ -2176,21 +2299,25 @@ export default function AdminRekap() {
                             <div
                               style={{
                                 display: 'flex',
-                                gap: 3,
+                                gap: 4,
                                 justifyContent: 'center',
                               }}
                             >
                               <button
+                                type="button"
                                 disabled={savingId === r.id || r.isApprovedLate}
                                 onClick={() => handleLateApproval(r.id, true)}
-                                style={accBtnStyle}
+                                {...pressHandlers(`late-acc-${r.id}`)}
+                                style={accBevelStyle(`late-acc-${r.id}`, savingId === r.id || r.isApprovedLate, true)}
                               >
                                 ACC
                               </button>
                               <button
+                                type="button"
                                 disabled={savingId === r.id || !r.isApprovedLate}
                                 onClick={() => handleLateApproval(r.id, false)}
-                                style={accBtnStyle}
+                                {...pressHandlers(`late-rej-${r.id}`)}
+                                style={accBevelStyle(`late-rej-${r.id}`, savingId === r.id || !r.isApprovedLate, false)}
                               >
                                 Tolak
                               </button>
@@ -2206,29 +2333,33 @@ export default function AdminRekap() {
                             <div
                               style={{
                                 display: 'flex',
-                                gap: 3,
+                                gap: 4,
                                 justifyContent: 'center',
                               }}
                             >
                               <button
+                                type="button"
                                 disabled={
                                   savingId === r.id || r.isApprovedEarlyOut
                                 }
                                 onClick={() =>
                                   handleEarlyOutApproval(r.id, true)
                                 }
-                                style={accBtnStyle}
+                                {...pressHandlers(`early-acc-${r.id}`)}
+                                style={accBevelStyle(`early-acc-${r.id}`, savingId === r.id || r.isApprovedEarlyOut, true)}
                               >
                                 ACC
                               </button>
                               <button
+                                type="button"
                                 disabled={
                                   savingId === r.id || !r.isApprovedEarlyOut
                                 }
                                 onClick={() =>
                                   handleEarlyOutApproval(r.id, false)
                                 }
-                                style={accBtnStyle}
+                                {...pressHandlers(`early-rej-${r.id}`)}
+                                style={accBevelStyle(`early-rej-${r.id}`, savingId === r.id || !r.isApprovedEarlyOut, false)}
                               >
                                 Tolak
                               </button>
@@ -2244,21 +2375,25 @@ export default function AdminRekap() {
                             <div
                               style={{
                                 display: 'flex',
-                                gap: 3,
+                                gap: 4,
                                 justifyContent: 'center',
                               }}
                             >
                               <button
+                                type="button"
                                 disabled={savingId === r.id || r.isApprovedNoIn}
                                 onClick={() => handleNoInApproval(r.id, true)}
-                                style={accBtnStyle}
+                                {...pressHandlers(`noin-acc-${r.id}`)}
+                                style={accBevelStyle(`noin-acc-${r.id}`, savingId === r.id || r.isApprovedNoIn, true)}
                               >
                                 ACC
                               </button>
                               <button
+                                type="button"
                                 disabled={savingId === r.id || !r.isApprovedNoIn}
                                 onClick={() => handleNoInApproval(r.id, false)}
-                                style={accBtnStyle}
+                                {...pressHandlers(`noin-rej-${r.id}`)}
+                                style={accBevelStyle(`noin-rej-${r.id}`, savingId === r.id || !r.isApprovedNoIn, false)}
                               >
                                 Tolak
                               </button>
@@ -2274,21 +2409,25 @@ export default function AdminRekap() {
                             <div
                               style={{
                                 display: 'flex',
-                                gap: 3,
+                                gap: 4,
                                 justifyContent: 'center',
                               }}
                             >
                               <button
+                                type="button"
                                 disabled={savingId === r.id || r.isApprovedNoOut}
                                 onClick={() => handleNoOutApproval(r.id, true)}
-                                style={accBtnStyle}
+                                {...pressHandlers(`noout-acc-${r.id}`)}
+                                style={accBevelStyle(`noout-acc-${r.id}`, savingId === r.id || r.isApprovedNoOut, true)}
                               >
                                 ACC
                               </button>
                               <button
+                                type="button"
                                 disabled={savingId === r.id || !r.isApprovedNoOut}
                                 onClick={() => handleNoOutApproval(r.id, false)}
-                                style={accBtnStyle}
+                                {...pressHandlers(`noout-rej-${r.id}`)}
+                                style={accBevelStyle(`noout-rej-${r.id}`, savingId === r.id || !r.isApprovedNoOut, false)}
                               >
                                 Tolak
                               </button>
@@ -2304,27 +2443,31 @@ export default function AdminRekap() {
                             <div
                               style={{
                                 display: 'flex',
-                                gap: 3,
+                                gap: 4,
                                 justifyContent: 'center',
                               }}
                             >
                               <button
+                                type="button"
                                 disabled={
                                   savingId === r.id || r.isApprovedFieldIn
                                 }
                                 onClick={() => handleFieldInApproval(r.id, true)}
-                                style={accBtnStyle}
+                                {...pressHandlers(`fin-acc-${r.id}`)}
+                                style={accBevelStyle(`fin-acc-${r.id}`, savingId === r.id || r.isApprovedFieldIn, true)}
                               >
                                 ACC
                               </button>
                               <button
+                                type="button"
                                 disabled={
                                   savingId === r.id || !r.isApprovedFieldIn
                                 }
                                 onClick={() =>
                                   handleFieldInApproval(r.id, false)
                                 }
-                                style={accBtnStyle}
+                                {...pressHandlers(`fin-rej-${r.id}`)}
+                                style={accBevelStyle(`fin-rej-${r.id}`, savingId === r.id || !r.isApprovedFieldIn, false)}
                               >
                                 Tolak
                               </button>
@@ -2340,29 +2483,33 @@ export default function AdminRekap() {
                             <div
                               style={{
                                 display: 'flex',
-                                gap: 3,
+                                gap: 4,
                                 justifyContent: 'center',
                               }}
                             >
                               <button
+                                type="button"
                                 disabled={
                                   savingId === r.id || r.isApprovedFieldOut
                                 }
                                 onClick={() =>
                                   handleFieldOutApproval(r.id, true)
                                 }
-                                style={accBtnStyle}
+                                {...pressHandlers(`fout-acc-${r.id}`)}
+                                style={accBevelStyle(`fout-acc-${r.id}`, savingId === r.id || r.isApprovedFieldOut, true)}
                               >
                                 ACC
                               </button>
                               <button
+                                type="button"
                                 disabled={
                                   savingId === r.id || !r.isApprovedFieldOut
                                 }
                                 onClick={() =>
                                   handleFieldOutApproval(r.id, false)
                                 }
-                                style={accBtnStyle}
+                                {...pressHandlers(`fout-rej-${r.id}`)}
+                                style={accBevelStyle(`fout-rej-${r.id}`, savingId === r.id || !r.isApprovedFieldOut, false)}
                               >
                                 Tolak
                               </button>
