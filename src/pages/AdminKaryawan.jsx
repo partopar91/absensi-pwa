@@ -61,6 +61,12 @@ const subBoxStyle = {
   padding: 12,
 }
 
+const grid2Style = {
+  display: 'grid',
+  gridTemplateColumns: '1fr 1fr',
+  gap: 12,
+}
+
 const inputStyle = {
   padding: '8px 10px',
   borderRadius: 8,
@@ -69,6 +75,7 @@ const inputStyle = {
   backgroundColor: '#F8FAFC',
   color: '#0F172A',
   width: '100%',
+  minWidth: 0,
   boxSizing: 'border-box',
 }
 
@@ -89,7 +96,6 @@ function parseNum(v, fallback = 0) {
   const raw = String(v).trim().replace(/\s+/g, '').replace(/Rp/gi, '')
   if (!raw) return fallback
 
-  // Dukungan format id-ID (1.949.771,25) maupun dot-decimal (1949771.25)
   let normalized = raw
   if (raw.includes(',') && raw.includes('.')) {
     normalized = raw.replace(/\./g, '').replace(',', '.')
@@ -137,7 +143,7 @@ function RupiahInput({ label, value, onChange }) {
   }, [value, focused])
 
   return (
-    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
       <span>{label}</span>
       <input
         type="text"
@@ -640,14 +646,8 @@ export default function AdminKaryawan() {
 
       {/* Panel Filter 2x2 */}
       <section style={{ ...cardStyle, marginBottom: 14 }}>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(2, minmax(220px, 1fr))',
-            gap: 12,
-          }}
-        >
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+        <div style={grid2Style}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
             <span>Cabang</span>
             <select
               value={filterBranchId}
@@ -663,7 +663,7 @@ export default function AdminKaryawan() {
             </select>
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
             <span>Jabatan</span>
             <select
               value={filterJabatan}
@@ -679,7 +679,7 @@ export default function AdminKaryawan() {
             </select>
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
             <span>Nama Karyawan</span>
             <select
               value={isNewMode ? '' : selectedId}
@@ -699,7 +699,7 @@ export default function AdminKaryawan() {
             </select>
           </label>
 
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
             <span>Cari</span>
             <input
               type="text"
@@ -717,8 +717,8 @@ export default function AdminKaryawan() {
         <form onSubmit={handleSaveIdentity} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <h3 style={{ margin: 0 }}>1. Identitas Kepegawaian</h3>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+          <div style={grid2Style}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
               <span>Nama Lengkap *</span>
               <input
                 type="text"
@@ -728,7 +728,7 @@ export default function AdminKaryawan() {
                 style={inputStyle}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
               <span>NIP</span>
               <input
                 type="text"
@@ -737,7 +737,7 @@ export default function AdminKaryawan() {
                 style={inputStyle}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
               <span>Jabatan</span>
               <input
                 type="text"
@@ -746,7 +746,7 @@ export default function AdminKaryawan() {
                 style={inputStyle}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
               <span>No. Rekening (BCA)</span>
               <input
                 type="text"
@@ -755,7 +755,7 @@ export default function AdminKaryawan() {
                 style={inputStyle}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
               <span>Cabang</span>
               <select
                 value={identity.branch_id}
@@ -770,7 +770,7 @@ export default function AdminKaryawan() {
                 ))}
               </select>
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
               <span>Sisa Cuti</span>
               <input
                 type="number"
@@ -779,7 +779,7 @@ export default function AdminKaryawan() {
                 style={inputStyle}
               />
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
               <span>Status Karyawan</span>
               <select
                 value={identity.active ? 'aktif' : 'tidak_aktif'}
@@ -790,7 +790,7 @@ export default function AdminKaryawan() {
                 <option value="tidak_aktif">Tidak Aktif</option>
               </select>
             </label>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
               <span>Role</span>
               <select
                 value={identity.role}
@@ -827,7 +827,7 @@ export default function AdminKaryawan() {
 
           <div style={subBoxStyle}>
             <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Komponen Gaji</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+            <div style={grid2Style}>
               <RupiahInput
                 label="Gaji Pokok"
                 value={salary.gaji_pokok}
@@ -853,13 +853,11 @@ export default function AdminKaryawan() {
 
           <div style={subBoxStyle}>
             <div style={{ fontSize: 13, fontWeight: 700, marginBottom: 8 }}>Potongan</div>
-            <div style={{ maxWidth: 320 }}>
-              <RupiahInput
-                label="PPh 21"
-                value={salary.pph_21}
-                onChange={(v) => setSalary({ ...salary, pph_21: v })}
-              />
-            </div>
+            <RupiahInput
+              label="PPh 21"
+              value={salary.pph_21}
+              onChange={(v) => setSalary({ ...salary, pph_21: v })}
+            />
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
@@ -874,8 +872,8 @@ export default function AdminKaryawan() {
         <form onSubmit={handleSaveBpjsKes} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <h3 style={{ margin: 0 }}>3. BPJS Kesehatan</h3>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+          <div style={grid2Style}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, minWidth: 0 }}>
               <span>No. BPJS Kesehatan *</span>
               <input
                 type="text"
@@ -915,8 +913,8 @@ export default function AdminKaryawan() {
             />
           </label>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
-            <div style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={grid2Style}>
+            <div style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
               <div style={{ fontSize: 13, fontWeight: 700 }}>Potongan</div>
               <RupiahInput
                 label="BPJS Pensiun"
@@ -930,7 +928,7 @@ export default function AdminKaryawan() {
               />
             </div>
 
-            <div style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
               <div style={{ fontSize: 13, fontWeight: 700 }}>Subsidi Perusahaan</div>
               <RupiahInput
                 label="BPJS Pensiun"
@@ -967,7 +965,7 @@ export default function AdminKaryawan() {
         <form onSubmit={handleSaveLoan} style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
           <h3 style={{ margin: 0 }}>5. Pinjaman Karyawan</h3>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 10 }}>
+          <div style={grid2Style}>
             <RupiahInput
               label="Saldo Pinjaman"
               value={loan.saldo_pinjaman}
