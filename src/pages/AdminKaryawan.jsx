@@ -466,10 +466,18 @@ export default function AdminKaryawan() {
     setBpjsKes({ ...EMPTY_BPJS_KES })
     setBpjsTk({ ...EMPTY_BPJS_TK })
     setLoan({ ...EMPTY_LOAN })
+    setBoxFeedback(
+      'identity',
+      'success',
+      'Mode karyawan baru: isi identitas & email lalu klik Simpan Identitas untuk mengaktifkan Kirim Undangan Auth.'
+    )
   }
 
   const isAuthIdLocked = Boolean(lockedAuthUserId)
   const isEmailLocked = !isNewMode && Boolean(identity.id) && Boolean(lockedEmail)
+  const hasEmail = Boolean(String(identity.email || '').trim())
+  const alreadyLinkedAuth = Boolean(lockedAuthUserId || identity.auth_user_id)
+  const inviteDisabled = !identity.id || !hasEmail || alreadyLinkedAuth || inviting
 
   async function handleCopyAuthUserId() {
     const uid = String(identity.auth_user_id || lockedAuthUserId || '').trim()
@@ -599,12 +607,22 @@ export default function AdminKaryawan() {
         if (brErr) throw brErr
       }
 
+      setIdentity((prev) => ({
+        ...prev,
+        id: empId,
+        email: resolvedEmail || '',
+      }))
+      if (resolvedEmail) {
+        setLockedEmail(resolvedEmail)
+      }
       setSelectedId(empId)
       await loadAll(empId)
       setBoxFeedback(
         'identity',
         'success',
-        'Identitas & cabang tersimpan. Sekarang bisa klik Kirim Undangan Auth.'
+        resolvedEmail && !lockedAuthUserId
+          ? 'Identitas & cabang tersimpan. Tombol Kirim Undangan Auth sudah aktif.'
+          : 'Identitas & cabang tersimpan.'
       )
     } catch (err) {
       setBoxFeedback('identity', 'error', err?.message || 'Gagal menyimpan identitas.')
@@ -614,12 +632,12 @@ export default function AdminKaryawan() {
   }
 
   async function handleInviteAuthUser() {
-    if (!isNewMode || !identity.id) {
-      setBoxFeedback(
-        'identity',
-        'error',
-        'Klik + Tambah Karyawan Baru lalu simpan identitas dulu sebelum mengirim undangan Auth.'
-      )
+    if (!identity.id) {
+      setBoxFeedback('identity', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    if (alreadyLinkedAuth) {
+      setBoxFeedback('identity', 'error', 'Karyawan ini sudah memiliki Auth User ID.')
       return
     }
     const cleanEmail = String(isEmailLocked ? lockedEmail : identity.email || '').trim().toLowerCase()
@@ -813,8 +831,6 @@ export default function AdminKaryawan() {
       pressed: pressedBtn === key,
       disabled,
     })
-
-  const inviteDisabled = !isNewMode || !identity.id || inviting
 
   return (
     <div style={{ maxWidth: 1120, margin: '0 auto', padding: 12, color: '#0F172A' }}>
