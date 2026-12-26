@@ -247,6 +247,7 @@ export default function AdminKaryawan() {
 
   const [identity, setIdentity] = useState(EMPTY_IDENTITY)
   const [lockedAuthUserId, setLockedAuthUserId] = useState('')
+  const [lockedEmail, setLockedEmail] = useState('')
   const [copiedUuid, setCopiedUuid] = useState(false)
 
   const [salary, setSalary] = useState(EMPTY_SALARY)
@@ -295,12 +296,14 @@ export default function AdminKaryawan() {
     clearAllFeedback()
 
     const existingUid = String(item.auth_user_id || '').trim()
+    const existingEmail = String(item.email || '').trim().toLowerCase()
     setLockedAuthUserId(existingUid)
+    setLockedEmail(existingEmail)
 
     setIdentity({
       id: item.id,
       auth_user_id: existingUid,
-      email: item.email ?? '',
+      email: existingEmail,
       nip: item.nip ?? '',
       nama: item.nama ?? '',
       jabatan: item.jabatan ?? '',
@@ -420,6 +423,7 @@ export default function AdminKaryawan() {
     setGlobalErr('')
     setCopiedUuid(false)
     setLockedAuthUserId('')
+    setLockedEmail('')
     clearAllFeedback()
     setIdentity({ ...EMPTY_IDENTITY, branch_id: filterBranchId || '' })
     setSalary({ ...EMPTY_SALARY })
@@ -429,6 +433,7 @@ export default function AdminKaryawan() {
   }
 
   const isAuthIdLocked = Boolean(lockedAuthUserId)
+  const isEmailLocked = !isNewMode && Boolean(identity.id) && Boolean(lockedEmail)
 
   async function handleCopyAuthUserId() {
     const uid = String(identity.auth_user_id || lockedAuthUserId || '').trim()
@@ -513,8 +518,12 @@ export default function AdminKaryawan() {
     setBoxSaving('identity', true)
     setBoxFeedback('identity', null, null)
     try {
+      const resolvedEmail = isEmailLocked
+        ? lockedEmail
+        : String(identity.email || '').trim().toLowerCase() || null
+
       const empPayload = {
-        email: String(identity.email || '').trim().toLowerCase() || null,
+        email: resolvedEmail,
         nip: String(identity.nip || '').trim() || null,
         nama: String(identity.nama || '').trim(),
         jabatan: String(identity.jabatan || '').trim() || null,
@@ -576,7 +585,7 @@ export default function AdminKaryawan() {
       setBoxFeedback('identity', 'error', 'Simpan identitas karyawan terlebih dahulu.')
       return
     }
-    const cleanEmail = String(identity.email || '').trim().toLowerCase()
+    const cleanEmail = String(isEmailLocked ? lockedEmail : identity.email || '').trim().toLowerCase()
     if (!cleanEmail) {
       setBoxFeedback('identity', 'error', 'Isi alamat Email karyawan dulu lalu simpan identitas.')
       return
@@ -585,11 +594,13 @@ export default function AdminKaryawan() {
     setInviting(true)
     setBoxFeedback('identity', null, null)
     try {
-      const { error: syncErr } = await sb
-        .from('employees')
-        .update({ email: cleanEmail })
-        .eq('id', identity.id)
-      if (syncErr) throw syncErr
+      if (!isEmailLocked) {
+        const { error: syncErr } = await sb
+          .from('employees')
+          .update({ email: cleanEmail })
+          .eq('id', identity.id)
+        if (syncErr) throw syncErr
+      }
 
       const { data, error } = await sb.functions.invoke('invite-employee', {
         body: {
@@ -954,10 +965,11 @@ export default function AdminKaryawan() {
               <span>Email Login (untuk Undangan Auth)</span>
               <input
                 type="email"
+                disabled={isEmailLocked}
                 placeholder="nama@email.com"
                 value={identity.email}
                 onChange={(e) => setIdentity({ ...identity, email: e.target.value })}
-                style={inputStyle}
+                style={isEmailLocked ? disabledInputStyle : inputStyle}
               />
             </label>
             <label style={fieldLabelStyle}>
