@@ -45,14 +45,53 @@ const inputStyle = {
   color: '#0F172A',
 }
 
-const primaryBtnStyle = {
-  padding: '10px 18px',
-  borderRadius: 10,
-  border: 'none',
-  backgroundColor: '#0284C7',
-  color: '#FFFFFF',
-  fontWeight: 700,
-  cursor: 'pointer',
+function bevelButtonStyle({
+  bg,
+  border,
+  color,
+  lip,
+  highlight = 'rgba(255, 255, 255, 0.48)',
+  pressed = false,
+  disabled = false,
+  padding = '10px 16px',
+  fontSize = 13.5,
+  borderRadius = 10,
+  alignSelf,
+}) {
+  if (disabled) {
+    return {
+      padding,
+      borderRadius,
+      border: `1px solid ${border}`,
+      backgroundColor: bg,
+      color,
+      fontWeight: 700,
+      fontSize,
+      ...(alignSelf ? { alignSelf } : {}),
+      cursor: 'not-allowed',
+      opacity: 0.55,
+      boxShadow: 'none',
+      transform: 'translateY(1px)',
+      transition: 'transform 70ms ease, box-shadow 70ms ease, opacity 120ms ease',
+    }
+  }
+
+  return {
+    padding,
+    borderRadius,
+    border: `1px solid ${border}`,
+    backgroundColor: bg,
+    color,
+    fontWeight: 700,
+    fontSize,
+    ...(alignSelf ? { alignSelf } : {}),
+    cursor: 'pointer',
+    boxShadow: pressed
+      ? `inset 0 2px 4px rgba(15, 23, 42, 0.24), 0 1px 0 ${lip}`
+      : `inset 0 1px 0 ${highlight}, 0 3px 0 ${lip}`,
+    transform: pressed ? 'translateY(2px)' : 'translateY(0)',
+    transition: 'transform 70ms ease, box-shadow 70ms ease, background-color 120ms ease',
+  }
 }
 
 function normalizeTimeInput(val, fallback) {
@@ -116,6 +155,7 @@ export default function AdminPengaturan() {
     kind: 'holiday',
   })
 
+  const [pressedBtn, setPressedBtn] = useState('')
   const [savingNormal, setSavingNormal] = useState(false)
   const [savingPuasa, setSavingPuasa] = useState(false)
   const [deletingCheckedPuasa, setDeletingCheckedPuasa] = useState(false)
@@ -124,6 +164,14 @@ export default function AdminPengaturan() {
   const [deletingCheckedHolidays, setDeletingCheckedHolidays] = useState(false)
   const [msg, setMsg] = useState('')
   const [errMsg, setErrMsg] = useState('')
+
+  const pressHandlers = (key) => ({
+    onPointerDown: () => setPressedBtn(key),
+    onPointerUp: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onPointerLeave: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onPointerCancel: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onBlur: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+  })
 
   function applyScheduleToForm(row) {
     if (!row) {
@@ -375,6 +423,20 @@ export default function AdminPengaturan() {
     }
   }
 
+  const primaryBevel = (key, disabled = false, alignSelf) =>
+    bevelButtonStyle({
+      bg: '#0284C7',
+      border: '#0369A1',
+      color: '#FFFFFF',
+      lip: '#075985',
+      pressed: pressedBtn === key,
+      disabled,
+      alignSelf,
+    })
+
+  const puasaDeleteDisabled = deletingCheckedPuasa || selectedScheduleIds.length === 0
+  const holidayDeleteDisabled = deletingCheckedHolidays || selectedHolidayIds.length === 0
+
   return (
     <div style={{ maxWidth: 1000, margin: '0 auto', padding: 16, color: '#0F172A' }}>
       <AdminNav />
@@ -457,7 +519,12 @@ export default function AdminPengaturan() {
                 />
               </label>
             </div>
-            <button type="submit" disabled={savingNormal} style={{ ...primaryBtnStyle, alignSelf: 'flex-start' }}>
+            <button
+              type="submit"
+              disabled={savingNormal}
+              {...pressHandlers('saveNormal')}
+              style={primaryBevel('saveNormal', savingNormal, 'flex-start')}
+            >
               {savingNormal ? 'Menyimpan...' : 'Simpan Jam Normal'}
             </button>
           </form>
@@ -512,20 +579,25 @@ export default function AdminPengaturan() {
               <button
                 type="button"
                 onClick={() => applyScheduleToForm(null)}
-                style={{
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  border: '1px solid #0F766E',
-                  backgroundColor: '#F0FDFA',
+                {...pressHandlers('newPuasa')}
+                style={bevelButtonStyle({
+                  bg: '#F0FDFA',
+                  border: '#0F766E',
                   color: '#0F766E',
-                  fontWeight: 700,
+                  lip: '#115E59',
+                  pressed: pressedBtn === 'newPuasa',
+                  padding: '10px 14px',
                   fontSize: 13,
-                  cursor: 'pointer',
-                }}
+                })}
               >
                 + Jadwal Baru
               </button>
-              <button type="submit" disabled={savingPuasa} style={primaryBtnStyle}>
+              <button
+                type="submit"
+                disabled={savingPuasa}
+                {...pressHandlers('savePuasa')}
+                style={primaryBevel('savePuasa', savingPuasa)}
+              >
                 {savingPuasa
                   ? 'Menyimpan...'
                   : puasaForm.id
@@ -534,18 +606,18 @@ export default function AdminPengaturan() {
               </button>
               <button
                 type="button"
-                disabled={deletingCheckedPuasa || selectedScheduleIds.length === 0}
+                disabled={puasaDeleteDisabled}
                 onClick={handleDeleteCheckedPuasa}
-                style={{
-                  padding: '10px 14px',
-                  borderRadius: 10,
-                  border: '1px solid #FDA4AF',
-                  backgroundColor: '#FFE4E6',
+                {...pressHandlers('delPuasa')}
+                style={bevelButtonStyle({
+                  bg: '#FFE4E6',
+                  border: '#FDA4AF',
                   color: '#9F1239',
-                  fontWeight: 700,
-                  cursor: selectedScheduleIds.length === 0 ? 'not-allowed' : 'pointer',
-                  opacity: selectedScheduleIds.length === 0 ? 0.55 : 1,
-                }}
+                  lip: '#FB7185',
+                  pressed: pressedBtn === 'delPuasa',
+                  disabled: puasaDeleteDisabled,
+                  padding: '10px 14px',
+                })}
               >
                 {deletingCheckedPuasa ? 'Menghapus...' : 'Hapus'}
               </button>
@@ -644,7 +716,12 @@ export default function AdminPengaturan() {
             ))}
           </div>
 
-          <button type="submit" disabled={savingRadius} style={{ ...primaryBtnStyle, alignSelf: 'flex-start' }}>
+          <button
+            type="submit"
+            disabled={savingRadius}
+            {...pressHandlers('saveRadius')}
+            style={primaryBevel('saveRadius', savingRadius, 'flex-start')}
+          >
             {savingRadius ? 'Menyimpan...' : 'Simpan Radius Cabang'}
           </button>
         </form>
@@ -690,32 +767,35 @@ export default function AdminPengaturan() {
               <button
                 type="submit"
                 disabled={savingHoliday}
-                style={{
+                {...pressHandlers('addHoliday')}
+                style={bevelButtonStyle({
+                  bg: '#CCFBF1',
+                  border: '#0F766E',
+                  color: '#115E59',
+                  lip: '#0F766E',
+                  pressed: pressedBtn === 'addHoliday',
+                  disabled: savingHoliday,
                   padding: '8px 14px',
                   borderRadius: 8,
-                  border: '1px solid #0F766E',
-                  backgroundColor: '#CCFBF1',
-                  color: '#115E59',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
+                })}
               >
                 {savingHoliday ? 'Menyimpan...' : '+ Tambah'}
               </button>
               <button
                 type="button"
-                disabled={deletingCheckedHolidays || selectedHolidayIds.length === 0}
+                disabled={holidayDeleteDisabled}
                 onClick={handleDeleteCheckedHolidays}
-                style={{
+                {...pressHandlers('delHoliday')}
+                style={bevelButtonStyle({
+                  bg: '#FFE4E6',
+                  border: '#FDA4AF',
+                  color: '#9F1239',
+                  lip: '#FB7185',
+                  pressed: pressedBtn === 'delHoliday',
+                  disabled: holidayDeleteDisabled,
                   padding: '8px 14px',
                   borderRadius: 8,
-                  border: '1px solid #FDA4AF',
-                  backgroundColor: '#FFE4E6',
-                  color: '#9F1239',
-                  fontWeight: 700,
-                  cursor: selectedHolidayIds.length === 0 ? 'not-allowed' : 'pointer',
-                  opacity: selectedHolidayIds.length === 0 ? 0.55 : 1,
-                }}
+                })}
               >
                 {deletingCheckedHolidays ? 'Menghapus...' : 'Hapus'}
               </button>
