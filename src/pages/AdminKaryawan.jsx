@@ -5,6 +5,7 @@ import { sb } from '../supabase'
 const EMPTY_IDENTITY = {
   id: null,
   auth_user_id: '',
+  email: '',
   nip: '',
   nama: '',
   jabatan: '',
@@ -93,6 +94,17 @@ const saveBtnStyle = {
   border: 'none',
   backgroundColor: '#0284C7',
   color: '#FFFFFF',
+  fontWeight: 700,
+  fontSize: 12.5,
+  cursor: 'pointer',
+}
+
+const inviteBtnStyle = {
+  padding: '7px 12px',
+  borderRadius: 7,
+  border: '1px solid #0F766E',
+  backgroundColor: '#F0FDFA',
+  color: '#0F766E',
   fontWeight: 700,
   fontSize: 12.5,
   cursor: 'pointer',
@@ -195,6 +207,7 @@ export default function AdminKaryawan() {
   const [loan, setLoan] = useState(EMPTY_LOAN)
 
   const [loading, setLoading] = useState(false)
+  const [inviting, setInviting] = useState(false)
   const [globalErr, setGlobalErr] = useState('')
 
   const [saving, setSaving] = useState({
@@ -235,6 +248,7 @@ export default function AdminKaryawan() {
     setIdentity({
       id: item.id,
       auth_user_id: item.auth_user_id ?? '',
+      email: item.email ?? '',
       nip: item.nip ?? '',
       nama: item.nama ?? '',
       jabatan: item.jabatan ?? '',
@@ -292,7 +306,7 @@ export default function AdminKaryawan() {
       ] = await Promise.all([
         sb
           .from('employees')
-          .select('id, auth_user_id, nip, nama, jabatan, no_rekening, sisa_cuti, role, active')
+          .select('id, auth_user_id, email, nip, nama, jabatan, no_rekening, sisa_cuti, role, active')
           .order('nama'),
         sb.from('branches').select('id, nama').order('nama'),
         sb.from('employee_branches').select('employee_id, branch_id'),
@@ -432,6 +446,7 @@ export default function AdminKaryawan() {
     setBoxFeedback('identity', null, null)
     try {
       const empPayload = {
+        email: String(identity.email || '').trim().toLowerCase() || null,
         nip: String(identity.nip || '').trim() || null,
         nama: String(identity.nama || '').trim(),
         jabatan: String(identity.jabatan || '').trim() || null,
@@ -468,11 +483,61 @@ export default function AdminKaryawan() {
       setIsNewMode(false)
       setSelectedId(empId)
       await loadAll(empId)
-      setBoxFeedback('identity', 'success', 'Identitas kepegawaian tersimpan.')
+      setBoxFeedback(
+        'identity',
+        'success',
+        'Identitas tersimpan. Sekarang bisa klik Kirim Undangan Auth.'
+      )
     } catch (err) {
       setBoxFeedback('identity', 'error', err?.message || 'Gagal menyimpan identitas.')
     } finally {
       setBoxSaving('identity', false)
+    }
+  }
+
+  async function handleInviteAuthUser() {
+    if (!identity.id) {
+      setBoxFeedback('identity', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    const cleanEmail = String(identity.email || '').trim().toLowerCase()
+    if (!cleanEmail) {
+      setBoxFeedback('identity', 'error', 'Isi alamat Email karyawan dulu lalu simpan identitas.')
+      return
+    }
+
+    setInviting(true)
+    setBoxFeedback('identity', null, null)
+    try {
+      // Pastikan email terbaru tersimpan sebelum mengirim undangan
+      const { error: syncErr } = await sb
+        .from('employees')
+        .update({ email: cleanEmail })
+        .eq('id', identity.id)
+      if (syncErr) throw syncErr
+
+      const { data, error } = await sb.functions.invoke('invite-employee', {
+        body: {
+          employee_id: identity.id,
+          email: cleanEmail,
+          redirect_to: window.location.origin,
+        },
+      })
+      if (error) throw error
+      if (data?.error) throw new Error(data.error)
+
+      await loadAll(identity.id)
+      setBoxFeedback(
+        'identity',
+        'success',
+        data?.already_exists
+          ? `Akun Auth sudah ada, Auth User ID tertaut (${data.auth_user_id}).`
+          : `Undangan Auth terkirim & Auth User ID terisi (${data.auth_user_id}).`
+      )
+    } catch (err) {
+      setBoxFeedback('identity', 'error', err?.message || 'Gagal mengirim undangan Auth.')
+    } finally {
+      setInviting(false)
     }
   }
 
@@ -808,23 +873,53 @@ export default function AdminKaryawan() {
                 <option value="admin">admin</option>
               </select>
             </label>
+            <label style={fieldLabelStyle}>
+              <span>Email Login (untuk Undangan Auth)</span>
+              <input
+                type="email"
+                placeholder="nama@email.com"
+                value={identity.email}
+                onChange={(e) => setIdentity({ ...identity, email: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>Auth User ID (otomatis setelah undangan / UUID Auth)</span>
+              <input
+                type="text"
+                value={identity.auth_user_id}
+                onChange={(e) => setIdentity({ ...identity, auth_user_id: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
           </div>
 
-          <label style={fieldLabelStyle}>
-            <span>Auth User ID (opsional, UUID Supabase Auth)</span>
-            <input
-              type="text"
-              value={identity.auth_user_id}
-              onChange={(e) => setIdentity({ ...identity, auth_user_id: e.target.value })}
-              style={inputStyle}
-            />
-          </label>
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+            }}
+          >
             <BoxFeedback status={feedback.identity} />
-            <button type="submit" disabled={saving.identity} style={saveBtnStyle}>
-              {saving.identity ? 'Menyimpan...' : 'Simpan Identitas'}
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                disabled={!identity.id || inviting}
+                onClick={handleInviteAuthUser}
+                style={{
+                  ...inviteBtnStyle,
+                  opacity: !identity.id || inviting ? 0.6 : 1,
+                }}
+              >
+                {inviting ? 'Mengirim...' : 'Kirim Undangan Auth'}
+              </button>
+              <button type="submit" disabled={saving.identity} style={saveBtnStyle}>
+                {saving.identity ? 'Menyimpan...' : 'Simpan Identitas'}
+              </button>
+            </div>
           </div>
         </form>
 
