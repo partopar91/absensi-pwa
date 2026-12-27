@@ -219,6 +219,13 @@ function parseCsvNumOrNull(v) {
   return Number.isFinite(n) ? n : null
 }
 
+function normalizeHeaderKey(h) {
+  return String(h || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+}
+
 function splitCsvLine(line, delimiter) {
   const out = []
   let cur = ''
@@ -249,18 +256,25 @@ function parseCsvRows(rawText) {
   if (lines.length < 2) return []
 
   const delimiter = lines[0].includes(';') ? ';' : ','
-  const headers = splitCsvLine(lines[0], delimiter).map((h) =>
-    h.toLowerCase().replace(/\s+/g, '_')
-  )
+  const headers = splitCsvLine(lines[0], delimiter).map(normalizeHeaderKey)
 
   return lines.slice(1).map((line, idx) => {
     const vals = splitCsvLine(line, delimiter)
     const row = { _row: idx + 2 }
     headers.forEach((h, i) => {
-      row[h] = vals[i] ?? ''
+      if (h) row[h] = vals[i] ?? ''
     })
     return row
   })
+}
+
+function pickField(row, keys) {
+  for (const k of keys) {
+    if (row[k] !== undefined && String(row[k]).trim() !== '') {
+      return row[k]
+    }
+  }
+  return ''
 }
 
 function formatIdr(v) {
@@ -340,7 +354,7 @@ export default function AdminKaryawan() {
   const bpjsTkCsvRef = useRef(null)
   const loanCsvRef = useRef(null)
 
-  const [importingBox, setImportingBox] = useState('') // '' | 'salary' | 'bpjsKes' | 'bpjsTk' | 'loan'
+  const [importingBox, setImportingBox] = useState('')
   const [importReport, setImportReport] = useState(null)
 
   const [identity, setIdentity] = useState(EMPTY_IDENTITY)
@@ -613,27 +627,30 @@ export default function AdminKaryawan() {
       const errors = []
 
       for (const r of csvRows) {
-        const nipKey = String(r.nip || '').trim().toLowerCase()
-        const emailKey = String(r.email || '').trim().toLowerCase()
+        const nipKey = String(pickField(r, ['nip']) || '').trim().toLowerCase()
+        const emailKey = String(pickField(r, ['email', 'email_login']) || '').trim().toLowerCase()
         const emp = (nipKey && byNip.get(nipKey)) || (emailKey && byEmail.get(emailKey))
 
         if (!emp) {
-          errors.push(`Baris ${r._row}: NIP/Email tidak cocok (${r.nip || r.email || '-'})`)
+          errors.push(`Baris ${r._row}: NIP/Email tidak cocok (${nipKey || emailKey || '-'})`)
           continue
         }
 
         if (boxKey === 'salary') {
           const cur = emp.salary || EMPTY_SALARY
+          const rawHadir = pickField(r, ['tunjangan_hadir', 'tujangan_hadir', 'tunjangan_kehadiran'])
+          const rawMakan = pickField(r, ['makan_transport', 'makan_dan_transport', 'makan_transportasi'])
+
           const payload = {
             employee_id: emp.id,
-            gaji_pokok: parseCsvNumOrNull(r.gaji_pokok) ?? parseNum(cur.gaji_pokok, 0),
+            gaji_pokok: parseCsvNumOrNull(pickField(r, ['gaji_pokok'])) ?? parseNum(cur.gaji_pokok, 0),
             tunjangan_jabatan:
-              parseCsvNumOrNull(r.tunjangan_jabatan) ?? parseNum(cur.tunjangan_jabatan, 0),
+              parseCsvNumOrNull(pickField(r, ['tunjangan_jabatan'])) ?? parseNum(cur.tunjangan_jabatan, 0),
             tunjangan_hadir:
-              parseCsvNumOrNull(r.tunjangan_hadir) ?? parseNum(cur.tunjangan_hadir, 0),
+              parseCsvNumOrNull(rawHadir) ?? parseNum(cur.tunjangan_hadir, 0),
             makan_transport:
-              parseCsvNumOrNull(r.makan_transport) ?? parseNum(cur.makan_transport, 0),
-            pph_21: parseCsvNumOrNull(r.pph_21) ?? parseNum(cur.pph_21, 0),
+              parseCsvNumOrNull(rawMakan) ?? parseNum(cur.makan_transport, 0),
+            pph_21: parseCsvNumOrNull(pickField(r, ['pph_21', 'pph21'])) ?? parseNum(cur.pph_21, 0),
             updated_at: new Date().toISOString(),
           }
           const { error } = await sb
@@ -645,7 +662,7 @@ export default function AdminKaryawan() {
 
         if (boxKey === 'bpjsKes') {
           const cur = emp.bpjsKes || EMPTY_BPJS_KES
-          const nextNo = String(r.no_bpjs_kesehatan || '').trim() || cur.no_bpjs_kesehatan || ''
+          const nextNo = String(pickField(r, ['no_bpjs_kesehatan', 'no_bpjs_kes']) || '').trim() || cur.no_bpjs_kesehatan || ''
           if (!nextNo) {
             errors.push(`Baris ${r._row} (${emp.nama}): No. BPJS Kesehatan kosong`)
             continue
@@ -653,7 +670,7 @@ export default function AdminKaryawan() {
           const payload = {
             employee_id: emp.id,
             no_bpjs_kesehatan: nextNo,
-            premi: parseCsvNumOrNull(r.premi_bpjs_kes ?? r.premi) ?? parseNum(cur.premi, 0),
+            premi: parseCsvNumOrNull(pickField(r, ['premi_bpjs_kes', 'premi'])) ?? parseNum(cur.premi, 0),
             updated_at: new Date().toISOString(),
           }
           const { error } = await sb
@@ -665,7 +682,7 @@ export default function AdminKaryawan() {
 
         if (boxKey === 'bpjsTk') {
           const cur = emp.bpjsTk || EMPTY_BPJS_TK
-          const nextNo = String(r.no_bpjs_tk || '').trim() || cur.no_bpjs_tk || ''
+          const nextNo = String(pickField(r, ['no_bpjs_tk', 'no_bpjs_tenaga_kerja']) || '').trim() || cur.no_bpjs_tk || ''
           if (!nextNo) {
             errors.push(`Baris ${r._row} (${emp.nama}): No. BPJS Tenaga Kerja kosong`)
             continue
@@ -674,18 +691,18 @@ export default function AdminKaryawan() {
             employee_id: emp.id,
             no_bpjs_tk: nextNo,
             potongan_bpjs_pensiun:
-              parseCsvNumOrNull(r.potongan_bpjs_pensiun) ??
+              parseCsvNumOrNull(pickField(r, ['potongan_bpjs_pensiun'])) ??
               parseNum(cur.potongan_bpjs_pensiun, 0),
             potongan_bpjs_tk:
-              parseCsvNumOrNull(r.potongan_bpjs_tk) ?? parseNum(cur.potongan_bpjs_tk, 0),
+              parseCsvNumOrNull(pickField(r, ['potongan_bpjs_tk'])) ?? parseNum(cur.potongan_bpjs_tk, 0),
             subsidi_bpjs_pensiun:
-              parseCsvNumOrNull(r.subsidi_bpjs_pensiun) ??
+              parseCsvNumOrNull(pickField(r, ['subsidi_bpjs_pensiun'])) ??
               parseNum(cur.subsidi_bpjs_pensiun, 0),
             subsidi_bpjs_tk:
-              parseCsvNumOrNull(r.subsidi_bpjs_tk) ?? parseNum(cur.subsidi_bpjs_tk, 0),
+              parseCsvNumOrNull(pickField(r, ['subsidi_bpjs_tk'])) ?? parseNum(cur.subsidi_bpjs_tk, 0),
             bpjs_kematian:
-              parseCsvNumOrNull(r.bpjs_kematian) ?? parseNum(cur.bpjs_kematian, 0),
-            bpjs_jkk: parseCsvNumOrNull(r.bpjs_jkk) ?? parseNum(cur.bpjs_jkk, 0),
+              parseCsvNumOrNull(pickField(r, ['bpjs_kematian'])) ?? parseNum(cur.bpjs_kematian, 0),
+            bpjs_jkk: parseCsvNumOrNull(pickField(r, ['bpjs_jkk'])) ?? parseNum(cur.bpjs_jkk, 0),
             updated_at: new Date().toISOString(),
           }
           const { error } = await sb
@@ -700,10 +717,10 @@ export default function AdminKaryawan() {
           const payload = {
             employee_id: emp.id,
             saldo_pinjaman:
-              parseCsvNumOrNull(r.saldo_pinjaman) ?? parseNum(cur.saldo_pinjaman, 0),
-            angsuran: parseCsvNumOrNull(r.angsuran) ?? parseNum(cur.angsuran, 0),
-            status: String(r.status || '').trim() || cur.status || 'aktif',
-            keterangan: String(r.keterangan || '').trim() || cur.keterangan || null,
+              parseCsvNumOrNull(pickField(r, ['saldo_pinjaman'])) ?? parseNum(cur.saldo_pinjaman, 0),
+            angsuran: parseCsvNumOrNull(pickField(r, ['angsuran', 'angsuran_bulan'])) ?? parseNum(cur.angsuran, 0),
+            status: String(pickField(r, ['status']) || '').trim() || cur.status || 'aktif',
+            keterangan: String(pickField(r, ['keterangan']) || '').trim() || cur.keterangan || null,
             updated_at: new Date().toISOString(),
           }
           const { error } = cur.id
