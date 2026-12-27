@@ -703,15 +703,28 @@ export default function AdminKaryawan() {
               parseCsvNumOrNull(pickField(r, ['potongan_bpjs_pensiun'])) ??
               parseNum(cur.potongan_bpjs_pensiun, 0),
             potongan_bpjs_tk:
-              parseCsvNumOrNull(pickField(r, ['potongan_bpjs_tk'])) ?? parseNum(cur.potongan_bpjs_tk, 0),
+              parseCsvNumOrNull(
+                pickField(r, [
+                  'potongan_bpjs_tk',
+                  'potongan_bpjs_tenaga_kerja',
+                  'potongan_bpks_tenaga_kerja',
+                ])
+              ) ?? parseNum(cur.potongan_bpjs_tk, 0),
             subsidi_bpjs_pensiun:
               parseCsvNumOrNull(pickField(r, ['subsidi_bpjs_pensiun'])) ??
               parseNum(cur.subsidi_bpjs_pensiun, 0),
             subsidi_bpjs_tk:
-              parseCsvNumOrNull(pickField(r, ['subsidi_bpjs_tk'])) ?? parseNum(cur.subsidi_bpjs_tk, 0),
+              parseCsvNumOrNull(
+                pickField(r, ['subsidi_bpjs_tk', 'subsidi_bpjs_tenaga_kerja'])
+              ) ?? parseNum(cur.subsidi_bpjs_tk, 0),
             bpjs_kematian:
-              parseCsvNumOrNull(pickField(r, ['bpjs_kematian'])) ?? parseNum(cur.bpjs_kematian, 0),
-            bpjs_jkk: parseCsvNumOrNull(pickField(r, ['bpjs_jkk'])) ?? parseNum(cur.bpjs_jkk, 0),
+              parseCsvNumOrNull(
+                pickField(r, ['bpjs_kematian', 'subsidi_bpjs_kematian'])
+              ) ?? parseNum(cur.bpjs_kematian, 0),
+            bpjs_jkk:
+              parseCsvNumOrNull(
+                pickField(r, ['bpjs_jkk', 'subsidi_bpjs_jkk'])
+              ) ?? parseNum(cur.bpjs_jkk, 0),
             updated_at: new Date().toISOString(),
           }
           const { error } = await sb
