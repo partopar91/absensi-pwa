@@ -6,6 +6,7 @@ import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { sb } from '../supabase'
 import { kirimAbsen } from '../utils/absenClient'
+import GantiPasswordCard from '../components/GantiPasswordCard'
 
 // --- STYLE FORM & TEMA WARNA PDF ---
 const fieldStyle = {
@@ -1065,7 +1066,6 @@ export default function Absen() {
         if (isFieldOut && !isApprovedFieldOut) potonganAbsensi += 5000
       }
 
-      // Komponen gaji, subsidi (termasuk BPJS Kematian & JKK), & potongan netto
       const premiBpjsKes = Number(bpjsKes?.premi ?? 0)
 
       const gajiPokok = Number(salaryData?.gaji_pokok ?? 0)
@@ -1108,7 +1108,6 @@ export default function Absen() {
       const pageW = doc.internal.pageSize.getWidth()
       const margin = 14
 
-      // --- HEADER PERUSAHAAN SLIP GAJI ---
       doc.setFillColor(14, 165, 233)
       doc.circle(margin + 9, 22, 9, 'F')
       doc.setFillColor(255, 255, 255)
@@ -1133,7 +1132,6 @@ export default function Absen() {
       doc.setLineWidth(1)
       doc.line(margin, 35, pageW - margin, 35)
 
-      // --- KOTAK IDENTITAS PEGAWAI (4 baris x 2 kolom) ---
       const infoTop = 40.5
       const infoH = 27
       doc.setFillColor(241, 245, 249)
@@ -1192,7 +1190,6 @@ export default function Absen() {
         doc.text(String(val), rightValX, y)
       })
 
-      // --- 3 KARTU RINGKASAN SLIP GAJI ---
       const gap = 4.5
       const colW = (pageW - margin * 2 - gap * 2) / 3
       const cardTop = 72.5
@@ -1335,7 +1332,6 @@ export default function Absen() {
         [226, 232, 240]
       )
 
-      // --- BANNER TAKE HOME PAY & FOOTER SLIP GAJI ---
       const bannerY = cardTop + cardH + 5.5
       const bannerW = pageW - margin * 2
       const bannerH = 20
@@ -1991,6 +1987,14 @@ export default function Absen() {
     darkBg: 'rgba(12, 74, 110, 0.24)',
   })
 
+  const passwordCardStyle = cardSurfaceStyle({
+    isDark,
+    lightBorder: '#cbd5e1',
+    lightBg: '#f8fafc',
+    darkBorder: '#475569',
+    darkBg: 'rgba(30, 41, 59, 0.45)',
+  })
+
   const inBtn = bevelButtonStyle({
     isDark,
     disabled: inDisabled,
@@ -2581,6 +2585,18 @@ export default function Absen() {
           </div>
         </div>
       </div>
+
+      {/* KARTU GANTI PASSWORD AKUN */}
+      {emp && (
+        <div style={passwordCardStyle}>
+          <GantiPasswordCard
+            onSuccess={() => {
+              setErrorMsg('')
+              setStatusMsg('Password akun berhasil diperbarui.')
+            }}
+          />
+        </div>
+      )}
     </div>
   )
 }
