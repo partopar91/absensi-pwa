@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import AdminNav from '../components/AdminNav'
 import { sb } from '../supabase'
 
@@ -213,6 +213,56 @@ function parseNum(v, fallback = 0) {
   return Number.isFinite(n) ? n : fallback
 }
 
+function parseCsvNumOrNull(v) {
+  if (v === null || v === undefined || String(v).trim() === '') return null
+  const n = parseNum(v, NaN)
+  return Number.isFinite(n) ? n : null
+}
+
+function splitCsvLine(line, delimiter) {
+  const out = []
+  let cur = ''
+  let inQuotes = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"'
+        i++
+      } else {
+        inQuotes = !inQuotes
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      out.push(cur.trim())
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  out.push(cur.trim())
+  return out
+}
+
+function parseCsvRows(rawText) {
+  const clean = String(rawText || '').replace(/^\uFEFF/, '')
+  const lines = clean.split(/\r?\n/).filter((l) => l.trim() !== '')
+  if (lines.length < 2) return []
+
+  const delimiter = lines[0].includes(';') ? ';' : ','
+  const headers = splitCsvLine(lines[0], delimiter).map((h) =>
+    h.toLowerCase().replace(/\s+/g, '_')
+  )
+
+  return lines.slice(1).map((line, idx) => {
+    const vals = splitCsvLine(line, delimiter)
+    const row = { _row: idx + 2 }
+    headers.forEach((h, i) => {
+      row[h] = vals[i] ?? ''
+    })
+    return row
+  })
+}
+
 function formatIdr(v) {
   const n = parseNum(v, 0)
   return new Intl.NumberFormat('id-ID', {
@@ -284,6 +334,14 @@ export default function AdminKaryawan() {
   const [searchName, setSearchName] = useState('')
   const [isNewMode, setIsNewMode] = useState(false)
   const [pressedBtn, setPressedBtn] = useState('')
+
+  const salaryCsvRef = useRef(null)
+  const bpjsKesCsvRef = useRef(null)
+  const bpjsTkCsvRef = useRef(null)
+  const loanCsvRef = useRef(null)
+
+  const [importingBox, setImportingBox] = useState('') // '' | 'salary' | 'bpjsKes' | 'bpjsTk' | 'loan'
+  const [importReport, setImportReport] = useState(null)
 
   const [identity, setIdentity] = useState(EMPTY_IDENTITY)
   const [authForm, setAuthForm] = useState(EMPTY_AUTH_FORM)
@@ -523,6 +581,155 @@ export default function AdminKaryawan() {
   const hasEmail = Boolean(String(identity.email || '').trim())
   const alreadyLinkedAuth = Boolean(lockedAuthUserId || identity.auth_user_id)
   const inviteDisabled = isNewMode || !identity.id || !hasEmail || alreadyLinkedAuth || inviting
+
+  async function handleImportBoxCsv(boxKey, file) {
+    setImportingBox(boxKey)
+    setImportReport(null)
+    setBoxFeedback(boxKey, null, null)
+
+    const boxLabelMap = {
+      salary: 'Gaji',
+      bpjsKes: 'BPJS Kes',
+      bpjsTk: 'BPJS TK',
+      loan: 'Pinjaman',
+    }
+    const label = boxLabelMap[boxKey] || boxKey
+
+    try {
+      const text = await file.text()
+      const csvRows = parseCsvRows(text)
+      if (!csvRows.length) {
+        throw new Error('File CSV kosong atau tidak memiliki baris data.')
+      }
+
+      const byNip = new Map()
+      const byEmail = new Map()
+      for (const r of rows) {
+        if (r.nip) byNip.set(String(r.nip).trim().toLowerCase(), r)
+        if (r.email) byEmail.set(String(r.email).trim().toLowerCase(), r)
+      }
+
+      let okCount = 0
+      const errors = []
+
+      for (const r of csvRows) {
+        const nipKey = String(r.nip || '').trim().toLowerCase()
+        const emailKey = String(r.email || '').trim().toLowerCase()
+        const emp = (nipKey && byNip.get(nipKey)) || (emailKey && byEmail.get(emailKey))
+
+        if (!emp) {
+          errors.push(`Baris ${r._row}: NIP/Email tidak cocok (${r.nip || r.email || '-'})`)
+          continue
+        }
+
+        if (boxKey === 'salary') {
+          const cur = emp.salary || EMPTY_SALARY
+          const payload = {
+            employee_id: emp.id,
+            gaji_pokok: parseCsvNumOrNull(r.gaji_pokok) ?? parseNum(cur.gaji_pokok, 0),
+            tunjangan_jabatan:
+              parseCsvNumOrNull(r.tunjangan_jabatan) ?? parseNum(cur.tunjangan_jabatan, 0),
+            tunjangan_hadir:
+              parseCsvNumOrNull(r.tunjangan_hadir) ?? parseNum(cur.tunjangan_hadir, 0),
+            makan_transport:
+              parseCsvNumOrNull(r.makan_transport) ?? parseNum(cur.makan_transport, 0),
+            pph_21: parseCsvNumOrNull(r.pph_21) ?? parseNum(cur.pph_21, 0),
+            updated_at: new Date().toISOString(),
+          }
+          const { error } = await sb
+            .from('employee_salaries')
+            .upsert(payload, { onConflict: 'employee_id' })
+          if (error) errors.push(`Baris ${r._row} (${emp.nama}): ${error.message}`)
+          else okCount++
+        }
+
+        if (boxKey === 'bpjsKes') {
+          const cur = emp.bpjsKes || EMPTY_BPJS_KES
+          const nextNo = String(r.no_bpjs_kesehatan || '').trim() || cur.no_bpjs_kesehatan || ''
+          if (!nextNo) {
+            errors.push(`Baris ${r._row} (${emp.nama}): No. BPJS Kesehatan kosong`)
+            continue
+          }
+          const payload = {
+            employee_id: emp.id,
+            no_bpjs_kesehatan: nextNo,
+            premi: parseCsvNumOrNull(r.premi_bpjs_kes ?? r.premi) ?? parseNum(cur.premi, 0),
+            updated_at: new Date().toISOString(),
+          }
+          const { error } = await sb
+            .from('employee_bpjs_kesehatan')
+            .upsert(payload, { onConflict: 'employee_id' })
+          if (error) errors.push(`Baris ${r._row} (${emp.nama}): ${error.message}`)
+          else okCount++
+        }
+
+        if (boxKey === 'bpjsTk') {
+          const cur = emp.bpjsTk || EMPTY_BPJS_TK
+          const nextNo = String(r.no_bpjs_tk || '').trim() || cur.no_bpjs_tk || ''
+          if (!nextNo) {
+            errors.push(`Baris ${r._row} (${emp.nama}): No. BPJS Tenaga Kerja kosong`)
+            continue
+          }
+          const payload = {
+            employee_id: emp.id,
+            no_bpjs_tk: nextNo,
+            potongan_bpjs_pensiun:
+              parseCsvNumOrNull(r.potongan_bpjs_pensiun) ??
+              parseNum(cur.potongan_bpjs_pensiun, 0),
+            potongan_bpjs_tk:
+              parseCsvNumOrNull(r.potongan_bpjs_tk) ?? parseNum(cur.potongan_bpjs_tk, 0),
+            subsidi_bpjs_pensiun:
+              parseCsvNumOrNull(r.subsidi_bpjs_pensiun) ??
+              parseNum(cur.subsidi_bpjs_pensiun, 0),
+            subsidi_bpjs_tk:
+              parseCsvNumOrNull(r.subsidi_bpjs_tk) ?? parseNum(cur.subsidi_bpjs_tk, 0),
+            bpjs_kematian:
+              parseCsvNumOrNull(r.bpjs_kematian) ?? parseNum(cur.bpjs_kematian, 0),
+            bpjs_jkk: parseCsvNumOrNull(r.bpjs_jkk) ?? parseNum(cur.bpjs_jkk, 0),
+            updated_at: new Date().toISOString(),
+          }
+          const { error } = await sb
+            .from('employee_bpjs_tk')
+            .upsert(payload, { onConflict: 'employee_id' })
+          if (error) errors.push(`Baris ${r._row} (${emp.nama}): ${error.message}`)
+          else okCount++
+        }
+
+        if (boxKey === 'loan') {
+          const cur = emp.loan || EMPTY_LOAN
+          const payload = {
+            employee_id: emp.id,
+            saldo_pinjaman:
+              parseCsvNumOrNull(r.saldo_pinjaman) ?? parseNum(cur.saldo_pinjaman, 0),
+            angsuran: parseCsvNumOrNull(r.angsuran) ?? parseNum(cur.angsuran, 0),
+            status: String(r.status || '').trim() || cur.status || 'aktif',
+            keterangan: String(r.keterangan || '').trim() || cur.keterangan || null,
+            updated_at: new Date().toISOString(),
+          }
+          const { error } = cur.id
+            ? await sb
+                .from('employee_loans')
+                .update(payload)
+                .eq('id', cur.id)
+                .eq('employee_id', emp.id)
+            : await sb.from('employee_loans').insert(payload)
+          if (error) errors.push(`Baris ${r._row} (${emp.nama}): ${error.message}`)
+          else okCount++
+        }
+      }
+
+      const summary = `Import ${label}: ${okCount} berhasil, ${errors.length} gagal.`
+      setImportReport({ ok: errors.length === 0, summary, errors })
+      setBoxFeedback(boxKey, errors.length === 0 ? 'success' : 'error', summary)
+      await loadAll(identity.id || '')
+    } catch (err) {
+      const msg = err?.message || `Gagal mengimpor CSV ${label}.`
+      setImportReport({ ok: false, summary: msg, errors: [] })
+      setBoxFeedback(boxKey, 'error', msg)
+    } finally {
+      setImportingBox('')
+    }
+  }
 
   async function handleCreateAuthUser(e) {
     e.preventDefault()
@@ -907,11 +1114,23 @@ export default function AdminKaryawan() {
     }
   }
 
+  const anyBusy = Boolean(importingBox)
+
   const primaryBevel = (key, disabled = false) =>
     bevelButtonStyle({
       bg: '#0284C7',
       border: '#0369A1',
       color: '#FFFFFF',
+      lip: '#075985',
+      pressed: pressedBtn === key,
+      disabled,
+    })
+
+  const importBevel = (key, disabled = false) =>
+    bevelButtonStyle({
+      bg: '#F0F9FF',
+      border: '#0284C7',
+      color: '#0369A1',
       lip: '#075985',
       pressed: pressedBtn === key,
       disabled,
@@ -975,6 +1194,29 @@ export default function AdminKaryawan() {
 
       {loading && <p style={{ margin: '6px 0' }}>Memuat data...</p>}
       {globalErr && <p style={{ margin: '6px 0', color: '#991B1B', fontWeight: 600 }}>{globalErr}</p>}
+
+      {importReport && (
+        <div
+          style={{
+            marginBottom: 10,
+            padding: '9px 12px',
+            borderRadius: 8,
+            border: `1px solid ${importReport.ok ? '#86EFAC' : '#FCA5A5'}`,
+            backgroundColor: importReport.ok ? '#F0FDF4' : '#FEF2F2',
+            color: importReport.ok ? '#166534' : '#991B1B',
+            fontSize: 12.5,
+          }}
+        >
+          <div style={{ fontWeight: 700 }}>{importReport.summary}</div>
+          {importReport.errors?.length > 0 && (
+            <ul style={{ margin: '4px 0 0 18px' }}>
+              {importReport.errors.slice(0, 8).map((msg, i) => (
+                <li key={i}>{msg}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
 
       {/* Panel Filter 2x2 */}
       <section style={{ ...filterCardStyle, marginBottom: 10 }}>
@@ -1343,16 +1585,38 @@ export default function AdminKaryawan() {
             />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <BoxFeedback status={feedback.salary} />
-            <button
-              type="submit"
-              disabled={saving.salary}
-              {...pressHandlers('saveSalary')}
-              style={primaryBevel('saveSalary', saving.salary)}
-            >
-              {saving.salary ? 'Menyimpan...' : 'Simpan Gaji & Potongan'}
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="submit"
+                disabled={saving.salary || anyBusy}
+                {...pressHandlers('saveSalary')}
+                style={primaryBevel('saveSalary', saving.salary || anyBusy)}
+              >
+                {saving.salary ? 'Menyimpan...' : 'Simpan Gaji & Potongan'}
+              </button>
+              <button
+                type="button"
+                disabled={saving.salary || anyBusy}
+                onClick={() => salaryCsvRef.current?.click()}
+                {...pressHandlers('importSalary')}
+                style={importBevel('importSalary', saving.salary || anyBusy)}
+              >
+                {importingBox === 'salary' ? 'Mengimpor...' : 'Import Gaji'}
+              </button>
+              <input
+                ref={salaryCsvRef}
+                type="file"
+                accept=".csv,text/csv"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) handleImportBoxCsv('salary', file)
+                }}
+              />
+            </div>
           </div>
         </form>
 
@@ -1380,16 +1644,38 @@ export default function AdminKaryawan() {
             />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <BoxFeedback status={feedback.bpjsKes} />
-            <button
-              type="submit"
-              disabled={saving.bpjsKes}
-              {...pressHandlers('saveBpjsKes')}
-              style={primaryBevel('saveBpjsKes', saving.bpjsKes)}
-            >
-              {saving.bpjsKes ? 'Menyimpan...' : 'Simpan BPJS Kesehatan'}
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="submit"
+                disabled={saving.bpjsKes || anyBusy}
+                {...pressHandlers('saveBpjsKes')}
+                style={primaryBevel('saveBpjsKes', saving.bpjsKes || anyBusy)}
+              >
+                {saving.bpjsKes ? 'Menyimpan...' : 'Simpan BPJS Kesehatan'}
+              </button>
+              <button
+                type="button"
+                disabled={saving.bpjsKes || anyBusy}
+                onClick={() => bpjsKesCsvRef.current?.click()}
+                {...pressHandlers('importBpjsKes')}
+                style={importBevel('importBpjsKes', saving.bpjsKes || anyBusy)}
+              >
+                {importingBox === 'bpjsKes' ? 'Mengimpor...' : 'Import BPJS Kes'}
+              </button>
+              <input
+                ref={bpjsKesCsvRef}
+                type="file"
+                accept=".csv,text/csv"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) handleImportBoxCsv('bpjsKes', file)
+                }}
+              />
+            </div>
           </div>
         </form>
 
@@ -1450,16 +1736,38 @@ export default function AdminKaryawan() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <BoxFeedback status={feedback.bpjsTk} />
-            <button
-              type="submit"
-              disabled={saving.bpjsTk}
-              {...pressHandlers('saveBpjsTk')}
-              style={primaryBevel('saveBpjsTk', saving.bpjsTk)}
-            >
-              {saving.bpjsTk ? 'Menyimpan...' : 'Simpan BPJS Tenaga Kerja'}
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="submit"
+                disabled={saving.bpjsTk || anyBusy}
+                {...pressHandlers('saveBpjsTk')}
+                style={primaryBevel('saveBpjsTk', saving.bpjsTk || anyBusy)}
+              >
+                {saving.bpjsTk ? 'Menyimpan...' : 'Simpan BPJS Tenaga Kerja'}
+              </button>
+              <button
+                type="button"
+                disabled={saving.bpjsTk || anyBusy}
+                onClick={() => bpjsTkCsvRef.current?.click()}
+                {...pressHandlers('importBpjsTk')}
+                style={importBevel('importBpjsTk', saving.bpjsTk || anyBusy)}
+              >
+                {importingBox === 'bpjsTk' ? 'Mengimpor...' : 'Import BPJS TK'}
+              </button>
+              <input
+                ref={bpjsTkCsvRef}
+                type="file"
+                accept=".csv,text/csv"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) handleImportBoxCsv('bpjsTk', file)
+                }}
+              />
+            </div>
           </div>
         </form>
 
@@ -1480,16 +1788,38 @@ export default function AdminKaryawan() {
             />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <BoxFeedback status={feedback.loan} />
-            <button
-              type="submit"
-              disabled={saving.loan}
-              {...pressHandlers('saveLoan')}
-              style={primaryBevel('saveLoan', saving.loan)}
-            >
-              {saving.loan ? 'Menyimpan...' : 'Simpan Pinjaman'}
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="submit"
+                disabled={saving.loan || anyBusy}
+                {...pressHandlers('saveLoan')}
+                style={primaryBevel('saveLoan', saving.loan || anyBusy)}
+              >
+                {saving.loan ? 'Menyimpan...' : 'Simpan Pinjaman'}
+              </button>
+              <button
+                type="button"
+                disabled={saving.loan || anyBusy}
+                onClick={() => loanCsvRef.current?.click()}
+                {...pressHandlers('importLoan')}
+                style={importBevel('importLoan', saving.loan || anyBusy)}
+              >
+                {importingBox === 'loan' ? 'Mengimpor...' : 'Import Pinjaman'}
+              </button>
+              <input
+                ref={loanCsvRef}
+                type="file"
+                accept=".csv,text/csv"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) handleImportBoxCsv('loan', file)
+                }}
+              />
+            </div>
           </div>
         </form>
       </div>
