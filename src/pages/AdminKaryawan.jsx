@@ -662,7 +662,10 @@ export default function AdminKaryawan() {
 
         if (boxKey === 'bpjsKes') {
           const cur = emp.bpjsKes || EMPTY_BPJS_KES
-          const nextNo = String(pickField(r, ['no_bpjs_kesehatan', 'no_bpjs_kes']) || '').trim() || cur.no_bpjs_kesehatan || ''
+          const nextNo =
+            String(pickField(r, ['no_bpjs_kesehatan', 'no_bpjs_kes']) || '').trim() ||
+            cur.no_bpjs_kesehatan ||
+            ''
           if (!nextNo) {
             errors.push(`Baris ${r._row} (${emp.nama}): No. BPJS Kesehatan kosong`)
             continue
@@ -670,7 +673,10 @@ export default function AdminKaryawan() {
           const payload = {
             employee_id: emp.id,
             no_bpjs_kesehatan: nextNo,
-            premi: parseCsvNumOrNull(pickField(r, ['premi_bpjs_kes', 'premi'])) ?? parseNum(cur.premi, 0),
+            premi:
+              parseCsvNumOrNull(
+                pickField(r, ['premi_bpjs_kesehatan', 'premi_bpjs_kes', 'premi'])
+              ) ?? parseNum(cur.premi, 0),
             updated_at: new Date().toISOString(),
           }
           const { error } = await sb
@@ -682,7 +688,10 @@ export default function AdminKaryawan() {
 
         if (boxKey === 'bpjsTk') {
           const cur = emp.bpjsTk || EMPTY_BPJS_TK
-          const nextNo = String(pickField(r, ['no_bpjs_tk', 'no_bpjs_tenaga_kerja']) || '').trim() || cur.no_bpjs_tk || ''
+          const nextNo =
+            String(pickField(r, ['no_bpjs_tk', 'no_bpjs_tenaga_kerja']) || '').trim() ||
+            cur.no_bpjs_tk ||
+            ''
           if (!nextNo) {
             errors.push(`Baris ${r._row} (${emp.nama}): No. BPJS Tenaga Kerja kosong`)
             continue
