@@ -492,6 +492,32 @@ export default function AdminKaryawan() {
     )
   }
 
+  function cancelNewEmployee() {
+    setIsNewMode(false)
+    setGlobalErr('')
+    setCopiedUuid(false)
+    setAuthForm({ ...EMPTY_AUTH_FORM })
+    clearAllFeedback()
+
+    const target =
+      rows.find((r) => r.id === selectedId) ||
+      filteredRows[0] ||
+      rows[0]
+
+    if (target) {
+      applyEmployeeToForms(target)
+    } else {
+      setSelectedId('')
+      setLockedAuthUserId('')
+      setLockedEmail('')
+      setIdentity({ ...EMPTY_IDENTITY })
+      setSalary({ ...EMPTY_SALARY })
+      setBpjsKes({ ...EMPTY_BPJS_KES })
+      setBpjsTk({ ...EMPTY_BPJS_TK })
+      setLoan({ ...EMPTY_LOAN })
+    }
+  }
+
   const isAuthIdLocked = Boolean(lockedAuthUserId)
   const isEmailLocked = !isNewMode && Boolean(identity.id) && Boolean(lockedEmail)
   const hasEmail = Boolean(String(identity.email || '').trim())
@@ -906,23 +932,45 @@ export default function AdminKaryawan() {
         }}
       >
         <h2 style={{ margin: 0, fontSize: 20 }}>Manajemen Karyawan</h2>
-        <button
-          type="button"
-          onClick={startNewEmployee}
-          {...pressHandlers('newEmployee')}
-          style={bevelButtonStyle({
-            bg: '#0284C7',
-            border: '#0369A1',
-            color: '#FFFFFF',
-            lip: '#075985',
-            pressed: pressedBtn === 'newEmployee',
-            padding: '7px 14px',
-            fontSize: 13,
-            borderRadius: 8,
-          })}
-        >
-          + Tambah Karyawan Baru
-        </button>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={startNewEmployee}
+            {...pressHandlers('newEmployee')}
+            style={bevelButtonStyle({
+              bg: '#0284C7',
+              border: '#0369A1',
+              color: '#FFFFFF',
+              lip: '#075985',
+              pressed: pressedBtn === 'newEmployee',
+              padding: '7px 14px',
+              fontSize: 13,
+              borderRadius: 8,
+            })}
+          >
+            + Tambah Karyawan Baru
+          </button>
+
+          {isNewMode && (
+            <button
+              type="button"
+              onClick={cancelNewEmployee}
+              {...pressHandlers('cancelNewEmployee')}
+              style={bevelButtonStyle({
+                bg: '#FFFFFF',
+                border: '#64748B',
+                color: '#0F172A',
+                lip: '#94A3B8',
+                pressed: pressedBtn === 'cancelNewEmployee',
+                padding: '7px 14px',
+                fontSize: 13,
+                borderRadius: 8,
+              })}
+            >
+              Batal
+            </button>
+          )}
+        </div>
       </div>
 
       {loading && <p style={{ margin: '6px 0' }}>Memuat data...</p>}
