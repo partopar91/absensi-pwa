@@ -140,6 +140,8 @@ function getPhotoPathsFromRow(row) {
     'photo_out',
     'foto_masuk',
     'foto_pulang',
+    'foto_masuk_path',
+    'foto_pulang_path',
     'bukti_url',
     'file_path',
   ]) {
@@ -147,6 +149,29 @@ function getPhotoPathsFromRow(row) {
     if (typeof v === 'string' && v.trim()) paths.push(v.trim())
   }
   return paths
+}
+
+function extractEpochMsFromFilename(path) {
+  const base = String(path || '').split('/').pop() || ''
+  const match = base.match(/^(\d{13}|\d{10})/)
+  if (!match) return null
+  const num = Number(match[1])
+  return match[1].length === 10 ? num * 1000 : num
+}
+
+function isPathInYearMonth(path, updatedAt, ym) {
+  const [y, m] = ym.split('-').map(Number)
+  const startMs = new Date(Date.UTC(y, m - 1, 1, 0, 0, 0)).getTime()
+  const endMs = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999)).getTime()
+
+  const fileMs = extractEpochMsFromFilename(path)
+  if (fileMs) return fileMs >= startMs && fileMs <= endMs
+
+  if (updatedAt) {
+    const updMs = Date.parse(updatedAt)
+    if (!Number.isNaN(updMs)) return updMs >= startMs && updMs <= endMs
+  }
+  return false
 }
 
 async function listBucketFilesRecursive(bucket, prefix = '') {
@@ -507,12 +532,14 @@ export default function AdminPengaturan() {
       ...(await listBucketFilesRecursive('Bukti')),
     ]
 
-    return allFiles.filter((f) => {
+    const targets = allFiles.filter((f) => {
       if (colPaths.has(f.path)) return true
       const folderEmp = f.path.split('/')[0]
-      const inMonthByDate = String(f.updated_at || '').startsWith(backupYm)
-      return empIds.has(folderEmp) && inMonthByDate
+      const inEmp = empIds.size === 0 ? true : empIds.has(folderEmp)
+      return inEmp && isPathInYearMonth(f.path, f.updated_at, backupYm)
     })
+
+    return { rows, allFiles, targets }
   }
 
   async function handleDownloadAttendanceCsv() {
@@ -546,7 +573,9 @@ export default function AdminPengaturan() {
       const a = document.createElement('a')
       a.href = url
       a.download = `attendance_${backupYm}.csv`
+      document.body.appendChild(a)
       a.click()
+      a.remove()
       URL.revokeObjectURL(url)
       setMsg(`CSV absensi ${backupYm} (${rows.length} baris) berhasil diunduh.`)
     } catch (err) {
@@ -561,25 +590,51 @@ export default function AdminPengaturan() {
     setErrMsg('')
     setMsg('')
     try {
-      const targets = await collectMonthStorageTargets()
+      const { rows, allFiles, targets } = await collectMonthStorageTargets()
+      if (!allFiles.length) {
+        setErrMsg(
+          'Bucket Storage (selfies / Bukti) kosong atau tidak bisa di-list (cek policy SELECT).'
+        )
+        return
+      }
       if (!targets.length) {
-        setErrMsg(`Tidak ada foto Storage terdeteksi untuk ${backupYm}.`)
+        setErrMsg(
+          `Tidak ada foto cocok untuk ${backupYm} (attendance: ${rows.length} baris, total file bucket: ${allFiles.length}).`
+        )
         return
       }
 
       let downloaded = 0
+      let firstErr = ''
       for (const f of targets) {
         const { data: blob, error } = await sb.storage.from(f.bucket).download(f.path)
-        if (error || !blob) continue
+        if (error || !blob) {
+          if (!firstErr) {
+            firstErr = `${f.bucket}/${f.path}: ${error?.message || 'blob kosong'}`
+          }
+          continue
+        }
         const url = URL.createObjectURL(blob)
         const a = document.createElement('a')
         a.href = url
         a.download = `${f.bucket}_${f.path.replace(/\//g, '_')}`
+        document.body.appendChild(a)
         a.click()
+        a.remove()
         URL.revokeObjectURL(url)
         downloaded += 1
+        await new Promise((r) => setTimeout(r, 180))
       }
-      setMsg(`Mengunduh ${downloaded} dari ${targets.length} file foto Storage untuk ${backupYm}.`)
+
+      if (downloaded === 0) {
+        setErrMsg(`Gagal mengunduh foto (${firstErr || 'diblokir browser/RLS'}).`)
+      } else {
+        setMsg(
+          `Berhasil mengunduh ${downloaded}/${targets.length} foto untuk ${backupYm}.${
+            firstErr ? ` Error pertama: ${firstErr}` : ''
+          }`
+        )
+      }
     } catch (err) {
       setErrMsg(err?.message || 'Gagal download foto Storage.')
     } finally {
@@ -596,14 +651,17 @@ export default function AdminPengaturan() {
     setErrMsg('')
     setMsg('')
     try {
-      const { error } = await sb
+      const { data: deletedRows, error } = await sb
         .from('attendance')
         .delete()
         .gte('tanggal', backupStart)
         .lte('tanggal', backupEnd)
+        .select('id')
       if (error) throw error
       setBackupConfirm('')
-      setMsg(`Data absensi ${backupYm} berhasil dihapus.`)
+      setMsg(
+        `Data absensi ${backupYm} terhapus: ${deletedRows?.length || 0} baris.`
+      )
     } catch (err) {
       setErrMsg(err?.message || 'Gagal menghapus data absensi.')
     } finally {
@@ -620,22 +678,32 @@ export default function AdminPengaturan() {
     setErrMsg('')
     setMsg('')
     try {
-      const targets = await collectMonthStorageTargets()
+      const { targets } = await collectMonthStorageTargets()
       const byBucket = { selfies: [], Bukti: [] }
       for (const f of targets) {
         if (byBucket[f.bucket]) byBucket[f.bucket].push(f.path)
       }
 
       let deletedCount = 0
+      const errors = []
       for (const [bucket, paths] of Object.entries(byBucket)) {
         if (!paths.length) continue
         const { error } = await sb.storage.from(bucket).remove(paths)
-        if (error) throw error
+        if (error) {
+          errors.push(`${bucket}: ${error.message}`)
+          continue
+        }
         deletedCount += paths.length
       }
 
       setBackupConfirm('')
-      setMsg(`Menghapus ${deletedCount} file foto Storage untuk ${backupYm}.`)
+      if (errors.length) {
+        setErrMsg(
+          `Terhapus ${deletedCount} file, namun ada error: ${errors.join(' | ')}`
+        )
+      } else {
+        setMsg(`Menghapus ${deletedCount} file foto Storage untuk ${backupYm}.`)
+      }
     } catch (err) {
       setErrMsg(err?.message || 'Gagal menghapus foto Storage.')
     } finally {
@@ -700,9 +768,18 @@ export default function AdminPengaturan() {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         {/* KOTAK 1: Jam Kerja Normal + Jam Kerja Bulan Puasa */}
         <div style={{ ...cardStyle, display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <form onSubmit={handleSaveNormal} style={{ ...normalBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <form
+            onSubmit={handleSaveNormal}
+            style={{ ...normalBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}
+          >
             <h3 style={{ margin: 0, textAlign: 'center' }}>Jam Kerja &amp; Toleransi (WIB)</h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                gap: 12,
+              }}
+            >
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
                 <span>Jam Masuk</span>
                 <input
@@ -717,7 +794,9 @@ export default function AdminPengaturan() {
                 <input
                   type="time"
                   value={settingsForm.late_after}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, late_after: e.target.value })}
+                  onChange={(e) =>
+                    setSettingsForm({ ...settingsForm, late_after: e.target.value })
+                  }
                   style={inputStyle}
                 />
               </label>
@@ -726,7 +805,9 @@ export default function AdminPengaturan() {
                 <input
                   type="time"
                   value={settingsForm.out_from}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, out_from: e.target.value })}
+                  onChange={(e) =>
+                    setSettingsForm({ ...settingsForm, out_from: e.target.value })
+                  }
                   style={inputStyle}
                 />
               </label>
@@ -735,7 +816,9 @@ export default function AdminPengaturan() {
                 <input
                   type="number"
                   value={settingsForm.radius_m}
-                  onChange={(e) => setSettingsForm({ ...settingsForm, radius_m: e.target.value })}
+                  onChange={(e) =>
+                    setSettingsForm({ ...settingsForm, radius_m: e.target.value })
+                  }
                   style={inputStyle}
                 />
               </label>
@@ -750,10 +833,21 @@ export default function AdminPengaturan() {
             </button>
           </form>
 
-          <form onSubmit={handleSavePuasa} style={{ ...puasaBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <h3 style={{ margin: 0, textAlign: 'center' }}>Jam Kerja &amp; Toleransi (WIB) Bulan Puasa</h3>
+          <form
+            onSubmit={handleSavePuasa}
+            style={{ ...puasaBoxStyle, display: 'flex', flexDirection: 'column', gap: 12 }}
+          >
+            <h3 style={{ margin: 0, textAlign: 'center' }}>
+              Jam Kerja &amp; Toleransi (WIB) Bulan Puasa
+            </h3>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                gap: 12,
+              }}
+            >
               <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
                 <span>Label</span>
                 <input
@@ -769,7 +863,9 @@ export default function AdminPengaturan() {
                 <input
                   type="date"
                   value={puasaForm.start_date}
-                  onChange={(e) => setPuasaForm({ ...puasaForm, start_date: e.target.value })}
+                  onChange={(e) =>
+                    setPuasaForm({ ...puasaForm, start_date: e.target.value })
+                  }
                   required
                   style={inputStyle}
                 />
@@ -849,7 +945,13 @@ export default function AdminPengaturan() {
                 <table
                   border="1"
                   cellPadding="6"
-                  style={{ width: '100%', borderCollapse: 'collapse', borderColor: '#CBD5E1', fontSize: 13, backgroundColor: '#FFFFFF' }}
+                  style={{
+                    width: '100%',
+                    borderCollapse: 'collapse',
+                    borderColor: '#CBD5E1',
+                    fontSize: 13,
+                    backgroundColor: '#FFFFFF',
+                  }}
                 >
                   <thead>
                     <tr style={{ backgroundColor: '#FEF3C7' }}>
@@ -858,7 +960,14 @@ export default function AdminPengaturan() {
                       <th>Selesai</th>
                       <th>Jam Pulang</th>
                       <th style={{ width: 76 }}>
-                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                        <label
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            cursor: 'pointer',
+                          }}
+                        >
                           <input
                             type="checkbox"
                             checked={
@@ -885,8 +994,13 @@ export default function AdminPengaturan() {
                         <td>{sc.label || '-'}</td>
                         <td>{formatDisplayDate(sc.start_date)}</td>
                         <td>{formatDisplayDate(sc.end_date)}</td>
-                        <td style={{ textAlign: 'center' }}>{normalizeTimeInput(sc.out_from, '-')}</td>
-                        <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                        <td style={{ textAlign: 'center' }}>
+                          {normalizeTimeInput(sc.out_from, '-')}
+                        </td>
+                        <td
+                          style={{ textAlign: 'center' }}
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <input
                             type="checkbox"
                             aria-label={`Pilih hapus ${sc.label || sc.id}`}
@@ -904,9 +1018,18 @@ export default function AdminPengaturan() {
         </div>
 
         {/* KOTAK 2: Radius Cabang */}
-        <form onSubmit={handleSaveRadius} style={{ ...radiusCardStyle, display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <form
+          onSubmit={handleSaveRadius}
+          style={{ ...radiusCardStyle, display: 'flex', flexDirection: 'column', gap: 14 }}
+        >
           <h3 style={{ margin: 0, textAlign: 'center' }}>Radius Cabang</h3>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 10 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+              gap: 10,
+            }}
+          >
             {branches.map((b, idx) => (
               <label
                 key={b.id}
@@ -950,19 +1073,26 @@ export default function AdminPengaturan() {
         {/* KOTAK 3: Hari Libur & Cuti Bersama */}
         <div style={holidayCardStyle}>
           <h3 style={{ marginTop: 0, textAlign: 'center' }}>Hari Libur &amp; Cuti Bersama</h3>
-          <form onSubmit={handleAddHoliday} style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 12 }}>
+          <form
+            onSubmit={handleAddHoliday}
+            style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 12 }}
+          >
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
               <input
                 type="date"
                 value={newHoliday.start_date}
-                onChange={(e) => setNewHoliday({ ...newHoliday, start_date: e.target.value })}
+                onChange={(e) =>
+                  setNewHoliday({ ...newHoliday, start_date: e.target.value })
+                }
                 required
                 style={inputStyle}
               />
               <input
                 type="date"
                 value={newHoliday.end_date}
-                onChange={(e) => setNewHoliday({ ...newHoliday, end_date: e.target.value })}
+                onChange={(e) =>
+                  setNewHoliday({ ...newHoliday, end_date: e.target.value })
+                }
                 style={inputStyle}
               />
               <input
@@ -1027,7 +1157,13 @@ export default function AdminPengaturan() {
             <table
               border="1"
               cellPadding="6"
-              style={{ width: '100%', borderCollapse: 'collapse', borderColor: '#CBD5E1', fontSize: 13, backgroundColor: '#FFFFFF' }}
+              style={{
+                width: '100%',
+                borderCollapse: 'collapse',
+                borderColor: '#CBD5E1',
+                fontSize: 13,
+                backgroundColor: '#FFFFFF',
+              }}
             >
               <thead>
                 <tr style={{ backgroundColor: '#E6F4EE' }}>
@@ -1036,7 +1172,14 @@ export default function AdminPengaturan() {
                   <th>Keterangan</th>
                   <th>Jenis</th>
                   <th style={{ width: 76 }}>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer' }}>
+                    <label
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        cursor: 'pointer',
+                      }}
+                    >
                       <input
                         type="checkbox"
                         checked={
@@ -1073,7 +1216,9 @@ export default function AdminPengaturan() {
         </div>
 
         {/* KOTAK 4: Backup & Hapus Data Bulanan */}
-        <div style={{ ...backupCardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div
+          style={{ ...backupCardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}
+        >
           <h3 style={{ margin: 0, textAlign: 'center' }}>Backup &amp; Hapus Data Bulanan</h3>
 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
@@ -1120,7 +1265,16 @@ export default function AdminPengaturan() {
               </select>
             </label>
 
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, flex: 1, minWidth: 200 }}>
+            <label
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+                fontSize: 13,
+                flex: 1,
+                minWidth: 200,
+              }}
+            >
               <span>Konfirmasi Hapus (ketik: HAPUS {backupYm})</span>
               <input
                 type="text"
