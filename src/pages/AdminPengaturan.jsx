@@ -36,6 +36,12 @@ const holidayCardStyle = {
   backgroundColor: '#F4FAF7',
 }
 
+const backupCardStyle = {
+  ...cardStyle,
+  border: '1px solid #CBD5E1',
+  backgroundColor: '#F8FAFC',
+}
+
 const inputStyle = {
   padding: '8px 10px',
   borderRadius: 8,
@@ -127,6 +133,41 @@ function formatHolidayKind(kind) {
   return kind || '-'
 }
 
+function getPhotoPathsFromRow(row) {
+  const paths = []
+  for (const col of [
+    'photo_in',
+    'photo_out',
+    'foto_masuk',
+    'foto_pulang',
+    'bukti_url',
+    'file_path',
+  ]) {
+    const v = row?.[col]
+    if (typeof v === 'string' && v.trim()) paths.push(v.trim())
+  }
+  return paths
+}
+
+async function listBucketFilesRecursive(bucket, prefix = '') {
+  const { data, error } = await sb.storage.from(bucket).list(prefix, { limit: 1000 })
+  if (error) return []
+  const files = []
+  for (const item of data || []) {
+    const fullPath = prefix ? `${prefix}/${item.name}` : item.name
+    if (item.id === null) {
+      files.push(...(await listBucketFilesRecursive(bucket, fullPath)))
+    } else {
+      files.push({
+        bucket,
+        path: fullPath,
+        updated_at: item.updated_at || item.created_at || '',
+      })
+    }
+  }
+  return files
+}
+
 export default function AdminPengaturan() {
   const [settingsForm, setSettingsForm] = useState({
     in_from: '07:45',
@@ -155,6 +196,14 @@ export default function AdminPengaturan() {
     kind: 'holiday',
   })
 
+  const nowDate = new Date()
+  const [backupYear, setBackupYear] = useState(String(nowDate.getFullYear()))
+  const [backupMonth, setBackupMonth] = useState(
+    String(nowDate.getMonth() + 1).padStart(2, '0')
+  )
+  const [backupConfirm, setBackupConfirm] = useState('')
+  const [backupBusy, setBackupBusy] = useState('')
+
   const [pressedBtn, setPressedBtn] = useState('')
   const [savingNormal, setSavingNormal] = useState(false)
   const [savingPuasa, setSavingPuasa] = useState(false)
@@ -164,6 +213,12 @@ export default function AdminPengaturan() {
   const [deletingCheckedHolidays, setDeletingCheckedHolidays] = useState(false)
   const [msg, setMsg] = useState('')
   const [errMsg, setErrMsg] = useState('')
+
+  const backupYm = `${backupYear}-${backupMonth}`
+  const backupStart = `${backupYm}-01`
+  const backupEnd = new Date(Number(backupYear), Number(backupMonth), 0)
+    .toISOString()
+    .slice(0, 10)
 
   const pressHandlers = (key) => ({
     onPointerDown: () => setPressedBtn(key),
@@ -195,13 +250,22 @@ export default function AdminPengaturan() {
 
   async function loadAll(preferredScheduleId = null) {
     setErrMsg('')
-    const [{ data: setRow }, { data: schedRows }, { data: brRows }, { data: holRows }] =
-      await Promise.all([
-        sb.from('settings').select('*').eq('id', 1).maybeSingle(),
-        sb.from('out_schedules').select('*').order('start_date', { ascending: false }),
-        sb.from('branches').select('id, nama, radius_m').order('nama'),
-        sb.from('holidays').select('id, start_date, end_date, label, kind').order('start_date'),
-      ])
+    const [
+      { data: setRow, error: setErr },
+      { data: schedRows, error: schedErr },
+      { data: brRows, error: brErr },
+      { data: holRows, error: holErr },
+    ] = await Promise.all([
+      sb.from('settings').select('*').eq('id', 1).maybeSingle(),
+      sb.from('out_schedules').select('*').order('start_date', { ascending: false }),
+      sb.from('branches').select('id, nama, radius_m').order('nama'),
+      sb.from('holidays').select('id, start_date, end_date, label, kind').order('start_date'),
+    ])
+
+    const firstErr = setErr || schedErr || brErr || holErr
+    if (firstErr) {
+      setErrMsg(firstErr.message || 'Gagal memuat data pengaturan.')
+    }
 
     if (setRow) {
       setSettingsForm({
@@ -233,6 +297,7 @@ export default function AdminPengaturan() {
 
   useEffect(() => {
     loadAll()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   async function handleSaveNormal(e) {
@@ -243,7 +308,9 @@ export default function AdminPengaturan() {
     try {
       const lateRaw = String(settingsForm.late_after || '').trim()
       const lateDb =
-        lateRaw === '07:59' ? '07:59:59' : normalizeTimeDb(settingsForm.late_after, '07:59')
+        lateRaw === '07:59'
+          ? '07:59:59'
+          : normalizeTimeDb(settingsForm.late_after, '07:59')
 
       const payload = {
         id: 1,
@@ -423,6 +490,159 @@ export default function AdminPengaturan() {
     }
   }
 
+  async function collectMonthStorageTargets() {
+    const { data: attRows, error: attErr } = await sb
+      .from('attendance')
+      .select('*')
+      .gte('tanggal', backupStart)
+      .lte('tanggal', backupEnd)
+    if (attErr) throw attErr
+
+    const rows = attRows || []
+    const empIds = new Set(rows.map((r) => r.employee_id).filter(Boolean))
+    const colPaths = new Set(rows.flatMap(getPhotoPathsFromRow))
+
+    const allFiles = [
+      ...(await listBucketFilesRecursive('selfies')),
+      ...(await listBucketFilesRecursive('Bukti')),
+    ]
+
+    return allFiles.filter((f) => {
+      if (colPaths.has(f.path)) return true
+      const folderEmp = f.path.split('/')[0]
+      const inMonthByDate = String(f.updated_at || '').startsWith(backupYm)
+      return empIds.has(folderEmp) && inMonthByDate
+    })
+  }
+
+  async function handleDownloadAttendanceCsv() {
+    setBackupBusy('csv')
+    setErrMsg('')
+    setMsg('')
+    try {
+      const { data, error } = await sb
+        .from('attendance')
+        .select('*')
+        .gte('tanggal', backupStart)
+        .lte('tanggal', backupEnd)
+        .order('tanggal', { ascending: true })
+      if (error) throw error
+
+      const rows = data || []
+      if (!rows.length) {
+        setErrMsg(`Tidak ada data absensi untuk ${backupYm}.`)
+        return
+      }
+
+      const headers = Object.keys(rows[0])
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
+      const csv = [
+        headers.join(';'),
+        ...rows.map((r) => headers.map((h) => esc(r[h])).join(';')),
+      ].join('\n')
+
+      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `attendance_${backupYm}.csv`
+      a.click()
+      URL.revokeObjectURL(url)
+      setMsg(`CSV absensi ${backupYm} (${rows.length} baris) berhasil diunduh.`)
+    } catch (err) {
+      setErrMsg(err?.message || 'Gagal download CSV absensi.')
+    } finally {
+      setBackupBusy('')
+    }
+  }
+
+  async function handleDownloadStoragePhotos() {
+    setBackupBusy('dlPhoto')
+    setErrMsg('')
+    setMsg('')
+    try {
+      const targets = await collectMonthStorageTargets()
+      if (!targets.length) {
+        setErrMsg(`Tidak ada foto Storage terdeteksi untuk ${backupYm}.`)
+        return
+      }
+
+      let downloaded = 0
+      for (const f of targets) {
+        const { data: blob, error } = await sb.storage.from(f.bucket).download(f.path)
+        if (error || !blob) continue
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `${f.bucket}_${f.path.replace(/\//g, '_')}`
+        a.click()
+        URL.revokeObjectURL(url)
+        downloaded += 1
+      }
+      setMsg(`Mengunduh ${downloaded} dari ${targets.length} file foto Storage untuk ${backupYm}.`)
+    } catch (err) {
+      setErrMsg(err?.message || 'Gagal download foto Storage.')
+    } finally {
+      setBackupBusy('')
+    }
+  }
+
+  async function handleDeleteAttendanceMonth() {
+    if (backupConfirm.trim() !== `HAPUS ${backupYm}`) {
+      setErrMsg(`Ketik persis "HAPUS ${backupYm}" sebelum menghapus data absensi.`)
+      return
+    }
+    setBackupBusy('delDb')
+    setErrMsg('')
+    setMsg('')
+    try {
+      const { error } = await sb
+        .from('attendance')
+        .delete()
+        .gte('tanggal', backupStart)
+        .lte('tanggal', backupEnd)
+      if (error) throw error
+      setBackupConfirm('')
+      setMsg(`Data absensi ${backupYm} berhasil dihapus.`)
+    } catch (err) {
+      setErrMsg(err?.message || 'Gagal menghapus data absensi.')
+    } finally {
+      setBackupBusy('')
+    }
+  }
+
+  async function handleDeleteStoragePhotosMonth() {
+    if (backupConfirm.trim() !== `HAPUS ${backupYm}`) {
+      setErrMsg(`Ketik persis "HAPUS ${backupYm}" sebelum menghapus foto Storage.`)
+      return
+    }
+    setBackupBusy('delPhoto')
+    setErrMsg('')
+    setMsg('')
+    try {
+      const targets = await collectMonthStorageTargets()
+      const byBucket = { selfies: [], Bukti: [] }
+      for (const f of targets) {
+        if (byBucket[f.bucket]) byBucket[f.bucket].push(f.path)
+      }
+
+      let deletedCount = 0
+      for (const [bucket, paths] of Object.entries(byBucket)) {
+        if (!paths.length) continue
+        const { error } = await sb.storage.from(bucket).remove(paths)
+        if (error) throw error
+        deletedCount += paths.length
+      }
+
+      setBackupConfirm('')
+      setMsg(`Menghapus ${deletedCount} file foto Storage untuk ${backupYm}.`)
+    } catch (err) {
+      setErrMsg(err?.message || 'Gagal menghapus foto Storage.')
+    } finally {
+      setBackupBusy('')
+    }
+  }
+
   const primaryBevel = (key, disabled = false, alignSelf) =>
     bevelButtonStyle({
       bg: '#0284C7',
@@ -436,6 +656,7 @@ export default function AdminPengaturan() {
 
   const puasaDeleteDisabled = deletingCheckedPuasa || selectedScheduleIds.length === 0
   const holidayDeleteDisabled = deletingCheckedHolidays || selectedHolidayIds.length === 0
+  const backupDisabled = Boolean(backupBusy)
 
   return (
     <div style={{ maxWidth: 1000, margin: '0 auto', padding: 16, color: '#0F172A' }}>
@@ -848,6 +1069,120 @@ export default function AdminPengaturan() {
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+
+        {/* KOTAK 4: Backup & Hapus Data Bulanan */}
+        <div style={{ ...backupCardStyle, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <h3 style={{ margin: 0, textAlign: 'center' }}>Backup &amp; Hapus Data Bulanan</h3>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span>Tahun</span>
+              <select
+                value={backupYear}
+                onChange={(e) => setBackupYear(e.target.value)}
+                style={inputStyle}
+              >
+                {['2025', '2026', '2027'].map((y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13 }}>
+              <span>Bulan</span>
+              <select
+                value={backupMonth}
+                onChange={(e) => setBackupMonth(e.target.value)}
+                style={inputStyle}
+              >
+                {[
+                  ['01', 'Januari'],
+                  ['02', 'Februari'],
+                  ['03', 'Maret'],
+                  ['04', 'April'],
+                  ['05', 'Mei'],
+                  ['06', 'Juni'],
+                  ['07', 'Juli'],
+                  ['08', 'Agustus'],
+                  ['09', 'September'],
+                  ['10', 'Oktober'],
+                  ['11', 'November'],
+                  ['12', 'Desember'],
+                ].map(([val, label]) => (
+                  <option key={val} value={val}>
+                    {val} - {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, flex: 1, minWidth: 200 }}>
+              <span>Konfirmasi Hapus (ketik: HAPUS {backupYm})</span>
+              <input
+                type="text"
+                value={backupConfirm}
+                onChange={(e) => setBackupConfirm(e.target.value)}
+                placeholder={`HAPUS ${backupYm}`}
+                style={inputStyle}
+              />
+            </label>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button
+              type="button"
+              disabled={backupDisabled}
+              onClick={handleDownloadAttendanceCsv}
+              {...pressHandlers('dlCsv')}
+              style={primaryBevel('dlCsv', backupDisabled)}
+            >
+              {backupBusy === 'csv' ? 'Mengunduh...' : 'Download CSV Absensi'}
+            </button>
+            <button
+              type="button"
+              disabled={backupDisabled}
+              onClick={handleDownloadStoragePhotos}
+              {...pressHandlers('dlPhoto')}
+              style={primaryBevel('dlPhoto', backupDisabled)}
+            >
+              {backupBusy === 'dlPhoto' ? 'Mengunduh...' : 'Download Foto Storage'}
+            </button>
+            <button
+              type="button"
+              disabled={backupDisabled}
+              onClick={handleDeleteAttendanceMonth}
+              {...pressHandlers('delDb')}
+              style={bevelButtonStyle({
+                bg: '#FFE4E6',
+                border: '#FDA4AF',
+                color: '#9F1239',
+                lip: '#FB7185',
+                pressed: pressedBtn === 'delDb',
+                disabled: backupDisabled,
+              })}
+            >
+              {backupBusy === 'delDb' ? 'Menghapus...' : 'Hapus Data Absensi'}
+            </button>
+            <button
+              type="button"
+              disabled={backupDisabled}
+              onClick={handleDeleteStoragePhotosMonth}
+              {...pressHandlers('delPhoto')}
+              style={bevelButtonStyle({
+                bg: '#FFE4E6',
+                border: '#FDA4AF',
+                color: '#9F1239',
+                lip: '#FB7185',
+                pressed: pressedBtn === 'delPhoto',
+                disabled: backupDisabled,
+              })}
+            >
+              {backupBusy === 'delPhoto' ? 'Menghapus...' : 'Hapus Foto Storage'}
+            </button>
           </div>
         </div>
       </div>
