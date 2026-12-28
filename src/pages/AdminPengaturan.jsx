@@ -193,6 +193,15 @@ async function listBucketFilesRecursive(bucket, prefix = '') {
   return files
 }
 
+async function loadJsZipOrNull() {
+  try {
+    const mod = await import('jszip')
+    return mod?.default || mod
+  } catch {
+    return null
+  }
+}
+
 export default function AdminPengaturan() {
   const [settingsForm, setSettingsForm] = useState({
     in_from: '07:45',
@@ -228,6 +237,7 @@ export default function AdminPengaturan() {
   )
   const [backupConfirm, setBackupConfirm] = useState('')
   const [backupBusy, setBackupBusy] = useState('')
+  const [downloadProgress, setDownloadProgress] = useState('')
 
   const [pressedBtn, setPressedBtn] = useState('')
   const [savingNormal, setSavingNormal] = useState(false)
@@ -542,7 +552,23 @@ export default function AdminPengaturan() {
     return { rows, allFiles, targets }
   }
 
+  function triggerBlobDownload(blob, filename) {
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    URL.revokeObjectURL(url)
+  }
+
   async function handleDownloadAttendanceCsv() {
+    const yakin = window.confirm(
+      `Apakah Anda yakin ingin mengunduh CSV absensi periode ${backupYm}?`
+    )
+    if (!yakin) return
+
     setBackupBusy('csv')
     setErrMsg('')
     setMsg('')
@@ -569,14 +595,7 @@ export default function AdminPengaturan() {
       ].join('\n')
 
       const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `attendance_${backupYm}.csv`
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      URL.revokeObjectURL(url)
+      triggerBlobDownload(blob, `attendance_${backupYm}.csv`)
       setMsg(`CSV absensi ${backupYm} (${rows.length} baris) berhasil diunduh.`)
     } catch (err) {
       setErrMsg(err?.message || 'Gagal download CSV absensi.')
@@ -586,7 +605,13 @@ export default function AdminPengaturan() {
   }
 
   async function handleDownloadStoragePhotos() {
+    const yakin = window.confirm(
+      `Apakah Anda yakin ingin mengunduh arsip foto Storage (ZIP) periode ${backupYm}?`
+    )
+    if (!yakin) return
+
     setBackupBusy('dlPhoto')
+    setDownloadProgress('')
     setErrMsg('')
     setMsg('')
     try {
@@ -604,33 +629,55 @@ export default function AdminPengaturan() {
         return
       }
 
-      let downloaded = 0
+      const JSZip = await loadJsZipOrNull()
+      const zip = JSZip ? new JSZip() : null
+
+      let processed = 0
       let firstErr = ''
-      for (const f of targets) {
+      const failedFiles = []
+
+      for (let i = 0; i < targets.length; i += 1) {
+        const f = targets[i]
+        setDownloadProgress(`Mengambil ${i + 1}/${targets.length}...`)
         const { data: blob, error } = await sb.storage.from(f.bucket).download(f.path)
         if (error || !blob) {
-          if (!firstErr) {
-            firstErr = `${f.bucket}/${f.path}: ${error?.message || 'blob kosong'}`
-          }
+          const reason = `${f.bucket}/${f.path}: ${error?.message || 'blob kosong'}`
+          if (!firstErr) firstErr = reason
+          failedFiles.push(reason)
           continue
         }
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = `${f.bucket}_${f.path.replace(/\//g, '_')}`
-        document.body.appendChild(a)
-        a.click()
-        a.remove()
-        URL.revokeObjectURL(url)
-        downloaded += 1
-        await new Promise((r) => setTimeout(r, 180))
+
+        const entryName = `${f.bucket}/${f.path}`
+        if (zip) {
+          zip.file(entryName, blob)
+          processed += 1
+        } else {
+          triggerBlobDownload(blob, `${f.bucket}_${f.path.replace(/\//g, '_')}`)
+          processed += 1
+          await new Promise((r) => setTimeout(r, 150))
+        }
       }
 
-      if (downloaded === 0) {
+      if (processed === 0) {
         setErrMsg(`Gagal mengunduh foto (${firstErr || 'diblokir browser/RLS'}).`)
+        return
+      }
+
+      if (zip) {
+        setDownloadProgress('Mengompres ZIP...')
+        if (failedFiles.length) {
+          zip.file('_errors.txt', failedFiles.join('\n'))
+        }
+        const zipBlob = await zip.generateAsync({ type: 'blob' })
+        triggerBlobDownload(zipBlob, `foto_storage_${backupYm}.zip`)
+        setMsg(
+          `Berhasil mengunduh foto_storage_${backupYm}.zip (${processed}/${targets.length} foto).${
+            failedFiles.length ? ` Gagal: ${failedFiles.length} file.` : ''
+          }`
+        )
       } else {
         setMsg(
-          `Berhasil mengunduh ${downloaded}/${targets.length} foto untuk ${backupYm}.${
+          `Berhasil mengunduh ${processed}/${targets.length} foto (mode satuan; pasang jszip untuk 1 file ZIP).${
             firstErr ? ` Error pertama: ${firstErr}` : ''
           }`
         )
@@ -638,6 +685,7 @@ export default function AdminPengaturan() {
     } catch (err) {
       setErrMsg(err?.message || 'Gagal download foto Storage.')
     } finally {
+      setDownloadProgress('')
       setBackupBusy('')
     }
   }
@@ -647,6 +695,11 @@ export default function AdminPengaturan() {
       setErrMsg(`Ketik persis "HAPUS ${backupYm}" sebelum menghapus data absensi.`)
       return
     }
+    const yakin = window.confirm(
+      `Apakah Anda yakin ingin MENGHAPUS permanen data absensi periode ${backupYm}?`
+    )
+    if (!yakin) return
+
     setBackupBusy('delDb')
     setErrMsg('')
     setMsg('')
@@ -674,6 +727,11 @@ export default function AdminPengaturan() {
       setErrMsg(`Ketik persis "HAPUS ${backupYm}" sebelum menghapus foto Storage.`)
       return
     }
+    const yakin = window.confirm(
+      `Apakah Anda yakin ingin MENGHAPUS permanen foto Storage periode ${backupYm}?`
+    )
+    if (!yakin) return
+
     setBackupBusy('delPhoto')
     setErrMsg('')
     setMsg('')
@@ -1275,7 +1333,7 @@ export default function AdminPengaturan() {
                 minWidth: 200,
               }}
             >
-              <span>Konfirmasi Hapus (ketik: HAPUS {backupYm})</span>
+              <span>Konfirmasi Khusus Hapus (ketik: HAPUS {backupYm})</span>
               <input
                 type="text"
                 value={backupConfirm}
@@ -1286,7 +1344,7 @@ export default function AdminPengaturan() {
             </label>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
             <button
               type="button"
               disabled={backupDisabled}
@@ -1303,7 +1361,9 @@ export default function AdminPengaturan() {
               {...pressHandlers('dlPhoto')}
               style={primaryBevel('dlPhoto', backupDisabled)}
             >
-              {backupBusy === 'dlPhoto' ? 'Mengunduh...' : 'Download Foto Storage'}
+              {backupBusy === 'dlPhoto'
+                ? downloadProgress || 'Mengunduh ZIP...'
+                : 'Download Foto Storage (ZIP)'}
             </button>
             <button
               type="button"
