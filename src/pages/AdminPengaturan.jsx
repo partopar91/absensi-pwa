@@ -133,6 +133,14 @@ function formatHolidayKind(kind) {
   return kind || '-'
 }
 
+function sanitizeFilePart(val, fallback = 'NA') {
+  const s = String(val || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+  return s || fallback
+}
+
 function getPhotoPathsFromRow(row) {
   const paths = []
   for (const col of [
@@ -174,14 +182,23 @@ function isPathInYearMonth(path, updatedAt, ym) {
   return false
 }
 
-async function listBucketFilesRecursive(bucket, prefix = '') {
+async function listBucketFilesSafe(bucket, prefix = '') {
   const { data, error } = await sb.storage.from(bucket).list(prefix, { limit: 1000 })
-  if (error) return []
+  if (error) {
+    return {
+      files: [],
+      errors: [`${bucket}/${prefix || '.'}: ${error.message}`],
+    }
+  }
+
   const files = []
+  const errors = []
   for (const item of data || []) {
     const fullPath = prefix ? `${prefix}/${item.name}` : item.name
     if (item.id === null) {
-      files.push(...(await listBucketFilesRecursive(bucket, fullPath)))
+      const sub = await listBucketFilesSafe(bucket, fullPath)
+      files.push(...sub.files)
+      errors.push(...sub.errors)
     } else {
       files.push({
         bucket,
@@ -190,7 +207,7 @@ async function listBucketFilesRecursive(bucket, prefix = '') {
       })
     }
   }
-  return files
+  return { files, errors }
 }
 
 async function loadJsZipOrNull() {
@@ -235,7 +252,6 @@ export default function AdminPengaturan() {
   const [backupMonth, setBackupMonth] = useState(
     String(nowDate.getMonth() + 1).padStart(2, '0')
   )
-  const [backupConfirm, setBackupConfirm] = useState('')
   const [backupBusy, setBackupBusy] = useState('')
   const [downloadProgress, setDownloadProgress] = useState('')
 
@@ -525,6 +541,30 @@ export default function AdminPengaturan() {
     }
   }
 
+  async function loadEmployeeAndBranchMaps() {
+    const [{ data: empRows }, { data: brRows }] = await Promise.all([
+      sb.from('employees').select('id, auth_user_id, nama, branch_id'),
+      sb.from('branches').select('id, nama'),
+    ])
+
+    const branchMap = new Map()
+    for (const b of brRows || []) {
+      branchMap.set(String(b.id), b.nama || 'TanpaCabang')
+    }
+
+    const empMap = new Map()
+    for (const e of empRows || []) {
+      const info = {
+        nama: e.nama || e.id,
+        branch_id: e.branch_id || '',
+      }
+      if (e.id) empMap.set(String(e.id), info)
+      if (e.auth_user_id) empMap.set(String(e.auth_user_id), info)
+    }
+
+    return { empMap, branchMap }
+  }
+
   async function collectMonthStorageTargets() {
     const { data: attRows, error: attErr } = await sb
       .from('attendance')
@@ -534,22 +574,33 @@ export default function AdminPengaturan() {
     if (attErr) throw attErr
 
     const rows = attRows || []
-    const empIds = new Set(rows.map((r) => r.employee_id).filter(Boolean))
+    const empIds = new Set(rows.map((r) => String(r.employee_id || '')).filter(Boolean))
     const colPaths = new Set(rows.flatMap(getPhotoPathsFromRow))
 
-    const allFiles = [
-      ...(await listBucketFilesRecursive('selfies')),
-      ...(await listBucketFilesRecursive('Bukti')),
-    ]
+    const selfiesRes = await listBucketFilesSafe('selfies')
+    const buktiRes = await listBucketFilesSafe('Bukti')
+    const allFiles = [...selfiesRes.files, ...buktiRes.files]
+    const listErrors = [...selfiesRes.errors, ...buktiRes.errors]
 
-    const targets = allFiles.filter((f) => {
+    let targets = allFiles.filter((f) => {
       if (colPaths.has(f.path)) return true
       const folderEmp = f.path.split('/')[0]
       const inEmp = empIds.size === 0 ? true : empIds.has(folderEmp)
       return inEmp && isPathInYearMonth(f.path, f.updated_at, backupYm)
     })
 
-    return { rows, allFiles, targets }
+    if (!targets.length && allFiles.length > 0) {
+      const byMonthOnly = allFiles.filter((f) =>
+        isPathInYearMonth(f.path, f.updated_at, backupYm)
+      )
+      if (byMonthOnly.length > 0) {
+        targets = byMonthOnly
+      } else if (rows.length > 0 && empIds.size > 0) {
+        targets = allFiles.filter((f) => empIds.has(f.path.split('/')[0]))
+      }
+    }
+
+    return { rows, selfiesRes, buktiRes, allFiles, listErrors, targets }
   }
 
   function triggerBlobDownload(blob, filename) {
@@ -573,15 +624,27 @@ export default function AdminPengaturan() {
     setErrMsg('')
     setMsg('')
     try {
-      const { data, error } = await sb
-        .from('attendance')
-        .select('*')
-        .gte('tanggal', backupStart)
-        .lte('tanggal', backupEnd)
-        .order('tanggal', { ascending: true })
+      const [{ data, error }, { empMap, branchMap }] = await Promise.all([
+        sb
+          .from('attendance')
+          .select('*')
+          .gte('tanggal', backupStart)
+          .lte('tanggal', backupEnd)
+          .order('tanggal', { ascending: true }),
+        loadEmployeeAndBranchMaps(),
+      ])
       if (error) throw error
 
-      const rows = data || []
+      const rows = (data || []).map((r) => {
+        const empInfo = empMap.get(String(r.employee_id || ''))
+        const brId = r.branch_id || empInfo?.branch_id || ''
+        return {
+          ...r,
+          nama_karyawan: empInfo?.nama || '',
+          nama_cabang: branchMap.get(String(brId)) || '',
+        }
+      })
+
       if (!rows.length) {
         setErrMsg(`Tidak ada data absensi untuk ${backupYm}.`)
         return
@@ -615,16 +678,20 @@ export default function AdminPengaturan() {
     setErrMsg('')
     setMsg('')
     try {
-      const { rows, allFiles, targets } = await collectMonthStorageTargets()
+      const [
+        { rows, selfiesRes, buktiRes, allFiles, listErrors, targets },
+        { empMap, branchMap },
+      ] = await Promise.all([collectMonthStorageTargets(), loadEmployeeAndBranchMaps()])
+
       if (!allFiles.length) {
         setErrMsg(
-          'Bucket Storage (selfies / Bukti) kosong atau tidak bisa di-list (cek policy SELECT).'
+          `Tidak ada file terbaca dari Storage (${listErrors.join(' | ') || 'bucket kosong atau RLS'}).`
         )
         return
       }
       if (!targets.length) {
         setErrMsg(
-          `Tidak ada foto cocok untuk ${backupYm} (attendance: ${rows.length} baris, total file bucket: ${allFiles.length}).`
+          `0 foto cocok untuk ${backupYm} (attendance: ${rows.length}, selfies: ${selfiesRes.files.length}, Bukti: ${buktiRes.files.length}).`
         )
         return
       }
@@ -647,19 +714,26 @@ export default function AdminPengaturan() {
           continue
         }
 
-        const entryName = `${f.bucket}/${f.path}`
+        const folderEmpId = f.path.split('/')[0]
+        const empInfo = empMap.get(folderEmpId)
+        const branchName = branchMap.get(String(empInfo?.branch_id || '')) || 'TanpaCabang'
+        const empName = empInfo?.nama || folderEmpId
+
+        const safeName = `${f.bucket}_${backupYm}_${sanitizeFilePart(branchName)}_${sanitizeFilePart(empName)}_${sanitizeFilePart(f.path.replace(/\//g, '_'))}`
         if (zip) {
-          zip.file(entryName, blob)
+          zip.file(`${backupYm}/${sanitizeFilePart(branchName)}/${safeName}`, blob)
           processed += 1
         } else {
-          triggerBlobDownload(blob, `${f.bucket}_${f.path.replace(/\//g, '_')}`)
+          triggerBlobDownload(blob, safeName)
           processed += 1
           await new Promise((r) => setTimeout(r, 150))
         }
       }
 
       if (processed === 0) {
-        setErrMsg(`Gagal mengunduh foto (${firstErr || 'diblokir browser/RLS'}).`)
+        setErrMsg(
+          `Download gagal untuk ${targets.length} file (${firstErr || 'diblokir browser/RLS'}).`
+        )
         return
       }
 
@@ -691,14 +765,15 @@ export default function AdminPengaturan() {
   }
 
   async function handleDeleteAttendanceMonth() {
-    if (backupConfirm.trim() !== `HAPUS ${backupYm}`) {
-      setErrMsg(`Ketik persis "HAPUS ${backupYm}" sebelum menghapus data absensi.`)
-      return
-    }
-    const yakin = window.confirm(
-      `Apakah Anda yakin ingin MENGHAPUS permanen data absensi periode ${backupYm}?`
+    const yakin1 = window.confirm(
+      `Apakah Anda yakin ingin MENGHAPUS data absensi periode ${backupYm}? Pastikan CSV sudah diunduh.`
     )
-    if (!yakin) return
+    if (!yakin1) return
+
+    const yakin2 = window.confirm(
+      `Konfirmasi ulang: hapus permanen semua baris attendance untuk ${backupYm}?`
+    )
+    if (!yakin2) return
 
     setBackupBusy('delDb')
     setErrMsg('')
@@ -711,10 +786,7 @@ export default function AdminPengaturan() {
         .lte('tanggal', backupEnd)
         .select('id')
       if (error) throw error
-      setBackupConfirm('')
-      setMsg(
-        `Data absensi ${backupYm} terhapus: ${deletedRows?.length || 0} baris.`
-      )
+      setMsg(`Data absensi ${backupYm} terhapus: ${deletedRows?.length || 0} baris.`)
     } catch (err) {
       setErrMsg(err?.message || 'Gagal menghapus data absensi.')
     } finally {
@@ -723,14 +795,15 @@ export default function AdminPengaturan() {
   }
 
   async function handleDeleteStoragePhotosMonth() {
-    if (backupConfirm.trim() !== `HAPUS ${backupYm}`) {
-      setErrMsg(`Ketik persis "HAPUS ${backupYm}" sebelum menghapus foto Storage.`)
-      return
-    }
-    const yakin = window.confirm(
-      `Apakah Anda yakin ingin MENGHAPUS permanen foto Storage periode ${backupYm}?`
+    const yakin1 = window.confirm(
+      `Apakah Anda yakin ingin MENGHAPUS foto Storage periode ${backupYm}? Pastikan ZIP sudah diunduh.`
     )
-    if (!yakin) return
+    if (!yakin1) return
+
+    const yakin2 = window.confirm(
+      `Konfirmasi ulang: hapus permanen file foto di bucket selfies & Bukti untuk ${backupYm}?`
+    )
+    if (!yakin2) return
 
     setBackupBusy('delPhoto')
     setErrMsg('')
@@ -754,11 +827,8 @@ export default function AdminPengaturan() {
         deletedCount += paths.length
       }
 
-      setBackupConfirm('')
       if (errors.length) {
-        setErrMsg(
-          `Terhapus ${deletedCount} file, namun ada error: ${errors.join(' | ')}`
-        )
+        setErrMsg(`Terhapus ${deletedCount} file, namun ada error: ${errors.join(' | ')}`)
       } else {
         setMsg(`Menghapus ${deletedCount} file foto Storage untuk ${backupYm}.`)
       }
@@ -1321,26 +1391,6 @@ export default function AdminPengaturan() {
                   </option>
                 ))}
               </select>
-            </label>
-
-            <label
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 4,
-                fontSize: 13,
-                flex: 1,
-                minWidth: 200,
-              }}
-            >
-              <span>Konfirmasi Khusus Hapus (ketik: HAPUS {backupYm})</span>
-              <input
-                type="text"
-                value={backupConfirm}
-                onChange={(e) => setBackupConfirm(e.target.value)}
-                placeholder={`HAPUS ${backupYm}`}
-                style={inputStyle}
-              />
             </label>
           </div>
 
