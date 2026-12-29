@@ -2,6 +2,23 @@ import { useEffect, useState } from 'react'
 import AdminNav from '../components/AdminNav'
 import { sb } from '../supabase'
 
+const MONTH_OPTIONS = [
+  ['01', 'Januari'],
+  ['02', 'Februari'],
+  ['03', 'Maret'],
+  ['04', 'April'],
+  ['05', 'Mei'],
+  ['06', 'Juni'],
+  ['07', 'Juli'],
+  ['08', 'Agustus'],
+  ['09', 'September'],
+  ['10', 'Oktober'],
+  ['11', 'November'],
+  ['12', 'Desember'],
+]
+
+const MONTH_NAME_MAP = new Map(MONTH_OPTIONS)
+
 const cardStyle = {
   backgroundColor: '#FFFFFF',
   border: '1px solid #CBD5E1',
@@ -269,6 +286,7 @@ export default function AdminPengaturan() {
   const [errMsg, setErrMsg] = useState('')
 
   const backupYm = `${backupYear}-${backupMonth}`
+  const backupLabel = `${MONTH_NAME_MAP.get(backupMonth) || backupMonth} ${backupYear}`
   const backupStart = `${backupYm}-01`
   const backupEnd = new Date(Number(backupYear), Number(backupMonth), 0)
     .toISOString()
@@ -619,7 +637,7 @@ export default function AdminPengaturan() {
 
   function buildCsvFromRows(rows, filename, label) {
     if (!rows.length) {
-      setErrMsg(`Tidak ada data ${label} untuk ${backupYm}.`)
+      setErrMsg(`Tidak ada data ${label} untuk periode ${backupLabel}.`)
       return false
     }
     const headers = Object.keys(rows[0])
@@ -636,7 +654,7 @@ export default function AdminPengaturan() {
 
   async function handleDownloadAttendanceCsv() {
     const yakin = window.confirm(
-      `Apakah Anda yakin ingin mengunduh CSV absensi periode ${backupYm}?`
+      `Apakah Anda yakin ingin mengunduh data absensi periode ${backupLabel}?`
     )
     if (!yakin) return
 
@@ -666,10 +684,12 @@ export default function AdminPengaturan() {
       })
 
       if (buildCsvFromRows(rows, `attendance_${backupYm}.csv`, 'absensi')) {
-        setMsg(`CSV absensi ${backupYm} (${rows.length} baris) berhasil diunduh.`)
+        const info = `Data absensi periode ${backupLabel} (${rows.length} baris) sudah diunduh.`
+        setMsg(info)
+        window.alert(info)
       }
     } catch (err) {
-      setErrMsg(err?.message || 'Gagal download CSV absensi.')
+      setErrMsg(err?.message || 'Gagal mengunduh data absensi.')
     } finally {
       setBackupBusy('')
     }
@@ -677,7 +697,7 @@ export default function AdminPengaturan() {
 
   async function handleDownloadLeavesCsv() {
     const yakin = window.confirm(
-      `Apakah Anda yakin ingin mengunduh CSV ijin (leaves) periode ${backupYm}?`
+      `Apakah Anda yakin ingin mengunduh data ijin periode ${backupLabel}?`
     )
     if (!yakin) return
 
@@ -707,10 +727,12 @@ export default function AdminPengaturan() {
       })
 
       if (buildCsvFromRows(rows, `leaves_${backupYm}.csv`, 'ijin')) {
-        setMsg(`CSV ijin ${backupYm} (${rows.length} baris) berhasil diunduh.`)
+        const info = `Data ijin periode ${backupLabel} (${rows.length} baris) sudah diunduh.`
+        setMsg(info)
+        window.alert(info)
       }
     } catch (err) {
-      setErrMsg(err?.message || 'Gagal download CSV ijin.')
+      setErrMsg(err?.message || 'Gagal mengunduh data ijin.')
     } finally {
       setBackupBusy('')
     }
@@ -718,7 +740,7 @@ export default function AdminPengaturan() {
 
   async function handleDownloadStoragePhotos() {
     const yakin = window.confirm(
-      `Apakah Anda yakin ingin mengunduh arsip foto Storage (ZIP) periode ${backupYm}?`
+      `Apakah Anda yakin ingin mengunduh foto periode ${backupLabel}?`
     )
     if (!yakin) return
 
@@ -734,13 +756,13 @@ export default function AdminPengaturan() {
 
       if (!allFiles.length) {
         setErrMsg(
-          `Tidak ada file terbaca dari Storage (${listErrors.join(' | ') || 'bucket kosong atau RLS'}).`
+          `Tidak ada foto terbaca (${listErrors.join(' | ') || 'kosong atau akses ditolak'}).`
         )
         return
       }
       if (!targets.length) {
         setErrMsg(
-          `0 foto cocok untuk ${backupYm} (attendance: ${rows.length}, selfies: ${selfiesRes.files.length}, Bukti: ${buktiRes.files.length}).`
+          `0 foto cocok untuk periode ${backupLabel} (absensi: ${rows.length}, selfies: ${selfiesRes.files.length}, Bukti: ${buktiRes.files.length}).`
         )
         return
       }
@@ -757,7 +779,7 @@ export default function AdminPengaturan() {
         setDownloadProgress(`Mengambil ${i + 1}/${targets.length}...`)
         const { data: blob, error } = await sb.storage.from(f.bucket).download(f.path)
         if (error || !blob) {
-          const reason = `${f.bucket}/${f.path}: ${error?.message || 'blob kosong'}`
+          const reason = `${f.bucket}/${f.path}: ${error?.message || 'kosong'}`
           if (!firstErr) firstErr = reason
           failedFiles.push(reason)
           continue
@@ -780,33 +802,31 @@ export default function AdminPengaturan() {
       }
 
       if (processed === 0) {
-        setErrMsg(
-          `Download gagal untuk ${targets.length} file (${firstErr || 'diblokir browser/RLS'}).`
-        )
+        setErrMsg(`Gagal mengunduh ${targets.length} foto (${firstErr || 'diblokir browser'}).`)
         return
       }
 
       if (zip) {
-        setDownloadProgress('Mengompres ZIP...')
+        setDownloadProgress('Menyiapkan paket...')
         if (failedFiles.length) {
           zip.file('_errors.txt', failedFiles.join('\n'))
         }
         const zipBlob = await zip.generateAsync({ type: 'blob' })
         triggerBlobDownload(zipBlob, `foto_storage_${backupYm}.zip`)
-        setMsg(
-          `Berhasil mengunduh foto_storage_${backupYm}.zip (${processed}/${targets.length} foto).${
-            failedFiles.length ? ` Gagal: ${failedFiles.length} file.` : ''
-          }`
-        )
+        const info = `Foto periode ${backupLabel} (${processed}/${targets.length} foto) sudah diunduh.${
+          failedFiles.length ? ` Gagal: ${failedFiles.length} foto.` : ''
+        }`
+        setMsg(info)
+        window.alert(info)
       } else {
-        setMsg(
-          `Berhasil mengunduh ${processed}/${targets.length} foto (mode satuan; pasang jszip untuk 1 file ZIP).${
-            firstErr ? ` Error pertama: ${firstErr}` : ''
-          }`
-        )
+        const info = `Foto periode ${backupLabel} (${processed}/${targets.length} foto) sudah diunduh.${
+          firstErr ? ` Kendala pertama: ${firstErr}` : ''
+        }`
+        setMsg(info)
+        window.alert(info)
       }
     } catch (err) {
-      setErrMsg(err?.message || 'Gagal download foto Storage.')
+      setErrMsg(err?.message || 'Gagal mengunduh foto.')
     } finally {
       setDownloadProgress('')
       setBackupBusy('')
@@ -815,12 +835,12 @@ export default function AdminPengaturan() {
 
   async function handleDeleteAttendanceMonth() {
     const yakin1 = window.confirm(
-      `Apakah Anda yakin ingin MENGHAPUS data absensi periode ${backupYm}? Pastikan CSV sudah diunduh.`
+      `Apakah Anda yakin ingin MENGHAPUS data absensi periode ${backupLabel}? Pastikan data sudah diunduh.`
     )
     if (!yakin1) return
 
     const yakin2 = window.confirm(
-      `Konfirmasi ulang: hapus permanen semua baris attendance untuk ${backupYm}?`
+      `Konfirmasi ulang: hapus permanen data absensi periode ${backupLabel}?`
     )
     if (!yakin2) return
 
@@ -835,7 +855,10 @@ export default function AdminPengaturan() {
         .lte('tanggal', backupEnd)
         .select('id')
       if (error) throw error
-      setMsg(`Data absensi ${backupYm} terhapus: ${deletedRows?.length || 0} baris.`)
+      const count = deletedRows?.length || 0
+      const info = `Data absensi periode ${backupLabel} sudah dihapus (${count} baris).`
+      setMsg(info)
+      window.alert(info)
     } catch (err) {
       setErrMsg(err?.message || 'Gagal menghapus data absensi.')
     } finally {
@@ -845,12 +868,12 @@ export default function AdminPengaturan() {
 
   async function handleDeleteLeavesMonth() {
     const yakin1 = window.confirm(
-      `Apakah Anda yakin ingin MENGHAPUS data ijin (leaves) periode ${backupYm}? Pastikan CSV ijin sudah diunduh.`
+      `Apakah Anda yakin ingin MENGHAPUS data ijin periode ${backupLabel}? Pastikan data sudah diunduh.`
     )
     if (!yakin1) return
 
     const yakin2 = window.confirm(
-      `Konfirmasi ulang: hapus permanen semua baris leaves untuk ${backupYm}?`
+      `Konfirmasi ulang: hapus permanen data ijin periode ${backupLabel}?`
     )
     if (!yakin2) return
 
@@ -865,7 +888,10 @@ export default function AdminPengaturan() {
         .lte('tanggal', backupEnd)
         .select('id')
       if (error) throw error
-      setMsg(`Data ijin ${backupYm} terhapus: ${deletedRows?.length || 0} baris.`)
+      const count = deletedRows?.length || 0
+      const info = `Data ijin periode ${backupLabel} sudah dihapus (${count} baris).`
+      setMsg(info)
+      window.alert(info)
     } catch (err) {
       setErrMsg(err?.message || 'Gagal menghapus data ijin.')
     } finally {
@@ -875,12 +901,12 @@ export default function AdminPengaturan() {
 
   async function handleDeleteStoragePhotosMonth() {
     const yakin1 = window.confirm(
-      `Apakah Anda yakin ingin MENGHAPUS foto Storage periode ${backupYm}? Pastikan ZIP sudah diunduh.`
+      `Apakah Anda yakin ingin MENGHAPUS foto periode ${backupLabel}? Pastikan foto sudah diunduh.`
     )
     if (!yakin1) return
 
     const yakin2 = window.confirm(
-      `Konfirmasi ulang: hapus permanen file foto di bucket selfies & Bukti untuk ${backupYm}?`
+      `Konfirmasi ulang: hapus permanen foto periode ${backupLabel}?`
     )
     if (!yakin2) return
 
@@ -907,12 +933,14 @@ export default function AdminPengaturan() {
       }
 
       if (errors.length) {
-        setErrMsg(`Terhapus ${deletedCount} file, namun ada error: ${errors.join(' | ')}`)
+        setErrMsg(`Terhapus ${deletedCount} foto, namun ada kendala: ${errors.join(' | ')}`)
       } else {
-        setMsg(`Menghapus ${deletedCount} file foto Storage untuk ${backupYm}.`)
+        const info = `Foto periode ${backupLabel} sudah dihapus (${deletedCount} foto).`
+        setMsg(info)
+        window.alert(info)
       }
     } catch (err) {
-      setErrMsg(err?.message || 'Gagal menghapus foto Storage.')
+      setErrMsg(err?.message || 'Gagal menghapus foto.')
     } finally {
       setBackupBusy('')
     }
@@ -1461,20 +1489,7 @@ export default function AdminPengaturan() {
                 onChange={(e) => setBackupMonth(e.target.value)}
                 style={inputStyle}
               >
-                {[
-                  ['01', 'Januari'],
-                  ['02', 'Februari'],
-                  ['03', 'Maret'],
-                  ['04', 'April'],
-                  ['05', 'Mei'],
-                  ['06', 'Juni'],
-                  ['07', 'Juli'],
-                  ['08', 'Agustus'],
-                  ['09', 'September'],
-                  ['10', 'Oktober'],
-                  ['11', 'November'],
-                  ['12', 'Desember'],
-                ].map(([val, label]) => (
+                {MONTH_OPTIONS.map(([val, label]) => (
                   <option key={val} value={val}>
                     {val} - {label}
                   </option>
@@ -1507,7 +1522,7 @@ export default function AdminPengaturan() {
               style={{ ...primaryBevel('dlPhoto', backupDisabled), width: '100%' }}
             >
               {backupBusy === 'dlPhoto'
-                ? downloadProgress || 'Mengunduh ZIP...'
+                ? downloadProgress || 'Mengunduh...'
                 : 'Download Foto'}
             </button>
             <button
