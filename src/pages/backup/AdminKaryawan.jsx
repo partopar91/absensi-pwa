@@ -1,0 +1,1867 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import AdminNav from '../components/AdminNav'
+import { sb } from '../supabase'
+
+const EMPTY_IDENTITY = {
+  id: null,
+  auth_user_id: '',
+  email: '',
+  nip: '',
+  nama: '',
+  jabatan: '',
+  no_rekening: '',
+  branch_id: '',
+  sisa_cuti: 12,
+  role: 'user',
+  active: true,
+}
+
+const EMPTY_AUTH_FORM = {
+  email: '',
+  password: '',
+  autoConfirm: true,
+}
+
+const EMPTY_SALARY = {
+  gaji_pokok: 0,
+  tunjangan_jabatan: 0,
+  tunjangan_hadir: 0,
+  makan_transport: 0,
+  pph_21: 0,
+}
+
+const EMPTY_BPJS_KES = {
+  no_bpjs_kesehatan: '',
+  premi: 0,
+}
+
+const EMPTY_BPJS_TK = {
+  no_bpjs_tk: '',
+  potongan_bpjs_pensiun: 0,
+  potongan_bpjs_tk: 0,
+  subsidi_bpjs_pensiun: 0,
+  subsidi_bpjs_tk: 0,
+  bpjs_kematian: 0,
+  bpjs_jkk: 0,
+}
+
+const EMPTY_LOAN = {
+  id: null,
+  saldo_pinjaman: 0,
+  angsuran: 0,
+  status: 'aktif',
+  keterangan: '',
+}
+
+const baseCardStyle = {
+  borderRadius: 10,
+  padding: 12,
+  boxShadow: '0 1px 4px rgba(15, 23, 42, 0.04)',
+}
+
+const filterCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#F8FAFC',
+  border: '1px solid #CBD5E1',
+}
+
+const authCreateCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#ECFDF5',
+  border: '1px solid #6EE7B7',
+}
+
+const identityCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#F4F8FB',
+  border: '1px solid #BFDBFE',
+}
+
+const salaryCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#FDF8EE',
+  border: '1px solid #E6D5B8',
+}
+
+const bpjsKesCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#F3FAF7',
+  border: '1px solid #C8DFD5',
+}
+
+const bpjsTkCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#F5F7FC',
+  border: '1px solid #CBD5E1',
+}
+
+const loanCardStyle = {
+  ...baseCardStyle,
+  backgroundColor: '#FDF6F6',
+  border: '1px solid #E8D2D5',
+}
+
+const subBoxStyle = {
+  backgroundColor: '#FFFFFF',
+  border: '1px solid #E2E8F0',
+  borderRadius: 8,
+  padding: '9px 10px',
+}
+
+const grid2Style = {
+  display: 'grid',
+  gridTemplateColumns: '1fr 1fr',
+  gap: 8,
+}
+
+const fieldLabelStyle = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 2,
+  fontSize: 12.5,
+  minWidth: 0,
+}
+
+const inputStyle = {
+  padding: '6px 9px',
+  borderRadius: 7,
+  border: '1px solid #CBD5E1',
+  fontSize: 13,
+  backgroundColor: '#FFFFFF',
+  color: '#0F172A',
+  width: '100%',
+  minWidth: 0,
+  boxSizing: 'border-box',
+}
+
+const disabledInputStyle = {
+  ...inputStyle,
+  backgroundColor: '#E2E8F0',
+  color: '#334155',
+  cursor: 'not-allowed',
+}
+
+function bevelButtonStyle({
+  bg,
+  border,
+  color,
+  lip,
+  highlight = 'rgba(255, 255, 255, 0.45)',
+  pressed = false,
+  disabled = false,
+  padding = '7px 13px',
+  fontSize = 12.5,
+  borderRadius = 7,
+  whiteSpace = 'normal',
+}) {
+  if (disabled) {
+    return {
+      padding,
+      borderRadius,
+      border: `1px solid ${border}`,
+      backgroundColor: bg,
+      color,
+      fontWeight: 700,
+      fontSize,
+      whiteSpace,
+      cursor: 'not-allowed',
+      opacity: 0.55,
+      boxShadow: 'none',
+      transform: 'translateY(1px)',
+      transition: 'transform 70ms ease, box-shadow 70ms ease, opacity 120ms ease',
+    }
+  }
+
+  return {
+    padding,
+    borderRadius,
+    border: `1px solid ${border}`,
+    backgroundColor: bg,
+    color,
+    fontWeight: 700,
+    fontSize,
+    whiteSpace,
+    cursor: 'pointer',
+    boxShadow: pressed
+      ? `inset 0 2px 4px rgba(15, 23, 42, 0.24), 0 1px 0 ${lip}`
+      : `inset 0 1px 0 ${highlight}, 0 3px 0 ${lip}`,
+    transform: pressed ? 'translateY(2px)' : 'translateY(0)',
+    transition: 'transform 70ms ease, box-shadow 70ms ease, background-color 120ms ease',
+  }
+}
+
+function RequiredStar() {
+  return <span style={{ color: '#DC2626', fontWeight: 700 }}>*</span>
+}
+
+function parseNum(v, fallback = 0) {
+  if (v === null || v === undefined || v === '') return fallback
+  if (typeof v === 'number') return Number.isFinite(v) ? v : fallback
+  const raw = String(v).trim().replace(/\s+/g, '').replace(/Rp/gi, '')
+  if (!raw) return fallback
+
+  let normalized = raw
+  if (raw.includes(',') && raw.includes('.')) {
+    normalized = raw.replace(/\./g, '').replace(',', '.')
+  } else if (raw.includes(',')) {
+    normalized = raw.replace(',', '.')
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(raw)) {
+    normalized = raw.replace(/\./g, '')
+  }
+
+  const n = Number(normalized)
+  return Number.isFinite(n) ? n : fallback
+}
+
+function parseCsvNumOrNull(v) {
+  if (v === null || v === undefined || String(v).trim() === '') return null
+  const n = parseNum(v, NaN)
+  return Number.isFinite(n) ? n : null
+}
+
+function normalizeHeaderKey(h) {
+  return String(h || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+}
+
+function splitCsvLine(line, delimiter) {
+  const out = []
+  let cur = ''
+  let inQuotes = false
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        cur += '"'
+        i++
+      } else {
+        inQuotes = !inQuotes
+      }
+    } else if (ch === delimiter && !inQuotes) {
+      out.push(cur.trim())
+      cur = ''
+    } else {
+      cur += ch
+    }
+  }
+  out.push(cur.trim())
+  return out
+}
+
+function parseCsvRows(rawText) {
+  const clean = String(rawText || '').replace(/^\uFEFF/, '')
+  const lines = clean.split(/\r?\n/).filter((l) => l.trim() !== '')
+  if (lines.length < 2) return []
+
+  const delimiter = lines[0].includes(';') ? ';' : ','
+  const headers = splitCsvLine(lines[0], delimiter).map(normalizeHeaderKey)
+
+  return lines.slice(1).map((line, idx) => {
+    const vals = splitCsvLine(line, delimiter)
+    const row = { _row: idx + 2 }
+    headers.forEach((h, i) => {
+      if (h) row[h] = vals[i] ?? ''
+    })
+    return row
+  })
+}
+
+function pickField(row, keys) {
+  for (const k of keys) {
+    if (row[k] !== undefined && String(row[k]).trim() !== '') {
+      return row[k]
+    }
+  }
+  return ''
+}
+
+function formatIdr(v) {
+  const n = parseNum(v, 0)
+  return new Intl.NumberFormat('id-ID', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 3,
+  }).format(n)
+}
+
+function BoxFeedback({ status }) {
+  if (!status?.message) return null
+  return (
+    <span
+      style={{
+        fontSize: 12,
+        fontWeight: 600,
+        color: status.type === 'error' ? '#991B1B' : '#166534',
+      }}
+    >
+      {status.message}
+    </span>
+  )
+}
+
+function RupiahInput({ label, value, onChange }) {
+  const [focused, setFocused] = useState(false)
+  const [draft, setDraft] = useState(formatIdr(value))
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(formatIdr(value))
+    }
+  }, [value, focused])
+
+  return (
+    <label style={fieldLabelStyle}>
+      <span>{label}</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        value={focused ? draft : formatIdr(value)}
+        onFocus={() => {
+          setFocused(true)
+          const n = parseNum(value, 0)
+          setDraft(n === 0 ? '' : String(n).replace('.', ','))
+        }}
+        onChange={(e) => {
+          const next = e.target.value
+          setDraft(next)
+          onChange(parseNum(next, 0))
+        }}
+        onBlur={() => {
+          setFocused(false)
+          const parsed = parseNum(draft, 0)
+          onChange(parsed)
+          setDraft(formatIdr(parsed))
+        }}
+        style={inputStyle}
+      />
+    </label>
+  )
+}
+
+export default function AdminKaryawan() {
+  const [rows, setRows] = useState([])
+  const [branches, setBranches] = useState([])
+  const [selectedId, setSelectedId] = useState('')
+  const [filterBranchId, setFilterBranchId] = useState('')
+  const [filterJabatan, setFilterJabatan] = useState('')
+  const [searchName, setSearchName] = useState('')
+  const [isNewMode, setIsNewMode] = useState(false)
+  const [pressedBtn, setPressedBtn] = useState('')
+
+  const salaryCsvRef = useRef(null)
+  const bpjsKesCsvRef = useRef(null)
+  const bpjsTkCsvRef = useRef(null)
+  const loanCsvRef = useRef(null)
+
+  const [importingBox, setImportingBox] = useState('')
+  const [importReport, setImportReport] = useState(null)
+
+  const [identity, setIdentity] = useState(EMPTY_IDENTITY)
+  const [authForm, setAuthForm] = useState(EMPTY_AUTH_FORM)
+  const [lockedAuthUserId, setLockedAuthUserId] = useState('')
+  const [lockedEmail, setLockedEmail] = useState('')
+  const [copiedUuid, setCopiedUuid] = useState(false)
+
+  const [salary, setSalary] = useState(EMPTY_SALARY)
+  const [bpjsKes, setBpjsKes] = useState(EMPTY_BPJS_KES)
+  const [bpjsTk, setBpjsTk] = useState(EMPTY_BPJS_TK)
+  const [loan, setLoan] = useState(EMPTY_LOAN)
+
+  const [loading, setLoading] = useState(false)
+  const [creatingAuth, setCreatingAuth] = useState(false)
+  const [inviting, setInviting] = useState(false)
+  const [globalErr, setGlobalErr] = useState('')
+
+  const [saving, setSaving] = useState({
+    auth: false,
+    identity: false,
+    salary: false,
+    bpjsKes: false,
+    bpjsTk: false,
+    loan: false,
+  })
+
+  const [feedback, setFeedback] = useState({
+    auth: null,
+    identity: null,
+    salary: null,
+    bpjsKes: null,
+    bpjsTk: null,
+    loan: null,
+  })
+
+  const setBoxSaving = (key, val) => setSaving((p) => ({ ...p, [key]: val }))
+  const setBoxFeedback = (key, type, message) =>
+    setFeedback((p) => ({ ...p, [key]: message ? { type, message } : null }))
+
+  const clearAllFeedback = () =>
+    setFeedback({
+      auth: null,
+      identity: null,
+      salary: null,
+      bpjsKes: null,
+      bpjsTk: null,
+      loan: null,
+    })
+
+  const pressHandlers = (key) => ({
+    onPointerDown: () => setPressedBtn(key),
+    onPointerUp: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onPointerLeave: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onPointerCancel: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onBlur: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+  })
+
+  function applyEmployeeToForms(item) {
+    setIsNewMode(false)
+    setSelectedId(item.id)
+    setGlobalErr('')
+    setCopiedUuid(false)
+    clearAllFeedback()
+
+    const existingUid = String(item.auth_user_id || '').trim()
+    const existingEmail = String(item.email || '').trim().toLowerCase()
+    setLockedAuthUserId(existingUid)
+    setLockedEmail(existingEmail)
+    setAuthForm({ ...EMPTY_AUTH_FORM })
+
+    setIdentity({
+      id: item.id,
+      auth_user_id: existingUid,
+      email: existingEmail,
+      nip: item.nip ?? '',
+      nama: item.nama ?? '',
+      jabatan: item.jabatan ?? '',
+      no_rekening: item.no_rekening ?? '',
+      branch_id: item.branch_id ?? '',
+      sisa_cuti: item.sisa_cuti ?? 12,
+      role: item.role ?? 'user',
+      active: item.active !== false,
+    })
+
+    setSalary({
+      gaji_pokok: parseNum(item.salary?.gaji_pokok, 0),
+      tunjangan_jabatan: parseNum(item.salary?.tunjangan_jabatan, 0),
+      tunjangan_hadir: parseNum(item.salary?.tunjangan_hadir, 0),
+      makan_transport: parseNum(item.salary?.makan_transport, 0),
+      pph_21: parseNum(item.salary?.pph_21, 0),
+    })
+
+    setBpjsKes({
+      no_bpjs_kesehatan: item.bpjsKes?.no_bpjs_kesehatan ?? '',
+      premi: parseNum(item.bpjsKes?.premi, 0),
+    })
+
+    setBpjsTk({
+      no_bpjs_tk: item.bpjsTk?.no_bpjs_tk ?? '',
+      potongan_bpjs_pensiun: parseNum(item.bpjsTk?.potongan_bpjs_pensiun, 0),
+      potongan_bpjs_tk: parseNum(item.bpjsTk?.potongan_bpjs_tk, 0),
+      subsidi_bpjs_pensiun: parseNum(item.bpjsTk?.subsidi_bpjs_pensiun, 0),
+      subsidi_bpjs_tk: parseNum(item.bpjsTk?.subsidi_bpjs_tk, 0),
+      bpjs_kematian: parseNum(item.bpjsTk?.bpjs_kematian, 0),
+      bpjs_jkk: parseNum(item.bpjsTk?.bpjs_jkk, 0),
+    })
+
+    setLoan({
+      id: item.loan?.id ?? null,
+      saldo_pinjaman: parseNum(item.loan?.saldo_pinjaman, 0),
+      angsuran: parseNum(item.loan?.angsuran, 0),
+      status: item.loan?.status ?? 'aktif',
+      keterangan: item.loan?.keterangan ?? '',
+    })
+  }
+
+  async function loadAll(preferredId = '') {
+    setLoading(true)
+    setGlobalErr('')
+    try {
+      const [
+        { data: emps, error: empErr },
+        { data: brs },
+        { data: empBrs },
+        { data: salaries },
+        { data: bpjsKesRows },
+        { data: bpjsTkRows },
+        { data: loans },
+      ] = await Promise.all([
+        sb
+          .from('employees')
+          .select('id, auth_user_id, email, nip, nama, jabatan, no_rekening, sisa_cuti, role, active')
+          .order('nama'),
+        sb.from('branches').select('id, nama').order('nama'),
+        sb.from('employee_branches').select('employee_id, branch_id'),
+        sb.from('employee_salaries').select('*'),
+        sb.from('employee_bpjs_kesehatan').select('*'),
+        sb.from('employee_bpjs_tk').select('*'),
+        sb.from('employee_loans').select('*').order('updated_at', { ascending: false }),
+      ])
+      if (empErr) throw empErr
+
+      const branchList = brs || []
+      const branchMap = new Map(branchList.map((b) => [b.id, b.nama]))
+      const empBranchMap = new Map((empBrs || []).map((eb) => [eb.employee_id, eb.branch_id]))
+      const salMap = new Map((salaries || []).map((x) => [x.employee_id, x]))
+      const kesMap = new Map((bpjsKesRows || []).map((x) => [x.employee_id, x]))
+      const tkMap = new Map((bpjsTkRows || []).map((x) => [x.employee_id, x]))
+
+      const loanMap = new Map()
+      for (const ln of loans || []) {
+        if (!loanMap.has(ln.employee_id)) loanMap.set(ln.employee_id, ln)
+      }
+
+      const merged = (emps || []).map((e) => {
+        const branchId = empBranchMap.get(e.id) || ''
+        return {
+          ...e,
+          branch_id: branchId,
+          branch_name: branchMap.get(branchId) || '-',
+          salary: salMap.get(e.id) || null,
+          bpjsKes: kesMap.get(e.id) || null,
+          bpjsTk: tkMap.get(e.id) || null,
+          loan: loanMap.get(e.id) || null,
+        }
+      })
+
+      setBranches(branchList)
+      setRows(merged)
+
+      const targetId = preferredId || selectedId
+      const activeEmp = merged.find((x) => x.id === targetId) || merged[0]
+      if (activeEmp && !isNewMode) {
+        applyEmployeeToForms(activeEmp)
+      }
+    } catch (e) {
+      setGlobalErr(e?.message || 'Gagal memuat data karyawan.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadAll()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function startNewEmployee() {
+    setIsNewMode(true)
+    setSelectedId('')
+    setGlobalErr('')
+    setCopiedUuid(false)
+    setLockedAuthUserId('')
+    setLockedEmail('')
+    clearAllFeedback()
+    setAuthForm({ ...EMPTY_AUTH_FORM })
+    setIdentity({ ...EMPTY_IDENTITY, branch_id: filterBranchId || '' })
+    setSalary({ ...EMPTY_SALARY })
+    setBpjsKes({ ...EMPTY_BPJS_KES })
+    setBpjsTk({ ...EMPTY_BPJS_TK })
+    setLoan({ ...EMPTY_LOAN })
+    setBoxFeedback(
+      'auth',
+      'success',
+      'Buat akun Auth terlebih dahulu (email & password), lalu lengkapi Identitas Kepegawaian.'
+    )
+  }
+
+  function cancelNewEmployee() {
+    setIsNewMode(false)
+    setGlobalErr('')
+    setCopiedUuid(false)
+    setAuthForm({ ...EMPTY_AUTH_FORM })
+    clearAllFeedback()
+
+    const target =
+      rows.find((r) => r.id === selectedId) ||
+      filteredRows[0] ||
+      rows[0]
+
+    if (target) {
+      applyEmployeeToForms(target)
+    } else {
+      setSelectedId('')
+      setLockedAuthUserId('')
+      setLockedEmail('')
+      setIdentity({ ...EMPTY_IDENTITY })
+      setSalary({ ...EMPTY_SALARY })
+      setBpjsKes({ ...EMPTY_BPJS_KES })
+      setBpjsTk({ ...EMPTY_BPJS_TK })
+      setLoan({ ...EMPTY_LOAN })
+    }
+  }
+
+  const isAuthIdLocked = Boolean(lockedAuthUserId)
+  const isEmailLocked = !isNewMode && Boolean(identity.id) && Boolean(lockedEmail)
+  const hasEmail = Boolean(String(identity.email || '').trim())
+  const alreadyLinkedAuth = Boolean(lockedAuthUserId || identity.auth_user_id)
+  const inviteDisabled = isNewMode || !identity.id || !hasEmail || alreadyLinkedAuth || inviting
+
+  async function handleImportBoxCsv(boxKey, file) {
+    setImportingBox(boxKey)
+    setImportReport(null)
+    setBoxFeedback(boxKey, null, null)
+
+    const boxLabelMap = {
+      salary: 'Gaji',
+      bpjsKes: 'BPJS Kes',
+      bpjsTk: 'BPJS TK',
+      loan: 'Pinjaman',
+    }
+    const label = boxLabelMap[boxKey] || boxKey
+
+    try {
+      const text = await file.text()
+      const csvRows = parseCsvRows(text)
+      if (!csvRows.length) {
+        throw new Error('File CSV kosong atau tidak memiliki baris data.')
+      }
+
+      const byNip = new Map()
+      const byEmail = new Map()
+      for (const r of rows) {
+        if (r.nip) byNip.set(String(r.nip).trim().toLowerCase(), r)
+        if (r.email) byEmail.set(String(r.email).trim().toLowerCase(), r)
+      }
+
+      let okCount = 0
+      const errors = []
+
+      for (const r of csvRows) {
+        const nipKey = String(pickField(r, ['nip']) || '').trim().toLowerCase()
+        const emailKey = String(pickField(r, ['email', 'email_login']) || '').trim().toLowerCase()
+        const emp = (nipKey && byNip.get(nipKey)) || (emailKey && byEmail.get(emailKey))
+
+        if (!emp) {
+          errors.push(`Baris ${r._row}: NIP/Email tidak cocok (${nipKey || emailKey || '-'})`)
+          continue
+        }
+
+        if (boxKey === 'salary') {
+          const cur = emp.salary || EMPTY_SALARY
+          const rawHadir = pickField(r, ['tunjangan_hadir', 'tujangan_hadir', 'tunjangan_kehadiran'])
+          const rawMakan = pickField(r, ['makan_transport', 'makan_dan_transport', 'makan_transportasi'])
+
+          const payload = {
+            employee_id: emp.id,
+            gaji_pokok: parseCsvNumOrNull(pickField(r, ['gaji_pokok'])) ?? parseNum(cur.gaji_pokok, 0),
+            tunjangan_jabatan:
+              parseCsvNumOrNull(pickField(r, ['tunjangan_jabatan'])) ?? parseNum(cur.tunjangan_jabatan, 0),
+            tunjangan_hadir:
+              parseCsvNumOrNull(rawHadir) ?? parseNum(cur.tunjangan_hadir, 0),
+            makan_transport:
+              parseCsvNumOrNull(rawMakan) ?? parseNum(cur.makan_transport, 0),
+            pph_21: parseCsvNumOrNull(pickField(r, ['pph_21', 'pph21'])) ?? parseNum(cur.pph_21, 0),
+            updated_at: new Date().toISOString(),
+          }
+          const { error } = await sb
+            .from('employee_salaries')
+            .upsert(payload, { onConflict: 'employee_id' })
+          if (error) errors.push(`Baris ${r._row} (${emp.nama}): ${error.message}`)
+          else okCount++
+        }
+
+        if (boxKey === 'bpjsKes') {
+          const cur = emp.bpjsKes || EMPTY_BPJS_KES
+          const nextNo =
+            String(pickField(r, ['no_bpjs_kesehatan', 'no_bpjs_kes']) || '').trim() ||
+            cur.no_bpjs_kesehatan ||
+            ''
+          if (!nextNo) {
+            errors.push(`Baris ${r._row} (${emp.nama}): No. BPJS Kesehatan kosong`)
+            continue
+          }
+          const payload = {
+            employee_id: emp.id,
+            no_bpjs_kesehatan: nextNo,
+            premi:
+              parseCsvNumOrNull(
+                pickField(r, ['premi_bpjs_kesehatan', 'premi_bpjs_kes', 'premi'])
+              ) ?? parseNum(cur.premi, 0),
+            updated_at: new Date().toISOString(),
+          }
+          const { error } = await sb
+            .from('employee_bpjs_kesehatan')
+            .upsert(payload, { onConflict: 'employee_id' })
+          if (error) errors.push(`Baris ${r._row} (${emp.nama}): ${error.message}`)
+          else okCount++
+        }
+
+        if (boxKey === 'bpjsTk') {
+          const cur = emp.bpjsTk || EMPTY_BPJS_TK
+          const nextNo =
+            String(pickField(r, ['no_bpjs_tk', 'no_bpjs_tenaga_kerja']) || '').trim() ||
+            cur.no_bpjs_tk ||
+            ''
+          if (!nextNo) {
+            errors.push(`Baris ${r._row} (${emp.nama}): No. BPJS Tenaga Kerja kosong`)
+            continue
+          }
+          const payload = {
+            employee_id: emp.id,
+            no_bpjs_tk: nextNo,
+            potongan_bpjs_pensiun:
+              parseCsvNumOrNull(pickField(r, ['potongan_bpjs_pensiun'])) ??
+              parseNum(cur.potongan_bpjs_pensiun, 0),
+            potongan_bpjs_tk:
+              parseCsvNumOrNull(
+                pickField(r, [
+                  'potongan_bpjs_tk',
+                  'potongan_bpjs_tenaga_kerja',
+                  'potongan_bpks_tenaga_kerja',
+                ])
+              ) ?? parseNum(cur.potongan_bpjs_tk, 0),
+            subsidi_bpjs_pensiun:
+              parseCsvNumOrNull(pickField(r, ['subsidi_bpjs_pensiun'])) ??
+              parseNum(cur.subsidi_bpjs_pensiun, 0),
+            subsidi_bpjs_tk:
+              parseCsvNumOrNull(
+                pickField(r, ['subsidi_bpjs_tk', 'subsidi_bpjs_tenaga_kerja'])
+              ) ?? parseNum(cur.subsidi_bpjs_tk, 0),
+            bpjs_kematian:
+              parseCsvNumOrNull(
+                pickField(r, ['bpjs_kematian', 'subsidi_bpjs_kematian'])
+              ) ?? parseNum(cur.bpjs_kematian, 0),
+            bpjs_jkk:
+              parseCsvNumOrNull(
+                pickField(r, ['bpjs_jkk', 'subsidi_bpjs_jkk'])
+              ) ?? parseNum(cur.bpjs_jkk, 0),
+            updated_at: new Date().toISOString(),
+          }
+          const { error } = await sb
+            .from('employee_bpjs_tk')
+            .upsert(payload, { onConflict: 'employee_id' })
+          if (error) errors.push(`Baris ${r._row} (${emp.nama}): ${error.message}`)
+          else okCount++
+        }
+
+        if (boxKey === 'loan') {
+          const cur = emp.loan || EMPTY_LOAN
+          const payload = {
+            employee_id: emp.id,
+            saldo_pinjaman:
+              parseCsvNumOrNull(pickField(r, ['saldo_pinjaman'])) ?? parseNum(cur.saldo_pinjaman, 0),
+            angsuran: parseCsvNumOrNull(pickField(r, ['angsuran', 'angsuran_bulan'])) ?? parseNum(cur.angsuran, 0),
+            status: String(pickField(r, ['status']) || '').trim() || cur.status || 'aktif',
+            keterangan: String(pickField(r, ['keterangan']) || '').trim() || cur.keterangan || null,
+            updated_at: new Date().toISOString(),
+          }
+          const { error } = cur.id
+            ? await sb
+                .from('employee_loans')
+                .update(payload)
+                .eq('id', cur.id)
+                .eq('employee_id', emp.id)
+            : await sb.from('employee_loans').insert(payload)
+          if (error) errors.push(`Baris ${r._row} (${emp.nama}): ${error.message}`)
+          else okCount++
+        }
+      }
+
+      const summary = `Import ${label}: ${okCount} berhasil, ${errors.length} gagal.`
+      setImportReport({ ok: errors.length === 0, summary, errors })
+      setBoxFeedback(boxKey, errors.length === 0 ? 'success' : 'error', summary)
+      await loadAll(identity.id || '')
+    } catch (err) {
+      const msg = err?.message || `Gagal mengimpor CSV ${label}.`
+      setImportReport({ ok: false, summary: msg, errors: [] })
+      setBoxFeedback(boxKey, 'error', msg)
+    } finally {
+      setImportingBox('')
+    }
+  }
+
+  async function handleCreateAuthUser(e) {
+    e.preventDefault()
+    const cleanEmail = String(authForm.email || '').trim().toLowerCase()
+    const cleanPassword = String(authForm.password || '')
+    if (!cleanEmail) {
+      setBoxFeedback('auth', 'error', 'Email login wajib diisi.')
+      return
+    }
+    if (cleanPassword.length < 6) {
+      setBoxFeedback('auth', 'error', 'Password awal minimal 6 karakter.')
+      return
+    }
+
+    setCreatingAuth(true)
+    setBoxSaving('auth', true)
+    setBoxFeedback('auth', null, null)
+    try {
+      const { data, error } = await sb.functions.invoke('create-employee-auth', {
+        body: {
+          email: cleanEmail,
+          password: cleanPassword,
+          email_confirm: Boolean(authForm.autoConfirm),
+        },
+      })
+      if (error) throw error
+      if (data?.error) throw new Error(data.error)
+
+      const createdUid = String(data?.auth_user_id || data?.user?.id || '').trim()
+      if (!createdUid) {
+        throw new Error('Edge Function tidak mengembalikan auth_user_id.')
+      }
+
+      setIdentity((prev) => ({
+        ...prev,
+        email: cleanEmail,
+        auth_user_id: createdUid,
+      }))
+      setLockedAuthUserId(createdUid)
+      setAuthForm((prev) => ({ ...prev, password: '' }))
+      setBoxFeedback(
+        'auth',
+        'success',
+        `Akun Auth dibuat (${createdUid}). Email & Auth User ID sudah terisi di Identitas Kepegawaian.`
+      )
+    } catch (err) {
+      setBoxFeedback('auth', 'error', err?.message || 'Gagal membuat akun Auth.')
+    } finally {
+      setCreatingAuth(false)
+      setBoxSaving('auth', false)
+    }
+  }
+
+  async function handleCopyAuthUserId() {
+    const uid = String(identity.auth_user_id || lockedAuthUserId || '').trim()
+    if (!uid) return
+    try {
+      await navigator.clipboard.writeText(uid)
+      setCopiedUuid(true)
+      setTimeout(() => setCopiedUuid(false), 1800)
+    } catch {
+      setBoxFeedback('identity', 'error', 'Gagal menyalin UUID ke clipboard.')
+    }
+  }
+
+  const jabatanOptions = useMemo(() => {
+    const base = filterBranchId ? rows.filter((r) => r.branch_id === filterBranchId) : rows
+    const unique = new Set(base.map((r) => String(r.jabatan || '').trim()).filter(Boolean))
+    return Array.from(unique).sort((a, b) => a.localeCompare(b, 'id'))
+  }, [rows, filterBranchId])
+
+  const filteredRows = useMemo(() => {
+    const q = searchName.trim().toLowerCase()
+    return rows.filter((r) => {
+      const okBranch = !filterBranchId || r.branch_id === filterBranchId
+      const okJabatan = !filterJabatan || String(r.jabatan || '').trim() === filterJabatan
+      const okName = !q || String(r.nama || '').toLowerCase().includes(q)
+      return okBranch && okJabatan && okName
+    })
+  }, [rows, filterBranchId, filterJabatan, searchName])
+
+  function handleBranchFilterChange(nextBranchId) {
+    setFilterBranchId(nextBranchId)
+    setFilterJabatan('')
+    const q = searchName.trim().toLowerCase()
+    const nextList = rows.filter((r) => {
+      const okBranch = !nextBranchId || r.branch_id === nextBranchId
+      const okName = !q || String(r.nama || '').toLowerCase().includes(q)
+      return okBranch && okName
+    })
+    if (nextList[0]) {
+      applyEmployeeToForms(nextList[0])
+    } else {
+      setSelectedId('')
+    }
+  }
+
+  function handleJabatanFilterChange(nextJabatan) {
+    setFilterJabatan(nextJabatan)
+    const q = searchName.trim().toLowerCase()
+    const nextList = rows.filter((r) => {
+      const okBranch = !filterBranchId || r.branch_id === filterBranchId
+      const okJab = !nextJabatan || String(r.jabatan || '').trim() === nextJabatan
+      const okName = !q || String(r.nama || '').toLowerCase().includes(q)
+      return okBranch && okJab && okName
+    })
+    if (nextList[0]) {
+      applyEmployeeToForms(nextList[0])
+    } else {
+      setSelectedId('')
+    }
+  }
+
+  function handleSearchNameChange(nextQuery) {
+    setSearchName(nextQuery)
+    const q = nextQuery.trim().toLowerCase()
+    const nextList = rows.filter((r) => {
+      const okBranch = !filterBranchId || r.branch_id === filterBranchId
+      const okJab = !filterJabatan || String(r.jabatan || '').trim() === filterJabatan
+      const okName = !q || String(r.nama || '').toLowerCase().includes(q)
+      return okBranch && okJab && okName
+    })
+    if (nextList.length > 0 && !nextList.some((r) => r.id === selectedId)) {
+      applyEmployeeToForms(nextList[0])
+    }
+  }
+
+  async function handleSaveIdentity(e) {
+    e.preventDefault()
+    if (!String(identity.nama || '').trim()) {
+      setBoxFeedback('identity', 'error', 'Nama karyawan wajib diisi.')
+      return
+    }
+    setBoxSaving('identity', true)
+    setBoxFeedback('identity', null, null)
+    try {
+      const resolvedEmail = isEmailLocked
+        ? lockedEmail
+        : String(identity.email || '').trim().toLowerCase() || null
+
+      const empPayload = {
+        email: resolvedEmail,
+        nip: String(identity.nip || '').trim() || null,
+        nama: String(identity.nama || '').trim(),
+        jabatan: String(identity.jabatan || '').trim() || null,
+        no_rekening: String(identity.no_rekening || '').trim() || null,
+        sisa_cuti: parseNum(identity.sisa_cuti, 0),
+        role: identity.role || 'user',
+        active: Boolean(identity.active),
+      }
+      const trimmedUid = String(identity.auth_user_id || lockedAuthUserId || '').trim()
+      if (trimmedUid) {
+        empPayload.auth_user_id = trimmedUid
+      }
+
+      let empId = identity.id
+      if (empId) {
+        const { error: updErr } = await sb.from('employees').update(empPayload).eq('id', empId)
+        if (updErr) throw updErr
+      } else {
+        const { data: inserted, error: insErr } = await sb
+          .from('employees')
+          .insert(empPayload)
+          .select('id')
+          .single()
+        if (insErr) throw insErr
+        empId = inserted.id
+      }
+
+      const { error: delBrErr } = await sb
+        .from('employee_branches')
+        .delete()
+        .eq('employee_id', empId)
+      if (delBrErr) throw delBrErr
+
+      if (identity.branch_id) {
+        const { error: brErr } = await sb
+          .from('employee_branches')
+          .insert({ employee_id: empId, branch_id: identity.branch_id })
+        if (brErr) throw brErr
+      }
+
+      setIsNewMode(false)
+      setSelectedId(empId)
+      await loadAll(empId)
+      setBoxFeedback('identity', 'success', 'Identitas & cabang tersimpan.')
+    } catch (err) {
+      setBoxFeedback('identity', 'error', err?.message || 'Gagal menyimpan identitas.')
+    } finally {
+      setBoxSaving('identity', false)
+    }
+  }
+
+  async function handleInviteAuthUser() {
+    if (!identity.id) {
+      setBoxFeedback('identity', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    if (alreadyLinkedAuth) {
+      setBoxFeedback('identity', 'error', 'Karyawan ini sudah memiliki Auth User ID.')
+      return
+    }
+    const cleanEmail = String(isEmailLocked ? lockedEmail : identity.email || '').trim().toLowerCase()
+    if (!cleanEmail) {
+      setBoxFeedback('identity', 'error', 'Isi alamat Email karyawan dulu lalu simpan identitas.')
+      return
+    }
+
+    setInviting(true)
+    setBoxFeedback('identity', null, null)
+    try {
+      if (!isEmailLocked) {
+        const { error: syncErr } = await sb
+          .from('employees')
+          .update({ email: cleanEmail })
+          .eq('id', identity.id)
+        if (syncErr) throw syncErr
+      }
+
+      const { data, error } = await sb.functions.invoke('invite-employee', {
+        body: {
+          employee_id: identity.id,
+          email: cleanEmail,
+          redirect_to: window.location.origin,
+        },
+      })
+      if (error) throw error
+      if (data?.error) throw new Error(data.error)
+
+      setIsNewMode(false)
+      await loadAll(identity.id)
+      setBoxFeedback(
+        'identity',
+        'success',
+        data?.already_exists
+          ? `Akun Auth sudah ada, Auth User ID tertaut (${data.auth_user_id}).`
+          : `Undangan Auth terkirim & Auth User ID terisi (${data.auth_user_id}).`
+      )
+    } catch (err) {
+      setBoxFeedback('identity', 'error', err?.message || 'Gagal mengirim undangan Auth.')
+    } finally {
+      setInviting(false)
+    }
+  }
+
+  async function handleSaveSalary(e) {
+    e.preventDefault()
+    if (!identity.id) {
+      setBoxFeedback('salary', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    setBoxSaving('salary', true)
+    setBoxFeedback('salary', null, null)
+    try {
+      const { error } = await sb.from('employee_salaries').upsert(
+        {
+          employee_id: identity.id,
+          gaji_pokok: parseNum(salary.gaji_pokok, 0),
+          tunjangan_jabatan: parseNum(salary.tunjangan_jabatan, 0),
+          tunjangan_hadir: parseNum(salary.tunjangan_hadir, 0),
+          makan_transport: parseNum(salary.makan_transport, 0),
+          pph_21: parseNum(salary.pph_21, 0),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'employee_id' }
+      )
+      if (error) throw error
+      await loadAll(identity.id)
+      setBoxFeedback('salary', 'success', 'Gaji & PPh 21 tersimpan.')
+    } catch (err) {
+      setBoxFeedback('salary', 'error', err?.message || 'Gagal menyimpan gaji.')
+    } finally {
+      setBoxSaving('salary', false)
+    }
+  }
+
+  async function handleSaveBpjsKes(e) {
+    e.preventDefault()
+    if (!identity.id) {
+      setBoxFeedback('bpjsKes', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    const noKes = String(bpjsKes.no_bpjs_kesehatan || '').trim()
+    if (!noKes) {
+      setBoxFeedback('bpjsKes', 'error', 'No. BPJS Kesehatan wajib diisi.')
+      return
+    }
+    setBoxSaving('bpjsKes', true)
+    setBoxFeedback('bpjsKes', null, null)
+    try {
+      const { error } = await sb.from('employee_bpjs_kesehatan').upsert(
+        {
+          employee_id: identity.id,
+          no_bpjs_kesehatan: noKes,
+          premi: parseNum(bpjsKes.premi, 0),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'employee_id' }
+      )
+      if (error) throw error
+      await loadAll(identity.id)
+      setBoxFeedback('bpjsKes', 'success', 'BPJS Kesehatan tersimpan.')
+    } catch (err) {
+      setBoxFeedback('bpjsKes', 'error', err?.message || 'Gagal menyimpan BPJS Kesehatan.')
+    } finally {
+      setBoxSaving('bpjsKes', false)
+    }
+  }
+
+  async function handleSaveBpjsTk(e) {
+    e.preventDefault()
+    if (!identity.id) {
+      setBoxFeedback('bpjsTk', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    const noTk = String(bpjsTk.no_bpjs_tk || '').trim()
+    if (!noTk) {
+      setBoxFeedback('bpjsTk', 'error', 'No. BPJS Tenaga Kerja wajib diisi.')
+      return
+    }
+    setBoxSaving('bpjsTk', true)
+    setBoxFeedback('bpjsTk', null, null)
+    try {
+      const { error } = await sb.from('employee_bpjs_tk').upsert(
+        {
+          employee_id: identity.id,
+          no_bpjs_tk: noTk,
+          potongan_bpjs_pensiun: parseNum(bpjsTk.potongan_bpjs_pensiun, 0),
+          potongan_bpjs_tk: parseNum(bpjsTk.potongan_bpjs_tk, 0),
+          subsidi_bpjs_pensiun: parseNum(bpjsTk.subsidi_bpjs_pensiun, 0),
+          subsidi_bpjs_tk: parseNum(bpjsTk.subsidi_bpjs_tk, 0),
+          bpjs_kematian: parseNum(bpjsTk.bpjs_kematian, 0),
+          bpjs_jkk: parseNum(bpjsTk.bpjs_jkk, 0),
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'employee_id' }
+      )
+      if (error) throw error
+      await loadAll(identity.id)
+      setBoxFeedback('bpjsTk', 'success', 'BPJS Ketenagakerjaan tersimpan.')
+    } catch (err) {
+      setBoxFeedback('bpjsTk', 'error', err?.message || 'Gagal menyimpan BPJS Tenaga Kerja.')
+    } finally {
+      setBoxSaving('bpjsTk', false)
+    }
+  }
+
+  async function handleSaveLoan(e) {
+    e.preventDefault()
+    if (!identity.id) {
+      setBoxFeedback('loan', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    setBoxSaving('loan', true)
+    setBoxFeedback('loan', null, null)
+    try {
+      const payload = {
+        employee_id: identity.id,
+        saldo_pinjaman: parseNum(loan.saldo_pinjaman, 0),
+        angsuran: parseNum(loan.angsuran, 0),
+        status: loan.status || 'aktif',
+        keterangan: String(loan.keterangan || '').trim() || null,
+        updated_at: new Date().toISOString(),
+      }
+      if (loan.id) {
+        const { error } = await sb
+          .from('employee_loans')
+          .update(payload)
+          .eq('id', loan.id)
+          .eq('employee_id', identity.id)
+        if (error) throw error
+      } else {
+        const { error } = await sb.from('employee_loans').insert(payload)
+        if (error) throw error
+      }
+      await loadAll(identity.id)
+      setBoxFeedback('loan', 'success', 'Pinjaman karyawan tersimpan.')
+    } catch (err) {
+      setBoxFeedback('loan', 'error', err?.message || 'Gagal menyimpan pinjaman.')
+    } finally {
+      setBoxSaving('loan', false)
+    }
+  }
+
+  const anyBusy = Boolean(importingBox)
+
+  const primaryBevel = (key, disabled = false) =>
+    bevelButtonStyle({
+      bg: '#0284C7',
+      border: '#0369A1',
+      color: '#FFFFFF',
+      lip: '#075985',
+      pressed: pressedBtn === key,
+      disabled,
+    })
+
+  const importBevel = (key, disabled = false) =>
+    bevelButtonStyle({
+      bg: '#F0F9FF',
+      border: '#0284C7',
+      color: '#0369A1',
+      lip: '#075985',
+      pressed: pressedBtn === key,
+      disabled,
+    })
+
+  return (
+    <div style={{ maxWidth: 1120, margin: '0 auto', padding: 12, color: '#0F172A' }}>
+      <AdminNav />
+
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 8,
+          marginBottom: 10,
+        }}
+      >
+        <h2 style={{ margin: 0, fontSize: 20 }}>Manajemen Karyawan</h2>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={startNewEmployee}
+            {...pressHandlers('newEmployee')}
+            style={bevelButtonStyle({
+              bg: '#0284C7',
+              border: '#0369A1',
+              color: '#FFFFFF',
+              lip: '#075985',
+              pressed: pressedBtn === 'newEmployee',
+              padding: '7px 14px',
+              fontSize: 13,
+              borderRadius: 8,
+            })}
+          >
+            + Tambah Karyawan Baru
+          </button>
+
+          {isNewMode && (
+            <button
+              type="button"
+              onClick={cancelNewEmployee}
+              {...pressHandlers('cancelNewEmployee')}
+              style={bevelButtonStyle({
+                bg: '#FFFFFF',
+                border: '#64748B',
+                color: '#0F172A',
+                lip: '#94A3B8',
+                pressed: pressedBtn === 'cancelNewEmployee',
+                padding: '7px 14px',
+                fontSize: 13,
+                borderRadius: 8,
+              })}
+            >
+              Batal
+            </button>
+          )}
+        </div>
+      </div>
+
+      {loading && <p style={{ margin: '6px 0' }}>Memuat data...</p>}
+      {globalErr && <p style={{ margin: '6px 0', color: '#991B1B', fontWeight: 600 }}>{globalErr}</p>}
+
+      {importReport && (
+        <div
+          style={{
+            marginBottom: 10,
+            padding: '9px 12px',
+            borderRadius: 8,
+            border: `1px solid ${importReport.ok ? '#86EFAC' : '#FCA5A5'}`,
+            backgroundColor: importReport.ok ? '#F0FDF4' : '#FEF2F2',
+            color: importReport.ok ? '#166534' : '#991B1B',
+            fontSize: 12.5,
+          }}
+        >
+          <div style={{ fontWeight: 700 }}>{importReport.summary}</div>
+          {importReport.errors?.length > 0 && (
+            <ul style={{ margin: '4px 0 0 18px' }}>
+              {importReport.errors.slice(0, 8).map((msg, i) => (
+                <li key={i}>{msg}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+
+      {/* Panel Filter 2x2 */}
+      <section style={{ ...filterCardStyle, marginBottom: 10 }}>
+        <div style={grid2Style}>
+          <label style={fieldLabelStyle}>
+            <span>Cabang</span>
+            <select
+              value={filterBranchId}
+              onChange={(e) => handleBranchFilterChange(e.target.value)}
+              style={inputStyle}
+            >
+              <option value="">Semua Cabang</option>
+              {branches.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.nama}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label style={fieldLabelStyle}>
+            <span>Jabatan</span>
+            <select
+              value={filterJabatan}
+              onChange={(e) => handleJabatanFilterChange(e.target.value)}
+              style={inputStyle}
+            >
+              <option value="">Semua Jabatan</option>
+              {jabatanOptions.map((jab) => (
+                <option key={jab} value={jab}>
+                  {jab}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label style={fieldLabelStyle}>
+            <span>Nama Karyawan</span>
+            <select
+              value={isNewMode ? '' : selectedId}
+              onChange={(e) => {
+                const found = filteredRows.find((r) => r.id === e.target.value)
+                if (found) applyEmployeeToForms(found)
+              }}
+              style={inputStyle}
+            >
+              {isNewMode && <option value="">-- Mode Karyawan Baru --</option>}
+              {filteredRows.length === 0 && <option value="">Tidak ada karyawan cocok</option>}
+              {filteredRows.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.nama}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label style={fieldLabelStyle}>
+            <span>Cari</span>
+            <input
+              type="text"
+              placeholder="Ketik nama karyawan..."
+              value={searchName}
+              onChange={(e) => handleSearchNameChange(e.target.value)}
+              style={inputStyle}
+            />
+          </label>
+        </div>
+      </section>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {/* KOTAK 0 (HANYA MUNCUL SAAT + TAMBAH KARYAWAN BARU): BUAT AKUN LOGIN (AUTH) */}
+        {isNewMode && (
+          <form
+            onSubmit={handleCreateAuthUser}
+            style={{ ...authCreateCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
+            <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Buat Akun Login (Auth)</h3>
+
+            <div style={grid2Style}>
+              <label style={fieldLabelStyle}>
+                <span>
+                  Email Login <RequiredStar />
+                </span>
+                <input
+                  type="email"
+                  required
+                  placeholder="karyawan@email.com"
+                  value={authForm.email}
+                  onChange={(e) => {
+                    const nextEmail = e.target.value
+                    setAuthForm((prev) => ({ ...prev, email: nextEmail }))
+                    setIdentity((prev) => ({ ...prev, email: nextEmail }))
+                  }}
+                  style={inputStyle}
+                />
+              </label>
+
+              <label style={fieldLabelStyle}>
+                <span>
+                  Password Awal <RequiredStar />
+                </span>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  placeholder="Minimal 6 karakter"
+                  value={authForm.password}
+                  onChange={(e) => setAuthForm((prev) => ({ ...prev, password: e.target.value }))}
+                  style={inputStyle}
+                />
+              </label>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={authForm.autoConfirm}
+                    onChange={(e) => setAuthForm((prev) => ({ ...prev, autoConfirm: e.target.checked }))}
+                  />
+                  <span>Auto confirm user (tanpa email konfirmasi)</span>
+                </label>
+                <BoxFeedback status={feedback.auth} />
+              </div>
+
+              <button
+                type="submit"
+                disabled={creatingAuth || saving.auth}
+                {...pressHandlers('createAuth')}
+                style={bevelButtonStyle({
+                  bg: '#059669',
+                  border: '#047857',
+                  color: '#FFFFFF',
+                  lip: '#065F46',
+                  pressed: pressedBtn === 'createAuth',
+                  disabled: creatingAuth || saving.auth,
+                  padding: '7px 14px',
+                })}
+              >
+                {creatingAuth ? 'Membuat Akun...' : 'Buat Akun Auth'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* KOTAK 1: IDENTITAS KEPEGAWAIAN */}
+        <form onSubmit={handleSaveIdentity} style={{ ...identityCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Identitas Kepegawaian</h3>
+
+          <div style={grid2Style}>
+            <label style={fieldLabelStyle}>
+              <span>
+                Nama Lengkap <RequiredStar />
+              </span>
+              <input
+                type="text"
+                required
+                value={identity.nama}
+                onChange={(e) => setIdentity({ ...identity, nama: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>NIP</span>
+              <input
+                type="text"
+                value={identity.nip}
+                onChange={(e) => setIdentity({ ...identity, nip: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>Jabatan</span>
+              <input
+                type="text"
+                value={identity.jabatan}
+                onChange={(e) => setIdentity({ ...identity, jabatan: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>No. Rekening (BCA)</span>
+              <input
+                type="text"
+                value={identity.no_rekening}
+                onChange={(e) => setIdentity({ ...identity, no_rekening: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>Cabang</span>
+              <select
+                value={identity.branch_id}
+                onChange={(e) => setIdentity({ ...identity, branch_id: e.target.value })}
+                style={inputStyle}
+              >
+                <option value="">-- Pilih Cabang --</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.nama}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>Sisa Cuti</span>
+              <input
+                type="number"
+                value={identity.sisa_cuti}
+                onChange={(e) => setIdentity({ ...identity, sisa_cuti: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>Status Karyawan</span>
+              <select
+                value={identity.active ? 'aktif' : 'tidak_aktif'}
+                onChange={(e) => setIdentity({ ...identity, active: e.target.value === 'aktif' })}
+                style={inputStyle}
+              >
+                <option value="aktif">Aktif</option>
+                <option value="tidak_aktif">Tidak Aktif</option>
+              </select>
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>Role</span>
+              <select
+                value={identity.role}
+                onChange={(e) => setIdentity({ ...identity, role: e.target.value })}
+                style={inputStyle}
+              >
+                <option value="user">user</option>
+                <option value="admin">admin</option>
+              </select>
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>Email Login (untuk Undangan Auth)</span>
+              <input
+                type="email"
+                disabled={isEmailLocked}
+                placeholder="nama@email.com"
+                value={identity.email}
+                onChange={(e) => setIdentity({ ...identity, email: e.target.value })}
+                style={isEmailLocked ? disabledInputStyle : inputStyle}
+              />
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>Auth User ID (otomatis setelah undangan / UUID Auth)</span>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  type="text"
+                  disabled={isAuthIdLocked}
+                  placeholder="Kosongkan atau isi UUID manual jika darurat"
+                  value={identity.auth_user_id}
+                  onChange={(e) => setIdentity({ ...identity, auth_user_id: e.target.value })}
+                  style={isAuthIdLocked ? disabledInputStyle : inputStyle}
+                />
+                {identity.auth_user_id && (
+                  <button
+                    type="button"
+                    onClick={handleCopyAuthUserId}
+                    {...pressHandlers('copyUuid')}
+                    style={bevelButtonStyle({
+                      bg: copiedUuid ? '#DCFCE7' : '#FFFFFF',
+                      border: copiedUuid ? '#16A34A' : '#64748B',
+                      color: copiedUuid ? '#166534' : '#0F172A',
+                      lip: copiedUuid ? '#15803D' : '#94A3B8',
+                      pressed: pressedBtn === 'copyUuid',
+                      padding: '6px 10px',
+                      fontSize: 12,
+                      whiteSpace: 'nowrap',
+                    })}
+                  >
+                    {copiedUuid ? 'Tersalin' : 'Salin'}
+                  </button>
+                )}
+              </div>
+            </label>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+            }}
+          >
+            <BoxFeedback status={feedback.identity} />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                disabled={inviteDisabled}
+                onClick={handleInviteAuthUser}
+                {...pressHandlers('invite')}
+                style={bevelButtonStyle({
+                  bg: '#F0FDFA',
+                  border: '#0F766E',
+                  color: '#0F766E',
+                  lip: '#115E59',
+                  pressed: pressedBtn === 'invite',
+                  disabled: inviteDisabled,
+                  padding: '7px 12px',
+                })}
+              >
+                {inviting ? 'Mengirim...' : 'Kirim Undangan Auth'}
+              </button>
+              <button
+                type="submit"
+                disabled={saving.identity}
+                {...pressHandlers('saveIdentity')}
+                style={primaryBevel('saveIdentity', saving.identity)}
+              >
+                {saving.identity ? 'Menyimpan...' : 'Simpan Identitas'}
+              </button>
+            </div>
+          </div>
+        </form>
+
+        {/* KOTAK 2: GAJI & POTONGAN */}
+        <form onSubmit={handleSaveSalary} style={{ ...salaryCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Gaji &amp; Potongan</h3>
+
+          <div style={subBoxStyle}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 5 }}>Komponen Gaji</div>
+            <div style={grid2Style}>
+              <RupiahInput
+                label="Gaji Pokok"
+                value={salary.gaji_pokok}
+                onChange={(v) => setSalary({ ...salary, gaji_pokok: v })}
+              />
+              <RupiahInput
+                label="Tunjangan Jabatan"
+                value={salary.tunjangan_jabatan}
+                onChange={(v) => setSalary({ ...salary, tunjangan_jabatan: v })}
+              />
+              <RupiahInput
+                label="Tunjangan Hadir"
+                value={salary.tunjangan_hadir}
+                onChange={(v) => setSalary({ ...salary, tunjangan_hadir: v })}
+              />
+              <RupiahInput
+                label="Makan & Transport"
+                value={salary.makan_transport}
+                onChange={(v) => setSalary({ ...salary, makan_transport: v })}
+              />
+            </div>
+          </div>
+
+          <div style={subBoxStyle}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 5 }}>Potongan</div>
+            <RupiahInput
+              label="PPh 21"
+              value={salary.pph_21}
+              onChange={(v) => setSalary({ ...salary, pph_21: v })}
+            />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <BoxFeedback status={feedback.salary} />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="submit"
+                disabled={saving.salary || anyBusy}
+                {...pressHandlers('saveSalary')}
+                style={primaryBevel('saveSalary', saving.salary || anyBusy)}
+              >
+                {saving.salary ? 'Menyimpan...' : 'Simpan Gaji & Potongan'}
+              </button>
+              <button
+                type="button"
+                disabled={saving.salary || anyBusy}
+                onClick={() => salaryCsvRef.current?.click()}
+                {...pressHandlers('importSalary')}
+                style={importBevel('importSalary', saving.salary || anyBusy)}
+              >
+                {importingBox === 'salary' ? 'Mengimpor...' : 'Import Gaji'}
+              </button>
+              <input
+                ref={salaryCsvRef}
+                type="file"
+                accept=".csv,text/csv"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) handleImportBoxCsv('salary', file)
+                }}
+              />
+            </div>
+          </div>
+        </form>
+
+        {/* KOTAK 3: BPJS KESEHATAN */}
+        <form onSubmit={handleSaveBpjsKes} style={{ ...bpjsKesCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>BPJS Kesehatan</h3>
+
+          <div style={grid2Style}>
+            <label style={fieldLabelStyle}>
+              <span>
+                No. BPJS Kesehatan <RequiredStar />
+              </span>
+              <input
+                type="text"
+                required
+                value={bpjsKes.no_bpjs_kesehatan}
+                onChange={(e) => setBpjsKes({ ...bpjsKes, no_bpjs_kesehatan: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+            <RupiahInput
+              label="Premi BPJS Kesehatan"
+              value={bpjsKes.premi}
+              onChange={(v) => setBpjsKes({ ...bpjsKes, premi: v })}
+            />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <BoxFeedback status={feedback.bpjsKes} />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="submit"
+                disabled={saving.bpjsKes || anyBusy}
+                {...pressHandlers('saveBpjsKes')}
+                style={primaryBevel('saveBpjsKes', saving.bpjsKes || anyBusy)}
+              >
+                {saving.bpjsKes ? 'Menyimpan...' : 'Simpan BPJS Kesehatan'}
+              </button>
+              <button
+                type="button"
+                disabled={saving.bpjsKes || anyBusy}
+                onClick={() => bpjsKesCsvRef.current?.click()}
+                {...pressHandlers('importBpjsKes')}
+                style={importBevel('importBpjsKes', saving.bpjsKes || anyBusy)}
+              >
+                {importingBox === 'bpjsKes' ? 'Mengimpor...' : 'Import BPJS Kes'}
+              </button>
+              <input
+                ref={bpjsKesCsvRef}
+                type="file"
+                accept=".csv,text/csv"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) handleImportBoxCsv('bpjsKes', file)
+                }}
+              />
+            </div>
+          </div>
+        </form>
+
+        {/* KOTAK 4: BPJS KETENAGAKERJAAN */}
+        <form onSubmit={handleSaveBpjsTk} style={{ ...bpjsTkCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>BPJS Ketenagakerjaan</h3>
+
+          <label style={fieldLabelStyle}>
+            <span>
+              No. BPJS Tenaga Kerja <RequiredStar />
+            </span>
+            <input
+              type="text"
+              required
+              value={bpjsTk.no_bpjs_tk}
+              onChange={(e) => setBpjsTk({ ...bpjsTk, no_bpjs_tk: e.target.value })}
+              style={inputStyle}
+            />
+          </label>
+
+          <div style={grid2Style}>
+            <div style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 7, minWidth: 0 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700 }}>Potongan</div>
+              <RupiahInput
+                label="BPJS Pensiun"
+                value={bpjsTk.potongan_bpjs_pensiun}
+                onChange={(v) => setBpjsTk({ ...bpjsTk, potongan_bpjs_pensiun: v })}
+              />
+              <RupiahInput
+                label="BPJS Tenaga Kerja"
+                value={bpjsTk.potongan_bpjs_tk}
+                onChange={(v) => setBpjsTk({ ...bpjsTk, potongan_bpjs_tk: v })}
+              />
+            </div>
+
+            <div style={{ ...subBoxStyle, display: 'flex', flexDirection: 'column', gap: 7, minWidth: 0 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 700 }}>Subsidi Perusahaan</div>
+              <RupiahInput
+                label="BPJS Pensiun"
+                value={bpjsTk.subsidi_bpjs_pensiun}
+                onChange={(v) => setBpjsTk({ ...bpjsTk, subsidi_bpjs_pensiun: v })}
+              />
+              <RupiahInput
+                label="BPJS Tenaga Kerja"
+                value={bpjsTk.subsidi_bpjs_tk}
+                onChange={(v) => setBpjsTk({ ...bpjsTk, subsidi_bpjs_tk: v })}
+              />
+              <RupiahInput
+                label="BPJS Kematian"
+                value={bpjsTk.bpjs_kematian}
+                onChange={(v) => setBpjsTk({ ...bpjsTk, bpjs_kematian: v })}
+              />
+              <RupiahInput
+                label="BPJS JKK"
+                value={bpjsTk.bpjs_jkk}
+                onChange={(v) => setBpjsTk({ ...bpjsTk, bpjs_jkk: v })}
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <BoxFeedback status={feedback.bpjsTk} />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="submit"
+                disabled={saving.bpjsTk || anyBusy}
+                {...pressHandlers('saveBpjsTk')}
+                style={primaryBevel('saveBpjsTk', saving.bpjsTk || anyBusy)}
+              >
+                {saving.bpjsTk ? 'Menyimpan...' : 'Simpan BPJS Tenaga Kerja'}
+              </button>
+              <button
+                type="button"
+                disabled={saving.bpjsTk || anyBusy}
+                onClick={() => bpjsTkCsvRef.current?.click()}
+                {...pressHandlers('importBpjsTk')}
+                style={importBevel('importBpjsTk', saving.bpjsTk || anyBusy)}
+              >
+                {importingBox === 'bpjsTk' ? 'Mengimpor...' : 'Import BPJS TK'}
+              </button>
+              <input
+                ref={bpjsTkCsvRef}
+                type="file"
+                accept=".csv,text/csv"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) handleImportBoxCsv('bpjsTk', file)
+                }}
+              />
+            </div>
+          </div>
+        </form>
+
+        {/* KOTAK 5: PINJAMAN KARYAWAN */}
+        <form onSubmit={handleSaveLoan} style={{ ...loanCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Pinjaman Karyawan</h3>
+
+          <div style={grid2Style}>
+            <RupiahInput
+              label="Saldo Pinjaman"
+              value={loan.saldo_pinjaman}
+              onChange={(v) => setLoan({ ...loan, saldo_pinjaman: v })}
+            />
+            <RupiahInput
+              label="Angsuran / Bulan"
+              value={loan.angsuran}
+              onChange={(v) => setLoan({ ...loan, angsuran: v })}
+            />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <BoxFeedback status={feedback.loan} />
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="submit"
+                disabled={saving.loan || anyBusy}
+                {...pressHandlers('saveLoan')}
+                style={primaryBevel('saveLoan', saving.loan || anyBusy)}
+              >
+                {saving.loan ? 'Menyimpan...' : 'Simpan Pinjaman'}
+              </button>
+              <button
+                type="button"
+                disabled={saving.loan || anyBusy}
+                onClick={() => loanCsvRef.current?.click()}
+                {...pressHandlers('importLoan')}
+                style={importBevel('importLoan', saving.loan || anyBusy)}
+              >
+                {importingBox === 'loan' ? 'Mengimpor...' : 'Import Pinjaman'}
+              </button>
+              <input
+                ref={loanCsvRef}
+                type="file"
+                accept=".csv,text/csv"
+                style={{ display: 'none' }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) handleImportBoxCsv('loan', file)
+                }}
+              />
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  )
+}
