@@ -151,6 +151,7 @@ function getPhotoPathsFromRow(row) {
     'foto_masuk_path',
     'foto_pulang_path',
     'bukti_url',
+    'bukti_path',
     'file_path',
   ]) {
     const v = row?.[col]
@@ -614,6 +615,23 @@ export default function AdminPengaturan() {
     URL.revokeObjectURL(url)
   }
 
+  function buildCsvFromRows(rows, filename, label) {
+    if (!rows.length) {
+      setErrMsg(`Tidak ada data ${label} untuk ${backupYm}.`)
+      return false
+    }
+    const headers = Object.keys(rows[0])
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const csv = [
+      headers.join(';'),
+      ...rows.map((r) => headers.map((h) => esc(r[h])).join(';')),
+    ].join('\n')
+
+    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })
+    triggerBlobDownload(blob, filename)
+    return true
+  }
+
   async function handleDownloadAttendanceCsv() {
     const yakin = window.confirm(
       `Apakah Anda yakin ingin mengunduh CSV absensi periode ${backupYm}?`
@@ -645,23 +663,52 @@ export default function AdminPengaturan() {
         }
       })
 
-      if (!rows.length) {
-        setErrMsg(`Tidak ada data absensi untuk ${backupYm}.`)
-        return
+      if (buildCsvFromRows(rows, `attendance_${backupYm}.csv`, 'absensi')) {
+        setMsg(`CSV absensi ${backupYm} (${rows.length} baris) berhasil diunduh.`)
       }
-
-      const headers = Object.keys(rows[0])
-      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
-      const csv = [
-        headers.join(';'),
-        ...rows.map((r) => headers.map((h) => esc(r[h])).join(';')),
-      ].join('\n')
-
-      const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' })
-      triggerBlobDownload(blob, `attendance_${backupYm}.csv`)
-      setMsg(`CSV absensi ${backupYm} (${rows.length} baris) berhasil diunduh.`)
     } catch (err) {
       setErrMsg(err?.message || 'Gagal download CSV absensi.')
+    } finally {
+      setBackupBusy('')
+    }
+  }
+
+  async function handleDownloadLeavesCsv() {
+    const yakin = window.confirm(
+      `Apakah Anda yakin ingin mengunduh CSV leaves (izin/cuti) periode ${backupYm}?`
+    )
+    if (!yakin) return
+
+    setBackupBusy('csvLeaves')
+    setErrMsg('')
+    setMsg('')
+    try {
+      const [{ data, error }, { empMap, branchMap }] = await Promise.all([
+        sb
+          .from('leaves')
+          .select('*')
+          .gte('tanggal', backupStart)
+          .lte('tanggal', backupEnd)
+          .order('tanggal', { ascending: true }),
+        loadEmployeeAndBranchMaps(),
+      ])
+      if (error) throw error
+
+      const rows = (data || []).map((r) => {
+        const empInfo = empMap.get(String(r.employee_id || ''))
+        const brId = r.branch_id || empInfo?.branch_id || ''
+        return {
+          ...r,
+          nama_karyawan: empInfo?.nama || '',
+          nama_cabang: branchMap.get(String(brId)) || '',
+        }
+      })
+
+      if (buildCsvFromRows(rows, `leaves_${backupYm}.csv`, 'leaves')) {
+        setMsg(`CSV leaves ${backupYm} (${rows.length} baris) berhasil diunduh.`)
+      }
+    } catch (err) {
+      setErrMsg(err?.message || 'Gagal download CSV leaves.')
     } finally {
       setBackupBusy('')
     }
@@ -789,6 +836,36 @@ export default function AdminPengaturan() {
       setMsg(`Data absensi ${backupYm} terhapus: ${deletedRows?.length || 0} baris.`)
     } catch (err) {
       setErrMsg(err?.message || 'Gagal menghapus data absensi.')
+    } finally {
+      setBackupBusy('')
+    }
+  }
+
+  async function handleDeleteLeavesMonth() {
+    const yakin1 = window.confirm(
+      `Apakah Anda yakin ingin MENGHAPUS data leaves (izin/cuti) periode ${backupYm}? Pastikan CSV leaves sudah diunduh.`
+    )
+    if (!yakin1) return
+
+    const yakin2 = window.confirm(
+      `Konfirmasi ulang: hapus permanen semua baris leaves untuk ${backupYm}?`
+    )
+    if (!yakin2) return
+
+    setBackupBusy('delLeaves')
+    setErrMsg('')
+    setMsg('')
+    try {
+      const { data: deletedRows, error } = await sb
+        .from('leaves')
+        .delete()
+        .gte('tanggal', backupStart)
+        .lte('tanggal', backupEnd)
+        .select('id')
+      if (error) throw error
+      setMsg(`Data leaves ${backupYm} terhapus: ${deletedRows?.length || 0} baris.`)
+    } catch (err) {
+      setErrMsg(err?.message || 'Gagal menghapus data leaves.')
     } finally {
       setBackupBusy('')
     }
@@ -1418,6 +1495,15 @@ export default function AdminPengaturan() {
             <button
               type="button"
               disabled={backupDisabled}
+              onClick={handleDownloadLeavesCsv}
+              {...pressHandlers('dlLeaves')}
+              style={primaryBevel('dlLeaves', backupDisabled)}
+            >
+              {backupBusy === 'csvLeaves' ? 'Mengunduh...' : 'Download Leaves'}
+            </button>
+            <button
+              type="button"
+              disabled={backupDisabled}
               onClick={handleDeleteAttendanceMonth}
               {...pressHandlers('delDb')}
               style={bevelButtonStyle({
@@ -1446,6 +1532,22 @@ export default function AdminPengaturan() {
               })}
             >
               {backupBusy === 'delPhoto' ? 'Menghapus...' : 'Hapus Foto Storage'}
+            </button>
+            <button
+              type="button"
+              disabled={backupDisabled}
+              onClick={handleDeleteLeavesMonth}
+              {...pressHandlers('delLeaves')}
+              style={bevelButtonStyle({
+                bg: '#FFE4E6',
+                border: '#FDA4AF',
+                color: '#9F1239',
+                lip: '#FB7185',
+                pressed: pressedBtn === 'delLeaves',
+                disabled: backupDisabled,
+              })}
+            >
+              {backupBusy === 'delLeaves' ? 'Menghapus...' : 'Hapus Leaves'}
             </button>
           </div>
         </div>
