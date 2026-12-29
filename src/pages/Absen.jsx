@@ -1,3 +1,4 @@
+// --- IMPORTS & KONFIGURASI AWAL ---
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { get, set } from 'idb-keyval'
@@ -175,6 +176,20 @@ function parseTimeToSec(timeStr, fallbackSec = 17 * 3600) {
   const ss = Number(parts[2] ?? 0)
   if (Number.isNaN(hh) || Number.isNaN(mm) || Number.isNaN(ss)) return fallbackSec
   return hh * 3600 + mm * 60 + ss
+}
+
+function resolveOutFromSecForDate(isoDate, defaultOutFromSec, outSchedules = []) {
+  if (!isoDate || !Array.isArray(outSchedules) || outSchedules.length === 0) {
+    return defaultOutFromSec
+  }
+  for (const sched of outSchedules) {
+    const start = toIsoDateOnly(sched?.start_date)
+    const end = toIsoDateOnly(sched?.end_date || sched?.start_date)
+    if (start && end && isoDate >= start && isoDate <= end && sched?.out_from) {
+      return parseTimeToSec(sched.out_from, defaultOutFromSec)
+    }
+  }
+  return defaultOutFromSec
 }
 
 function enumerateDatesInclusive(tglMulaiStr, tglSelesaiStr) {
@@ -891,6 +906,7 @@ export default function Absen() {
         { data: lvData, error: lvErr },
         { data: lvReqData },
         { data: setData },
+        { data: outScheduleData },
         { data: salaryData, error: salaryErr },
         { data: loanData, error: loanErr },
         { data: bpjsKes, error: bpjsKesErr },
@@ -906,6 +922,10 @@ export default function Absen() {
         sb.from('leaves').select('*').in('employee_id', idCandidates),
         sb.from('leave_requests').select('*').in('employee_id', idCandidates),
         sb.from('settings').select('out_from').maybeSingle(),
+        sb
+          .from('out_schedules')
+          .select('start_date, end_date, out_from')
+          .order('start_date', { ascending: true }),
         sb
           .from('employee_salaries')
           .select(
@@ -1089,11 +1109,17 @@ export default function Absen() {
             Number(partsWib[2] || 0)
         }
 
+        const rowOutFromSec = resolveOutFromSecForDate(
+          tgl,
+          outFromSec,
+          outScheduleData || []
+        )
+
         const isEarlyOutRecord =
           !adaIzin &&
           !isTidakMasukIzin &&
           !isFieldOut &&
-          ((jamPulangDetik !== null && jamPulangDetik < outFromSec) ||
+          ((jamPulangDetik !== null && jamPulangDetik < rowOutFromSec) ||
             earlyStatusLower === 'pulang cepat' ||
             earlyStatusLower === 'pulang cepat acc')
         const isApprovedEarlyOut =
@@ -1464,6 +1490,7 @@ export default function Absen() {
         { data: lvData, error: lvErr },
         { data: lvReqData },
         { data: setData },
+        { data: outScheduleData },
         { data: holidayData },
       ] = await Promise.all([
         sb
@@ -1477,6 +1504,10 @@ export default function Absen() {
         sb.from('leaves').select('*').in('employee_id', idCandidates),
         sb.from('leave_requests').select('*').in('employee_id', idCandidates),
         sb.from('settings').select('out_from').maybeSingle(),
+        sb
+          .from('out_schedules')
+          .select('start_date, end_date, out_from')
+          .order('start_date', { ascending: true }),
         sb.from('holidays').select('*').order('start_date', { ascending: true }),
       ])
 
@@ -1736,11 +1767,17 @@ export default function Absen() {
             Number(partsWib[2] || 0)
         }
 
+        const rowOutFromSec = resolveOutFromSecForDate(
+          tgl,
+          outFromSec,
+          outScheduleData || []
+        )
+
         const isEarlyOutRecord =
           !adaIzin &&
           !isTidakMasukIzin &&
           !isFieldOut &&
-          ((jamPulangDetik !== null && jamPulangDetik < outFromSec) ||
+          ((jamPulangDetik !== null && jamPulangDetik < rowOutFromSec) ||
             earlyStatusLower === 'pulang cepat' ||
             earlyStatusLower === 'pulang cepat acc')
         const isApprovedEarlyOut =
