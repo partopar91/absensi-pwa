@@ -34,6 +34,8 @@ const PDF_STATUS_THEME = {
   acc: { fill: [220, 252, 231], text: [22, 101, 52] },
 }
 
+const ALFA_PENALTY_RP = 50000
+
 // --- HELPER STYLE KARTU & TOMBOL BEVEL ---
 function cardSurfaceStyle({
   isDark,
@@ -139,7 +141,7 @@ function bindBevelHandlers(disabled, restShadow, activeShadow) {
   }
 }
 
-// --- HELPER TANGGAL, WAKTU & TERBILANG ---
+// --- HELPER TANGGAL, WAKTU, AUTO-ALFA & TERBILANG ---
 function toIsoDateOnly(val) {
   if (!val) return ''
   if (val instanceof Date) {
@@ -147,6 +149,15 @@ function toIsoDateOnly(val) {
     return val.toISOString().slice(0, 10)
   }
   return String(val).split('T')[0].trim()
+}
+
+function toWibIsoDate(date = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
 }
 
 function formatTanggalSlash(dateStr) {
@@ -244,7 +255,7 @@ function buildHolidayMapForPdf(holidays = [], branchId = '') {
   return map
 }
 
-function getPdfDayCategory(isoDate, holidayMap) {
+function getPdfDayCategory(isoDate, holidayMap, workingDays = [1, 2, 3, 4, 5]) {
   const holiday = holidayMap.get(isoDate)
   if (holiday?.kind === 'weekend_override') {
     return { type: 'workday', label: holiday.label, kind: '' }
@@ -259,7 +270,43 @@ function getPdfDayCategory(isoDate, holidayMap) {
   if (dayOfWeek === 0) {
     return { type: 'weekend', label: 'Libur Minggu', kind: 'sunday' }
   }
+  if (!workingDays.includes(dayOfWeek)) {
+    return { type: 'weekend', label: 'Libur', kind: 'holiday' }
+  }
   return { type: 'workday', label: '', kind: '' }
+}
+
+function isEmployeeActiveOnDate(emp, isoDate) {
+  if (!emp || !isoDate) return true
+  if (emp.is_active === false || emp.aktif === false) return false
+  const joinIso = toIsoDateOnly(
+    emp.tanggal_masuk || emp.join_date || emp.created_at || ''
+  )
+  if (joinIso && isoDate < joinIso) return false
+  return true
+}
+
+function collectAutoAlfaDates({
+  emp,
+  startDate,
+  endDate,
+  todayWibIso,
+  holidayMap,
+  coveredDatesSet,
+  workingDays = [1, 2, 3, 4, 5],
+}) {
+  const clampedEnd = endDate > todayWibIso ? todayWibIso : endDate
+  if (!startDate || !clampedEnd || startDate > clampedEnd) return []
+
+  const result = []
+  for (const isoDate of enumerateDatesInclusive(startDate, clampedEnd)) {
+    const cat = getPdfDayCategory(isoDate, holidayMap, workingDays)
+    if (cat.type !== 'workday') continue
+    if (!isEmployeeActiveOnDate(emp, isoDate)) continue
+    if (coveredDatesSet?.has(isoDate)) continue
+    result.push(isoDate)
+  }
+  return result
 }
 
 function getLeaveEntryDates(leaveRow) {
@@ -877,7 +924,7 @@ export default function Absen() {
     }
   }
 
-  // --- HANDLER DOWNLOAD PDF SLIP GAJI (GAJI + PINJAMAN + BPJS KES + BPJS TK) ---
+  // --- HANDLER DOWNLOAD PDF SLIP GAJI (GAJI + PINJAMAN + BPJS KES + BPJS TK + AUTO-ALFA) ---
   async function handleDownloadSlipGajiPdf() {
     setErrorMsg('')
     if (!emp?.id) {
@@ -907,6 +954,7 @@ export default function Absen() {
         { data: lvReqData },
         { data: setData },
         { data: outScheduleData },
+        { data: holidayData },
         { data: salaryData, error: salaryErr },
         { data: loanData, error: loanErr },
         { data: bpjsKes, error: bpjsKesErr },
@@ -926,6 +974,7 @@ export default function Absen() {
           .from('out_schedules')
           .select('start_date, end_date, out_from')
           .order('start_date', { ascending: true }),
+        sb.from('holidays').select('*').order('start_date', { ascending: true }),
         sb
           .from('employee_salaries')
           .select(
@@ -1138,15 +1187,29 @@ export default function Absen() {
         if (isLateRecord && !isApprovedLate) potonganAbsensi += 10000
         if (isEarlyOutRecord && !isApprovedEarlyOut) potonganAbsensi += 10000
         if (adaIjinSemua) {
-          if (!isApprovedLeave) potonganAbsensi += 50000
+          if (!isApprovedLeave) potonganAbsensi += ALFA_PENALTY_RP
         } else if (tidakMasuk) {
-          potonganAbsensi += 50000
+          potonganAbsensi += ALFA_PENALTY_RP
         }
         if (tidakAbsenPagi && noInApprovalLower !== 'disetujui') potonganAbsensi += 5000
         if (tidakAbsenSore && noOutApprovalLower !== 'disetujui') potonganAbsensi += 5000
         if (isFieldIn && !isApprovedFieldIn) potonganAbsensi += 5000
         if (isFieldOut && !isApprovedFieldOut) potonganAbsensi += 5000
       }
+
+      const holidayMapSlip = buildHolidayMapForPdf(
+        holidayData || [],
+        selectedBranch?.id || ''
+      )
+      const alfaDatesSlip = collectAutoAlfaDates({
+        emp,
+        startDate: prevStartDate,
+        endDate: prevEndDate,
+        todayWibIso: toWibIsoDate(),
+        holidayMap: holidayMapSlip,
+        coveredDatesSet: existingSlipDates,
+      })
+      potonganAbsensi += alfaDatesSlip.length * ALFA_PENALTY_RP
 
       const premiBpjsKes = Number(bpjsKes?.premi ?? 0)
 
@@ -1463,7 +1526,7 @@ export default function Absen() {
     }
   }
 
-  // --- HANDLER DOWNLOAD PDF REKAP HARIAN ---
+  // --- HANDLER DOWNLOAD PDF REKAP HARIAN (TERMASUK AUTO-ALFA & HARI LIBUR) ---
   async function handleDownloadRekapPdf() {
     setErrorMsg('')
     if (!emp?.id) {
@@ -1567,24 +1630,53 @@ export default function Absen() {
         }
       }
 
-      const merged = [...(attData || []), ...syntheticLeaveRows].sort((a, b) => {
+      const holidayMap = buildHolidayMapForPdf(
+        holidayData || [],
+        selectedBranch?.id || ''
+      )
+      const alfaDatesPdf = collectAutoAlfaDates({
+        emp,
+        startDate,
+        endDate,
+        todayWibIso: toWibIsoDate(),
+        holidayMap,
+        coveredDatesSet: existingDates,
+      })
+
+      const syntheticAlfaRows = alfaDatesPdf.map((dt) => {
+        existingDates.add(dt)
+        return {
+          id: `alfa-${dt}`,
+          tanggal: dt,
+          masuk_at: null,
+          pulang_at: null,
+          late_minutes: 0,
+          status: 'Alfa',
+          approval_status: '',
+          early_out_status: '',
+          early_out_approval: '',
+          no_in_status: '',
+          no_in_approval: '',
+          no_out_status: '',
+          no_out_approval: '',
+          field_in_approval: '',
+          field_out_approval: '',
+          branches: { nama: defaultBranchName },
+          _isAlfaGap: true,
+        }
+      })
+
+      const merged = [
+        ...(attData || []),
+        ...syntheticLeaveRows,
+        ...syntheticAlfaRows,
+      ].sort((a, b) => {
         const tglA = toIsoDateOnly(a.tanggal)
         const tglB = toIsoDateOnly(b.tanggal)
         if (tglA !== tglB) return tglA.localeCompare(tglB)
         return String(a.masuk_at || '').localeCompare(String(b.masuk_at || ''))
       })
 
-      if (merged.length === 0) {
-        setErrorMsg(
-          `Tidak ada data absensi pada bulan ${formatNamaBulan(selectedMonth)}.`
-        )
-        return
-      }
-
-      const holidayMap = buildHolidayMapForPdf(
-        holidayData || [],
-        selectedBranch?.id || ''
-      )
       const datesWithRows = new Set(merged.map((r) => toIsoDateOnly(r.tanggal)))
 
       const displayItems = merged.map((r) => ({ type: 'row', row: r }))
@@ -1606,6 +1698,13 @@ export default function Absen() {
         const db = b.type === 'marker' ? b.isoDate : toIsoDateOnly(b.row.tanggal)
         return da.localeCompare(db)
       })
+
+      if (displayItems.length === 0) {
+        setErrorMsg(
+          `Tidak ada data absensi pada bulan ${formatNamaBulan(selectedMonth)}.`
+        )
+        return
+      }
 
       let totalSakit = 0
       let totalPerjadin = 0
@@ -1636,6 +1735,31 @@ export default function Absen() {
 
         const r = item.row
         const tgl = toIsoDateOnly(r.tanggal)
+
+        if (r._isAlfaGap) {
+          totalIjinTidakMasuk += 1
+          totalPotTidakMasuk += ALFA_PENALTY_RP
+          return [
+            formatTanggalSlash(r.tanggal),
+            r.branches?.nama || defaultBranchName,
+            '-',
+            'Alfa',
+            '-',
+            '',
+            '',
+            '',
+            '1',
+            '',
+            '',
+            '',
+            ALFA_PENALTY_RP.toLocaleString('id-ID'),
+            '',
+            '',
+            '',
+            '',
+          ]
+        }
+
         const izinHariIni = leaveByDate.get(tgl)
 
         const jenisIzin = String(izinHariIni?._kategori || '').trim().toLowerCase()
@@ -1803,9 +1927,9 @@ export default function Absen() {
         const potTidakMasuk = adaIjinSemua
           ? isApprovedLeave
             ? 0
-            : 50000
+            : ALFA_PENALTY_RP
           : tidakMasuk
-            ? 50000
+            ? ALFA_PENALTY_RP
             : 0
         const potTidakAbsenPagi = isUnapprovedNoIn ? 5000 : 0
         const potTidakAbsenSore = isUnapprovedNoOut ? 5000 : 0
