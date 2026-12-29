@@ -59,7 +59,7 @@ function bevelButtonStyle({
   highlight = 'rgba(255, 255, 255, 0.48)',
   pressed = false,
   disabled = false,
-  padding = '10px 16px',
+  padding = '10px 14px',
   fontSize = 13.5,
   borderRadius = 10,
   alignSelf,
@@ -73,6 +73,7 @@ function bevelButtonStyle({
       color,
       fontWeight: 700,
       fontSize,
+      textAlign: 'center',
       ...(alignSelf ? { alignSelf } : {}),
       cursor: 'not-allowed',
       opacity: 0.55,
@@ -90,6 +91,7 @@ function bevelButtonStyle({
     color,
     fontWeight: 700,
     fontSize,
+    textAlign: 'center',
     ...(alignSelf ? { alignSelf } : {}),
     cursor: 'pointer',
     boxShadow: pressed
@@ -675,7 +677,7 @@ export default function AdminPengaturan() {
 
   async function handleDownloadLeavesCsv() {
     const yakin = window.confirm(
-      `Apakah Anda yakin ingin mengunduh CSV leaves (izin/cuti) periode ${backupYm}?`
+      `Apakah Anda yakin ingin mengunduh CSV ijin (leaves) periode ${backupYm}?`
     )
     if (!yakin) return
 
@@ -704,11 +706,11 @@ export default function AdminPengaturan() {
         }
       })
 
-      if (buildCsvFromRows(rows, `leaves_${backupYm}.csv`, 'leaves')) {
-        setMsg(`CSV leaves ${backupYm} (${rows.length} baris) berhasil diunduh.`)
+      if (buildCsvFromRows(rows, `leaves_${backupYm}.csv`, 'ijin')) {
+        setMsg(`CSV ijin ${backupYm} (${rows.length} baris) berhasil diunduh.`)
       }
     } catch (err) {
-      setErrMsg(err?.message || 'Gagal download CSV leaves.')
+      setErrMsg(err?.message || 'Gagal download CSV ijin.')
     } finally {
       setBackupBusy('')
     }
@@ -843,7 +845,7 @@ export default function AdminPengaturan() {
 
   async function handleDeleteLeavesMonth() {
     const yakin1 = window.confirm(
-      `Apakah Anda yakin ingin MENGHAPUS data leaves (izin/cuti) periode ${backupYm}? Pastikan CSV leaves sudah diunduh.`
+      `Apakah Anda yakin ingin MENGHAPUS data ijin (leaves) periode ${backupYm}? Pastikan CSV ijin sudah diunduh.`
     )
     if (!yakin1) return
 
@@ -863,9 +865,9 @@ export default function AdminPengaturan() {
         .lte('tanggal', backupEnd)
         .select('id')
       if (error) throw error
-      setMsg(`Data leaves ${backupYm} terhapus: ${deletedRows?.length || 0} baris.`)
+      setMsg(`Data ijin ${backupYm} terhapus: ${deletedRows?.length || 0} baris.`)
     } catch (err) {
-      setErrMsg(err?.message || 'Gagal menghapus data leaves.')
+      setErrMsg(err?.message || 'Gagal menghapus data ijin.')
     } finally {
       setBackupBusy('')
     }
@@ -925,6 +927,16 @@ export default function AdminPengaturan() {
       pressed: pressedBtn === key,
       disabled,
       alignSelf,
+    })
+
+  const dangerBevel = (key, disabled = false) =>
+    bevelButtonStyle({
+      bg: '#DC2626',
+      border: '#B91C1C',
+      color: '#FFFFFF',
+      lip: '#991B1B',
+      pressed: pressedBtn === key,
+      disabled,
     })
 
   const puasaDeleteDisabled = deletingCheckedPuasa || selectedScheduleIds.length === 0
@@ -1471,83 +1483,69 @@ export default function AdminPengaturan() {
             </label>
           </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+              gap: 10,
+            }}
+          >
             <button
               type="button"
               disabled={backupDisabled}
               onClick={handleDownloadAttendanceCsv}
               {...pressHandlers('dlCsv')}
-              style={primaryBevel('dlCsv', backupDisabled)}
+              style={{ ...primaryBevel('dlCsv', backupDisabled), width: '100%' }}
             >
-              {backupBusy === 'csv' ? 'Mengunduh...' : 'Download CSV Absensi'}
+              {backupBusy === 'csv' ? 'Mengunduh...' : 'Download Absensi'}
             </button>
             <button
               type="button"
               disabled={backupDisabled}
               onClick={handleDownloadStoragePhotos}
               {...pressHandlers('dlPhoto')}
-              style={primaryBevel('dlPhoto', backupDisabled)}
+              style={{ ...primaryBevel('dlPhoto', backupDisabled), width: '100%' }}
             >
               {backupBusy === 'dlPhoto'
                 ? downloadProgress || 'Mengunduh ZIP...'
-                : 'Download Foto Storage (ZIP)'}
+                : 'Download Foto'}
             </button>
             <button
               type="button"
               disabled={backupDisabled}
               onClick={handleDownloadLeavesCsv}
               {...pressHandlers('dlLeaves')}
-              style={primaryBevel('dlLeaves', backupDisabled)}
+              style={{ ...primaryBevel('dlLeaves', backupDisabled), width: '100%' }}
             >
-              {backupBusy === 'csvLeaves' ? 'Mengunduh...' : 'Download Leaves'}
+              {backupBusy === 'csvLeaves' ? 'Mengunduh...' : 'Download Ijin'}
             </button>
+
             <button
               type="button"
               disabled={backupDisabled}
               onClick={handleDeleteAttendanceMonth}
               {...pressHandlers('delDb')}
-              style={bevelButtonStyle({
-                bg: '#FFE4E6',
-                border: '#FDA4AF',
-                color: '#9F1239',
-                lip: '#FB7185',
-                pressed: pressedBtn === 'delDb',
-                disabled: backupDisabled,
-              })}
+              style={{ ...dangerBevel('delDb', backupDisabled), width: '100%' }}
             >
-              {backupBusy === 'delDb' ? 'Menghapus...' : 'Hapus Data Absensi'}
+              {backupBusy === 'delDb' ? 'Menghapus...' : 'Hapus Absensi'}
             </button>
             <button
               type="button"
               disabled={backupDisabled}
               onClick={handleDeleteStoragePhotosMonth}
               {...pressHandlers('delPhoto')}
-              style={bevelButtonStyle({
-                bg: '#FFE4E6',
-                border: '#FDA4AF',
-                color: '#9F1239',
-                lip: '#FB7185',
-                pressed: pressedBtn === 'delPhoto',
-                disabled: backupDisabled,
-              })}
+              style={{ ...dangerBevel('delPhoto', backupDisabled), width: '100%' }}
             >
-              {backupBusy === 'delPhoto' ? 'Menghapus...' : 'Hapus Foto Storage'}
+              {backupBusy === 'delPhoto' ? 'Menghapus...' : 'Hapus Foto'}
             </button>
             <button
               type="button"
               disabled={backupDisabled}
               onClick={handleDeleteLeavesMonth}
               {...pressHandlers('delLeaves')}
-              style={bevelButtonStyle({
-                bg: '#FFE4E6',
-                border: '#FDA4AF',
-                color: '#9F1239',
-                lip: '#FB7185',
-                pressed: pressedBtn === 'delLeaves',
-                disabled: backupDisabled,
-              })}
+              style={{ ...dangerBevel('delLeaves', backupDisabled), width: '100%' }}
             >
-              {backupBusy === 'delLeaves' ? 'Menghapus...' : 'Hapus Leaves'}
+              {backupBusy === 'delLeaves' ? 'Menghapus...' : 'Hapus Ijin'}
             </button>
           </div>
         </div>
