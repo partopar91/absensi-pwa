@@ -333,6 +333,9 @@ export default function Absen() {
     }
   }, [gpsCoords, selectedBranch])
 
+  const isInsideBranchRadius = Boolean(branchDistanceInfo?.insideRadius)
+  const fieldDisabled = submitting || isInsideBranchRadius
+
   // --- REFRESH OPSI BULAN REKAP & SLIP ---
   async function refreshMonthOptions(employeeObj) {
     if (!employeeObj?.id) return
@@ -724,7 +727,7 @@ export default function Absen() {
 
   const btnFieldIn = bevelButtonStyle({
     isDark,
-    disabled: submitting,
+    disabled: fieldDisabled,
     lightTop: '#ffffff',
     lightBottom: '#ccfbf1',
     lightBorder: '#0d9488',
@@ -743,7 +746,7 @@ export default function Absen() {
 
   const btnFieldOut = bevelButtonStyle({
     isDark,
-    disabled: submitting,
+    disabled: fieldDisabled,
     lightTop: '#ffffff',
     lightBottom: '#fef3c7',
     lightBorder: '#d97706',
@@ -948,6 +951,7 @@ export default function Absen() {
             display: 'flex',
             flexDirection: 'column',
             gap: 4,
+            textAlign: 'center',
           }}
         >
           <div>
@@ -980,7 +984,9 @@ export default function Absen() {
 
       {/* PILIH CABANG & KETERANGAN */}
       <div style={{ marginTop: 14 }}>
-        <label style={{ display: 'block', fontWeight: 600 }}>Cabang</label>
+        <label style={{ display: 'block', fontWeight: 600, textAlign: 'center' }}>
+          Cabang
+        </label>
         <select
           value={branchId}
           onChange={(e) => handleBranchChange(e.target.value)}
@@ -1004,7 +1010,7 @@ export default function Absen() {
       </div>
 
       <div style={{ marginTop: 12 }}>
-        <label style={{ display: 'block', fontWeight: 600 }}>
+        <label style={{ display: 'block', fontWeight: 600, textAlign: 'center' }}>
           Keterangan (opsional)
         </label>
         <input
@@ -1095,11 +1101,11 @@ export default function Absen() {
       <div style={{ display: 'flex', gap: 12, marginTop: 10 }}>
         <button
           type="button"
-          disabled={submitting}
+          disabled={fieldDisabled}
           onClick={() => handleAbsen('in', true)}
           style={{ ...btnFieldIn.style, flex: 1 }}
           {...bindBevelHandlers(
-            submitting,
+            fieldDisabled,
             btnFieldIn.restShadow,
             'inset 0 2px 5px rgba(19, 78, 74, 0.45)'
           )}
@@ -1110,11 +1116,11 @@ export default function Absen() {
         </button>
         <button
           type="button"
-          disabled={submitting}
+          disabled={fieldDisabled}
           onClick={() => handleAbsen('out', true)}
           style={{ ...btnFieldOut.style, flex: 1 }}
           {...bindBevelHandlers(
-            submitting,
+            fieldDisabled,
             btnFieldOut.restShadow,
             'inset 0 2px 5px rgba(120, 53, 15, 0.45)'
           )}
@@ -1168,10 +1174,14 @@ export default function Absen() {
           darkBg: '#172554',
         })}
       >
-        <h3 style={sectionHeadingStyle(isDark)}>Pengajuan Ijin</h3>
+        <h3 style={{ ...sectionHeadingStyle(isDark), textAlign: 'center' }}>
+          Pengajuan Ijin
+        </h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div>
-            <label style={{ fontWeight: 600 }}>Jenis Ijin</label>
+            <label style={{ display: 'block', fontWeight: 600, textAlign: 'center' }}>
+              Jenis Ijin
+            </label>
             <select
               value={izinForm.jenis}
               onChange={(e) =>
@@ -1193,7 +1203,9 @@ export default function Absen() {
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
             <div style={{ flex: 1 }}>
-              <label style={{ fontWeight: 600 }}>Tanggal Mulai</label>
+              <label style={{ display: 'block', fontWeight: 600, textAlign: 'center' }}>
+                Tanggal Mulai
+              </label>
               <input
                 type="date"
                 required
@@ -1214,7 +1226,9 @@ export default function Absen() {
               />
             </div>
             <div style={{ flex: 1 }}>
-              <label style={{ fontWeight: 600 }}>Tanggal Selesai</label>
+              <label style={{ display: 'block', fontWeight: 600, textAlign: 'center' }}>
+                Tanggal Selesai
+              </label>
               <input
                 type="date"
                 required
@@ -1259,13 +1273,16 @@ export default function Absen() {
           darkBg: '#052e16',
         })}
       >
-        <h3 style={sectionHeadingStyle(isDark)}>Rekap Absensi</h3>
+        <h3 style={{ ...sectionHeadingStyle(isDark), textAlign: 'center' }}>
+          Rekap Absensi
+        </h3>
         <div
           style={{
             display: 'flex',
             gap: 10,
             alignItems: 'center',
             flexWrap: 'wrap',
+            justifyContent: 'center',
           }}
         >
           <select
@@ -1324,13 +1341,16 @@ export default function Absen() {
           darkBg: '#1e1b4b',
         })}
       >
-        <h3 style={sectionHeadingStyle(isDark)}>Slip Gaji & Slip THR</h3>
+        <h3 style={{ ...sectionHeadingStyle(isDark), textAlign: 'center' }}>
+          Slip Gaji & Slip THR
+        </h3>
         <div
           style={{
             display: 'flex',
             gap: 10,
             alignItems: 'center',
             flexWrap: 'wrap',
+            justifyContent: 'center',
           }}
         >
           <select
