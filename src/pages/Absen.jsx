@@ -1553,7 +1553,8 @@ export default function Absen() {
       setDownloadingSlipPdf(false)
     }
   }
-// --- HANDLER DOWNLOAD PDF SLIP THR ---
+
+  // --- HANDLER DOWNLOAD PDF SLIP THR ---
   async function handleDownloadSlipThrPdf() {
     setErrorMsg('')
     if (!emp?.id) {
@@ -1719,7 +1720,7 @@ export default function Absen() {
     }
   }
 
-  // --- HANDLER DOWNLOAD PDF REKAP BULANAN (YTD JAN S/D BULAN TERPILIH, WARNING TERPISAH & LAPANGAN PAGI/SORE) ---
+// --- HANDLER DOWNLOAD PDF REKAP BULANAN (YTD JAN S/D BULAN TERPILIH, TANPA POTONGAN) ---
   async function handleDownloadRekapBulananYtdPdf() {
     setErrorMsg('')
     if (!emp?.id) {
@@ -1800,7 +1801,6 @@ export default function Absen() {
 
       const totals = {
         terlambat: 0,
-        warning: 0,
         pulangCepat: 0,
         alfa: 0,
         sakit: 0,
@@ -1808,8 +1808,7 @@ export default function Absen() {
         cuti: 0,
         lupaPagi: 0,
         lupaSore: 0,
-        lapanganPagi: 0,
-        lapanganSore: 0,
+        lapangan: 0,
       }
 
       const bodyRows = []
@@ -1852,7 +1851,6 @@ export default function Absen() {
         })
 
         let terlambat = 0
-        let warning = 0
         let pulangCepat = 0
         let alfa = autoAlfaDates.length
         let sakit = 0
@@ -1860,8 +1858,7 @@ export default function Absen() {
         let cuti = 0
         let lupaPagi = 0
         let lupaSore = 0
-        let lapanganPagi = 0
-        let lapanganSore = 0
+        let lapangan = 0
 
         for (const r of monthRows) {
           const tgl = toIsoDateOnly(r.tanggal)
@@ -1894,13 +1891,12 @@ export default function Absen() {
               Boolean(r.is_field_out) ||
               Boolean(r.field_out))
 
-          const isWarning = !isFieldIn && statusLower === 'warning'
-          const isTerlambat =
+          const isLateOrWarning =
             !isFieldIn &&
-            !isWarning &&
             ((r.late_minutes || 0) > 0 ||
               statusLower === 'terlambat' ||
-              statusLower === 'terlambat acc')
+              statusLower === 'terlambat acc' ||
+              statusLower === 'warning')
 
           let jamPulangDetik = null
           if (r.pulang_at) {
@@ -1940,17 +1936,14 @@ export default function Absen() {
           if (isPerjadin) ijinPerjadin += 1
           if (isCuti) cuti += 1
           if (isAlfaRow) alfa += 1
-          if (isTerlambat) terlambat += 1
-          if (isWarning) warning += 1
+          if (isLateOrWarning) terlambat += 1
           if (isEarlyOut) pulangCepat += 1
           if (tidakAbsenPagi) lupaPagi += 1
           if (tidakAbsenSore) lupaSore += 1
-          if (isFieldIn) lapanganPagi += 1
-          if (isFieldOut) lapanganSore += 1
+          if (isFieldIn || isFieldOut) lapangan += 1
         }
 
         totals.terlambat += terlambat
-        totals.warning += warning
         totals.pulangCepat += pulangCepat
         totals.alfa += alfa
         totals.sakit += sakit
@@ -1958,14 +1951,12 @@ export default function Absen() {
         totals.cuti += cuti
         totals.lupaPagi += lupaPagi
         totals.lupaSore += lupaSore
-        totals.lapanganPagi += lapanganPagi
-        totals.lapanganSore += lapanganSore
+        totals.lapangan += lapangan
 
         const fmtCell = (n) => (n > 0 ? String(n) : '')
         bodyRows.push([
           formatNamaBulanOnly(ym),
           fmtCell(terlambat),
-          fmtCell(warning),
           fmtCell(pulangCepat),
           fmtCell(alfa),
           fmtCell(sakit),
@@ -1973,15 +1964,13 @@ export default function Absen() {
           fmtCell(cuti),
           fmtCell(lupaPagi),
           fmtCell(lupaSore),
-          fmtCell(lapanganPagi),
-          fmtCell(lapanganSore),
+          fmtCell(lapangan),
         ])
       }
 
       bodyRows.push([
         'TOTAL YTD',
         String(totals.terlambat),
-        String(totals.warning),
         String(totals.pulangCepat),
         String(totals.alfa),
         String(totals.sakit),
@@ -1989,8 +1978,7 @@ export default function Absen() {
         String(totals.cuti),
         String(totals.lupaPagi),
         String(totals.lupaSore),
-        String(totals.lapanganPagi),
-        String(totals.lapanganSore),
+        String(totals.lapangan),
       ])
 
       const rangeText =
@@ -2026,8 +2014,8 @@ export default function Absen() {
         startY: 34,
         theme: 'grid',
         styles: {
-          fontSize: 8.2,
-          cellPadding: 2.0,
+          fontSize: 8.5,
+          cellPadding: 2.2,
           lineColor: [203, 213, 225],
           lineWidth: 0.15,
           textColor: [30, 41, 59],
@@ -2043,20 +2031,19 @@ export default function Absen() {
           [
             { content: 'Bulan', rowSpan: 2 },
             { content: 'Terlambat*', rowSpan: 2 },
-            { content: 'Warning*', rowSpan: 2 },
             { content: 'Pulang Cepat', rowSpan: 2 },
             { content: 'Alfa / Tdk Masuk', rowSpan: 2 },
             { content: 'Sakit', rowSpan: 2 },
             { content: 'Ijin / Perjadin', rowSpan: 2 },
             { content: 'Cuti', rowSpan: 2 },
             { content: 'Lupa Absen', colSpan: 2 },
-            { content: 'Lapangan', colSpan: 2 },
+            { content: 'Lapangan', rowSpan: 2 },
           ],
-          ['Pagi', 'Sore', 'Pagi', 'Sore'],
+          ['Pagi', 'Sore'],
         ],
         body: bodyRows,
         columnStyles: {
-          0: { halign: 'left', cellWidth: 32 },
+          0: { halign: 'left', cellWidth: 34 },
         },
         didParseCell(data) {
           if (data.section === 'body' && data.row.index === bodyRows.length - 1) {
@@ -2070,7 +2057,7 @@ export default function Absen() {
       doc.setFontSize(7.5)
       doc.setTextColor(100, 116, 139)
       doc.text(
-        '*Catatan: Seluruh frekuensi kejadian digabung (ACC / Tolak / Pending). Warning dipisah dari Terlambat.',
+        '*Catatan: Seluruh frekuensi kejadian digabung (ACC / Tolak / Pending). Terlambat sudah termasuk Warning.',
         14,
         finalY
       )
@@ -2724,250 +2711,341 @@ export default function Absen() {
       setDownloadingPdf(false)
     }
   }
-// --- STYLE TOMBOL BEVEL ---
-  const btnAbsenIn = bevelButtonStyle({
+
+  // --- HANDLER LOGOUT ---
+  async function handleLogout() {
+    await sb.auth.signOut()
+    navigate('/login', { replace: true })
+  }
+
+  // --- KONFIGURASI STATUS & TOMBOL UI ---
+  const statusColor =
+    statusMsg.includes('Warning') ||
+    statusMsg.includes('Lupa absen pagi') ||
+    statusMsg.includes('Pulang cepat') ||
+    statusMsg.includes('pulang cepat') ||
+    statusMsg.includes('Lupa absen kemarin')
+      ? '#d97706'
+      : statusMsg.includes('Lapangan')
+        ? '#0f766e'
+        : statusMsg.includes('Terlambat')
+          ? 'crimson'
+          : 'green'
+
+  const inDisabled = submitting || !emp
+  const outDisabled = submitting || !emp
+  const insideBranchRadius = Boolean(branchDistanceInfo?.insideRadius)
+  const fieldDisabled = submitting || !emp || insideBranchRadius
+
+  const mainCardStyle = {
+    ...cardSurfaceStyle({
+      isDark,
+      lightBorder: '#6ee7b7',
+      lightBg: '#f4fdf9',
+      darkBorder: '#047857',
+      darkBg: 'rgba(6, 78, 59, 0.22)',
+    }),
+    marginTop: 14,
+  }
+
+  const fieldCardStyle = cardSurfaceStyle({
+    isDark,
+    lightBorder: '#5eead4',
+    lightBg: '#f2fcfb',
+    darkBorder: '#0f766e',
+    darkBg: 'rgba(17, 94, 89, 0.24)',
+  })
+
+  const izinCardStyle = cardSurfaceStyle({
+    isDark,
+    lightBorder: '#c4b5fd',
+    lightBg: '#f8f6ff',
+    darkBorder: '#6d28d9',
+    darkBg: 'rgba(76, 29, 149, 0.22)',
+  })
+
+  const rekapCardStyle = cardSurfaceStyle({
+    isDark,
+    lightBorder: '#7dd3fc',
+    lightBg: '#f0f7ff',
+    darkBorder: '#0369a1',
+    darkBg: 'rgba(12, 74, 110, 0.24)',
+  })
+
+  const passwordCardStyle = cardSurfaceStyle({
+    isDark,
+    lightBorder: '#cbd5e1',
+    lightBg: '#f8fafc',
+    darkBorder: '#475569',
+    darkBg: 'rgba(30, 41, 59, 0.45)',
+  })
+
+  const inBtn = bevelButtonStyle({
+    isDark,
+    disabled: inDisabled,
+    lightTop: '#ffffff',
+    lightBottom: '#dcfce7',
+    lightBorder: '#4ade80',
+    lightLip: '#22c55e',
+    lightGlow: 'rgba(21, 128, 61, 0.16)',
+    darkTop: '#166534',
+    darkBottom: '#052e16',
+    darkBorder: '#22c55e',
+    darkLip: '#042010',
+    minHeight: 54,
+    padding: '10px 12px',
+    fontSize: 14,
+    whiteSpace: 'normal',
+  })
+
+  const outBtn = bevelButtonStyle({
+    isDark,
+    disabled: outDisabled,
+    lightTop: '#eff6ff',
+    lightBottom: '#bfdbfe',
+    lightBorder: '#60a5fa',
+    lightLip: '#3b82f6',
+    lightGlow: 'rgba(37, 99, 235, 0.2)',
+    darkTop: '#2563eb',
+    darkBottom: '#1e3a8a',
+    darkBorder: '#60a5fa',
+    darkLip: '#172554',
+    minHeight: 54,
+    padding: '10px 12px',
+    fontSize: 14,
+    whiteSpace: 'normal',
+  })
+
+  const fieldInBtn = bevelButtonStyle({
+    isDark,
+    disabled: fieldDisabled,
+    lightTop: '#f0fdfa',
+    lightBottom: '#ccfbf1',
+    lightBorder: '#2dd4bf',
+    lightLip: '#14b8a6',
+    lightGlow: 'rgba(15, 118, 110, 0.18)',
+    darkTop: '#115e59',
+    darkBottom: '#042f2e',
+    darkBorder: '#14b8a6',
+    darkLip: '#022c22',
+    minHeight: 54,
+    padding: '8px 10px',
+    fontSize: 13.5,
+    whiteSpace: 'normal',
+  })
+
+  const fieldOutBtn = bevelButtonStyle({
+    isDark,
+    disabled: fieldDisabled,
+    lightTop: '#fffbeb',
+    lightBottom: '#fef3c7',
+    lightBorder: '#fbbf24',
+    lightLip: '#d97706',
+    lightGlow: 'rgba(180, 83, 9, 0.18)',
+    darkTop: '#92400e',
+    darkBottom: '#451a03',
+    darkBorder: '#f59e0b',
+    darkLip: '#270e02',
+    minHeight: 54,
+    padding: '8px 10px',
+    fontSize: 13.5,
+    whiteSpace: 'normal',
+  })
+
+  const logoutBtn = bevelButtonStyle({
     isDark,
     disabled: submitting,
-    lightTop: '#ffffff',
-    lightBottom: '#e0f2fe',
+    lightTop: '#fff1f2',
+    lightBottom: '#fecdd3',
+    lightBorder: '#fb7185',
+    lightLip: '#e11d48',
+    lightGlow: 'rgba(225, 29, 72, 0.18)',
+    darkTop: '#be123c',
+    darkBottom: '#881337',
+    darkBorder: '#fb7185',
+    darkLip: '#4c0519',
+    padding: '7px 13px',
+    fontSize: 13,
+  })
+
+  const submitIzinBtn = bevelButtonStyle({
+    isDark,
+    disabled: submitting || !emp,
+    lightTop: '#f5f3ff',
+    lightBottom: '#ddd6fe',
+    lightBorder: '#a78bfa',
+    lightLip: '#7c3aed',
+    lightGlow: 'rgba(124, 58, 237, 0.2)',
+    darkTop: '#6d28d9',
+    darkBottom: '#4c1d95',
+    darkBorder: '#a78bfa',
+    darkLip: '#2e1065',
+    padding: '9px 16px',
+    fontSize: 13.5,
+  })
+
+  // --- TOMBOL DOWNLOAD PDF (SATU KELUARGA BIRU + PEMBEDAAN PERAN MINIM HUMAN ERROR) ---
+  const downloadPdfBtn = bevelButtonStyle({
+    isDark,
+    disabled: downloadingPdf || !emp,
+    lightTop: '#e0f2fe',
+    lightBottom: '#bae6fd',
     lightBorder: '#0284c7',
     lightLip: '#0369a1',
-    lightGlow: 'rgba(2, 132, 199, 0.25)',
-    darkTop: '#0284c7',
-    darkBottom: '#0369a1',
+    lightGlow: 'rgba(2, 132, 199, 0.18)',
+    darkTop: '#0369a1',
+    darkBottom: '#0c4a6e',
     darkBorder: '#38bdf8',
-    darkLip: '#0c4a6e',
-    darkText: '#f0f9ff',
-    lightText: '#0c4a6e',
-    minHeight: 46,
-    padding: '10px 18px',
-    fontSize: 14.5,
+    darkLip: '#082f49',
+    padding: '9px 10px',
+    fontSize: 13,
   })
 
-  const btnAbsenOut = bevelButtonStyle({
+  const downloadYtdBtn = bevelButtonStyle({
     isDark,
-    disabled: submitting,
-    lightTop: '#ffffff',
-    lightBottom: '#e0e7ff',
-    lightBorder: '#4f46e5',
-    lightLip: '#3730a3',
-    lightGlow: 'rgba(79, 70, 229, 0.22)',
-    darkTop: '#4f46e5',
-    darkBottom: '#3730a3',
-    darkBorder: '#818cf8',
-    darkLip: '#1e1b4b',
-    darkText: '#eef2ff',
-    lightText: '#1e1b4b',
-    minHeight: 46,
-    padding: '10px 18px',
-    fontSize: 14.5,
-  })
-
-  const btnFieldIn = bevelButtonStyle({
-    isDark,
-    disabled: submitting,
-    lightTop: '#ffffff',
-    lightBottom: '#ccfbf1',
-    lightBorder: '#0d9488',
-    lightLip: '#0f766e',
-    lightGlow: 'rgba(13, 148, 136, 0.22)',
-    darkTop: '#0f766e',
-    darkBottom: '#115e59',
-    darkBorder: '#2dd4bf',
-    darkLip: '#134e4a',
-    darkText: '#f0fdfa',
-    lightText: '#115e59',
-    minHeight: 44,
-    padding: '9px 16px',
-    fontSize: 14,
-  })
-
-  const btnFieldOut = bevelButtonStyle({
-    isDark,
-    disabled: submitting,
-    lightTop: '#ffffff',
-    lightBottom: '#fef3c7',
-    lightBorder: '#d97706',
-    lightLip: '#b45309',
-    lightGlow: 'rgba(217, 119, 6, 0.22)',
-    darkTop: '#d97706',
-    darkBottom: '#b45309',
-    darkBorder: '#fbbf24',
-    darkLip: '#78350f',
-    darkText: '#fffbeb',
-    lightText: '#78350f',
-    minHeight: 44,
-    padding: '9px 16px',
-    fontSize: 14,
-  })
-
-  const btnSubmitIzin = bevelButtonStyle({
-    isDark,
-    disabled: false,
-    lightTop: '#ffffff',
+    disabled: downloadingYtdPdf || !emp,
+    lightTop: '#f0f9ff',
     lightBottom: '#dbeafe',
+    lightBorder: '#38bdf8',
+    lightLip: '#0ea5e9',
+    lightGlow: 'rgba(14, 165, 233, 0.14)',
+    darkTop: '#075985',
+    darkBottom: '#082f49',
+    darkBorder: '#7dd3fc',
+    darkLip: '#0c4a6e',
+    padding: '9px 10px',
+    fontSize: 13,
+  })
+
+  const downloadSlipBtn = bevelButtonStyle({
+    isDark,
+    disabled: downloadingSlipPdf || !emp,
+    lightTop: '#dbeafe',
+    lightBottom: '#93c5fd',
     lightBorder: '#2563eb',
     lightLip: '#1d4ed8',
     lightGlow: 'rgba(37, 99, 235, 0.2)',
-    darkTop: '#2563eb',
-    darkBottom: '#1d4ed8',
+    darkTop: '#1d4ed8',
+    darkBottom: '#1e3a8a',
     darkBorder: '#60a5fa',
-    darkLip: '#1e3a8a',
-    darkText: '#eff6ff',
-    lightText: '#1e3a8a',
-    padding: '8px 16px',
-    fontSize: 13.5,
+    darkLip: '#172554',
+    padding: '9px 10px',
+    fontSize: 13,
   })
 
-  const btnPdfRekap = bevelButtonStyle({
-    isDark,
-    disabled: downloadingPdf || !emp,
-    lightTop: '#ffffff',
-    lightBottom: '#dcfce7',
-    lightBorder: '#16a34a',
-    lightLip: '#15803d',
-    lightGlow: 'rgba(22, 163, 74, 0.22)',
-    darkTop: '#16a34a',
-    darkBottom: '#15803d',
-    darkBorder: '#4ade80',
-    darkLip: '#14532d',
-    darkText: '#f0fdf4',
-    lightText: '#14532d',
-    padding: '8px 14px',
-    fontSize: 13.5,
-  })
-
-  const btnPdfYtd = bevelButtonStyle({
-    isDark,
-    disabled: downloadingYtdPdf || !emp,
-    lightTop: '#ffffff',
-    lightBottom: '#e0f2fe',
-    lightBorder: '#0284c7',
-    lightLip: '#0369a1',
-    lightGlow: 'rgba(2, 132, 199, 0.22)',
-    darkTop: '#0284c7',
-    darkBottom: '#0369a1',
-    darkBorder: '#38bdf8',
-    darkLip: '#0c4a6e',
-    darkText: '#f0f9ff',
-    lightText: '#0c4a6e',
-    padding: '8px 14px',
-    fontSize: 13.5,
-  })
-
-  const btnPdfSlip = bevelButtonStyle({
-    isDark,
-    disabled: downloadingSlipPdf || !emp,
-    lightTop: '#ffffff',
-    lightBottom: '#e0e7ff',
-    lightBorder: '#4338ca',
-    lightLip: '#3730a3',
-    lightGlow: 'rgba(67, 56, 202, 0.22)',
-    darkTop: '#4338ca',
-    darkBottom: '#3730a3',
-    darkBorder: '#818cf8',
-    darkLip: '#1e1b4b',
-    darkText: '#eef2ff',
-    lightText: '#1e1b4b',
-    padding: '8px 14px',
-    fontSize: 13.5,
-  })
-
-  const btnPdfThr = bevelButtonStyle({
+  const downloadThrBtn = bevelButtonStyle({
     isDark,
     disabled: downloadingThrPdf || !emp,
-    lightTop: '#ffffff',
-    lightBottom: '#fef3c7',
+    lightTop: '#fffbeb',
+    lightBottom: '#fde68a',
     lightBorder: '#d97706',
     lightLip: '#b45309',
-    lightGlow: 'rgba(217, 119, 6, 0.22)',
-    darkTop: '#d97706',
-    darkBottom: '#b45309',
+    lightGlow: 'rgba(217, 119, 6, 0.18)',
+    darkTop: '#b45309',
+    darkBottom: '#78350f',
     darkBorder: '#fbbf24',
-    darkLip: '#78350f',
-    darkText: '#fffbeb',
-    lightText: '#78350f',
-    padding: '8px 14px',
-    fontSize: 13.5,
+    darkLip: '#451a03',
+    padding: '9px 10px',
+    fontSize: 13,
   })
 
-  const btnLogout = bevelButtonStyle({
-    isDark,
-    disabled: false,
-    lightTop: '#ffffff',
-    lightBottom: '#fee2e2',
-    lightBorder: '#dc2626',
-    lightLip: '#b91c1c',
-    lightGlow: 'rgba(220, 38, 38, 0.2)',
-    darkTop: '#dc2626',
-    darkBottom: '#b91c1c',
-    darkBorder: '#f87171',
-    darkLip: '#7f1d1d',
-    darkText: '#fef2f2',
-    lightText: '#7f1d1d',
-    padding: '7px 14px',
-    fontSize: 13.5,
-  })
-
-  // --- RENDER UTAMA ---
+  // --- RENDER UI ---
   return (
-    <div
-      style={{
-        maxWidth: 540,
-        margin: '24px auto',
-        padding: 16,
-        fontFamily: 'system-ui, sans-serif',
-        color: isDark ? '#f1f5f9' : '#0f172a',
-        background: isDark ? '#0b1120' : '#ffffff',
-        minHeight: '100vh',
-        borderRadius: 14,
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          gap: 12,
-        }}
-      >
-        <h2 style={{ margin: 0, lineHeight: 1.2, fontWeight: 800 }}>
-          Absensi Pegawai
-        </h2>
+    <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
+      {/* HEADER HALAMAN & TOMBOL KELUAR */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ textAlign: 'left' }}>
+          <h2 style={{ margin: 0, textAlign: 'left' }}>Absensi Karyawan</h2>
+          <small
+            style={{
+              display: 'block',
+              margin: 0,
+              paddingLeft: 0,
+              textAlign: 'left',
+              width: '100%',
+            }}
+          >
+            {emp ? emp.nama : 'Memuat profil...'}
+          </small>
+        </div>
         <button
           type="button"
-          onClick={async () => {
-            await sb.auth.signOut()
-            navigate('/login', { replace: true })
-          }}
-          style={btnLogout.style}
+          disabled={submitting}
+          onClick={handleLogout}
+          style={logoutBtn.style}
           {...bindBevelHandlers(
-            false,
-            btnLogout.restShadow,
-            'inset 0 2px 4px rgba(0, 0, 0, 0.35)'
+            submitting,
+            logoutBtn.restShadow,
+            'inset 0 2px 5px rgba(136, 19, 55, 0.35)'
           )}
         >
-          Logout
+          Keluar
         </button>
       </div>
 
-      {emp && (
-        <p style={{ marginTop: 8, color: isDark ? '#cbd5e1' : '#334155' }}>
-          Halo, <b>{emp.nama}</b> ({emp.nip || '-'}) — Sisa cuti:{' '}
-          <b>{emp.sisa_cuti ?? '-'}</b>
+      {/* PESAN STATUS / ERROR */}
+      {statusMsg && (
+        <p style={{ color: statusColor, fontWeight: 600, whiteSpace: 'pre-line' }}>
+          {statusMsg}
         </p>
       )}
+      {errorMsg && <p style={{ color: 'crimson', fontWeight: 600 }}>{errorMsg}</p>}
 
-      {/* KARTU KAMERA & LOKASI GPS */}
-      <div
-        style={cardSurfaceStyle({
-          isDark,
-          lightBorder: '#bae6fd',
-          lightBg: '#f0f9ff',
-          darkBorder: '#0369a1',
-          darkBg: '#0c2336',
-        })}
-      >
+      {/* KARTU ABSENSI CABANG & KAMERA */}
+      <div style={mainCardStyle}>
+        <div style={{ marginBottom: 10 }}>
+          <label
+            style={{
+              ...sectionHeadingStyle(isDark),
+              display: 'block',
+              textAlign: 'center',
+            }}
+          >
+            Cabang
+          </label>
+          <select
+            value={branchId}
+            onChange={(e) => handleBranchChange(e.target.value)}
+            style={fieldStyle}
+          >
+            {branches.length === 0 && <option value="">-- Belum ada cabang --</option>}
+            {branches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.nama}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div
+          style={{
+            marginBottom: 10,
+            padding: 8,
+            border: '1px dashed #999',
+            borderRadius: 6,
+          }}
+        >
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={simEnabled}
+              onChange={(e) => setSimEnabled(e.target.checked)}
+            />
+            <span>Mode Simulasi Tanggal &amp; Jam (Uji Coba)</span>
+          </label>
+          {simEnabled && (
+            <div style={{ marginTop: 8 }}>
+              <label>Tanggal &amp; Jam Simulasi</label>
+              <input
+                type="datetime-local"
+                value={simDateTime}
+                onChange={(e) => setSimDateTime(e.target.value)}
+                style={fieldStyle}
+              />
+            </div>
+          )}
+        </div>
+
         <video
           ref={videoRef}
           autoPlay
@@ -2975,455 +3053,442 @@ export default function Absen() {
           muted
           style={{
             width: '100%',
-            borderRadius: 8,
-            background: '#000',
-            aspectRatio: '4 / 3',
+            maxHeight: 260,
             objectFit: 'cover',
+            borderRadius: 6,
+            background: '#000',
           }}
         />
+
         <div
           style={{
-            marginTop: 8,
-            fontSize: 13,
-            color: isDark ? '#bae6fd' : '#0369a1',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 4,
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 10,
+            marginTop: 12,
           }}
         >
-          <div>
-            <b>Lokasi GPS:</b> {gpsStatus}
-          </div>
-          {branchDistanceInfo && (
-            <div
-              style={{
-                fontSize: 12.5,
-                color: branchDistanceInfo.insideRadius
-                  ? isDark
-                    ? '#4ade80'
-                    : '#15803d'
-                  : isDark
-                    ? '#fbbf24'
-                    : '#b45309',
-              }}
+          <button
+            type="button"
+            disabled={inDisabled}
+            onClick={() => handleAbsen('in', false)}
+            aria-label="Absen Masuk"
+            style={inBtn.style}
+            {...bindBevelHandlers(
+              inDisabled,
+              inBtn.restShadow,
+              isDark
+                ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
+                : 'inset 0 2px 4px rgba(21, 128, 61, 0.25)'
+            )}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={inDisabled ? '#9ca3af' : isDark ? '#86efac' : '#15803d'}
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
             >
-              Jarak ke {branchDistanceInfo.branchName}:{' '}
-              <b>{branchDistanceInfo.meters} m</b> (radius{' '}
-              {branchDistanceInfo.radius} m —{' '}
-              {branchDistanceInfo.insideRadius
-                ? 'di dalam cabang'
-                : 'di luar cabang / Lapangan'}
-              )
+              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+              <path d="M10 17l5-5-5-5" />
+              <path d="M15 12H3" />
+            </svg>
+            <span style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>
+              {submitting && activeKind === 'in' ? 'Memproses...' : 'Absen Masuk'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={outDisabled}
+            onClick={() => handleAbsen('out', false)}
+            aria-label="Absen Pulang"
+            style={outBtn.style}
+            {...bindBevelHandlers(
+              outDisabled,
+              outBtn.restShadow,
+              'inset 0 2px 5px rgba(30, 58, 138, 0.35)'
+            )}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={outDisabled ? '#9ca3af' : isDark ? '#93c5fd' : '#1d4ed8'}
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <path d="M16 17l5-5-5-5" />
+              <path d="M21 12H9" />
+            </svg>
+            <span style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>
+              {submitting && activeKind === 'out' ? 'Memproses...' : 'Absen Pulang'}
+            </span>
+          </button>
+        </div>
+
+        <div
+          style={{
+            textAlign: 'right',
+            marginTop: 9,
+            marginBottom: 0,
+            fontSize: 9.5,
+            lineHeight: 1,
+            fontStyle: 'italic',
+            color: isDark ? '#ffffff' : '#000000',
+          }}
+        >
+          Copyright : Akhsan Khan
+        </div>
+      </div>
+
+      {/* KARTU ABSENSI LAPANGAN & GPS */}
+      <div style={fieldCardStyle}>
+        <h3 style={{ ...sectionHeadingStyle(isDark), textAlign: 'center' }}>
+          Absensi Lapangan
+        </h3>
+
+        <div
+          style={{
+            marginBottom: 10,
+            padding: '7px 10px',
+            borderRadius: 6,
+            textAlign: 'center',
+            fontSize: 12.5,
+            fontWeight: 500,
+            lineHeight: 1.35,
+            background: isDark ? '#1e293b' : '#f1f5f9',
+            color: isDark ? '#e2e8f0' : '#334155',
+            border: isDark ? '1px solid #334155' : '1px solid #cbd5e1',
+          }}
+        >
+          <div>{gpsStatus}</div>
+          {branchDistanceInfo && (
+            <div style={{ fontSize: 11, marginTop: 3, opacity: 0.9 }}>
+              Jarak ke {branchDistanceInfo.branchName}: {branchDistanceInfo.meters} m
+              (radius {branchDistanceInfo.radius} m) —{' '}
+              <strong style={{ color: insideBranchRadius ? '#d97706' : '#0f766e' }}>
+                {insideBranchRadius
+                  ? 'Dalam radius (tombol lapangan dikunci)'
+                  : 'Luar radius'}
+              </strong>
             </div>
           )}
         </div>
-      </div>
 
-      {/* PILIH CABANG & KETERANGAN */}
-      <div style={{ marginTop: 14 }}>
-        <label style={{ display: 'block', fontWeight: 600 }}>Cabang</label>
-        <select
-          value={branchId}
-          onChange={(e) => handleBranchChange(e.target.value)}
-          style={{
-            ...fieldStyle,
-            background: isDark ? '#1e293b' : '#ffffff',
-            color: isDark ? '#f8fafc' : '#0f172a',
-            border: `1px solid ${isDark ? '#475569' : '#cbd5e1'}`,
-            borderRadius: 8,
-          }}
-        >
-          {branches.length === 0 && (
-            <option value="">-- Belum ada cabang --</option>
-          )}
-          {branches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.nama}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div style={{ marginTop: 12 }}>
-        <label style={{ display: 'block', fontWeight: 600 }}>
-          Keterangan (opsional)
-        </label>
-        <input
-          type="text"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          placeholder="Contoh: Dinas luar / kunjungan nasabah"
-          style={{
-            ...fieldStyle,
-            background: isDark ? '#1e293b' : '#ffffff',
-            color: isDark ? '#f8fafc' : '#0f172a',
-            border: `1px solid ${isDark ? '#475569' : '#cbd5e1'}`,
-            borderRadius: 8,
-          }}
-        />
-      </div>
-
-      {/* SIMULASI WAKTU (OPSIONAL) */}
-      <div
-        style={cardSurfaceStyle({
-          isDark,
-          lightBorder: '#e2e8f0',
-          lightBg: '#f8fafc',
-          darkBorder: '#334155',
-          darkBg: '#1e293b',
-        })}
-      >
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input
-            type="checkbox"
-            checked={simEnabled}
-            onChange={(e) => setSimEnabled(e.target.checked)}
-          />
-          <span style={{ fontWeight: 600 }}>Simulasi Tanggal & Jam Absen</span>
-        </label>
-        {simEnabled && (
-          <input
-            type="datetime-local"
-            value={simDateTime}
-            onChange={(e) => setSimDateTime(e.target.value)}
-            style={{
-              ...fieldStyle,
-              marginTop: 8,
-              background: isDark ? '#0f172a' : '#ffffff',
-              color: isDark ? '#f8fafc' : '#0f172a',
-              border: `1px solid ${isDark ? '#475569' : '#cbd5e1'}`,
-              borderRadius: 8,
-            }}
-          />
-        )}
-      </div>
-
-      {/* TOMBOL ABSEN MASUK / PULANG CABANG */}
-      <div style={{ display: 'flex', gap: 12, marginTop: 18 }}>
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => handleAbsen('in', false)}
-          style={{ ...btnAbsenIn.style, flex: 1 }}
-          {...bindBevelHandlers(
-            submitting,
-            btnAbsenIn.restShadow,
-            'inset 0 2px 5px rgba(12, 74, 110, 0.45)'
-          )}
-        >
-          {submitting && activeKind === 'in'
-            ? 'Mengirim...'
-            : 'Absen Masuk'}
-        </button>
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => handleAbsen('out', false)}
-          style={{ ...btnAbsenOut.style, flex: 1 }}
-          {...bindBevelHandlers(
-            submitting,
-            btnAbsenOut.restShadow,
-            'inset 0 2px 5px rgba(30, 27, 75, 0.45)'
-          )}
-        >
-          {submitting && activeKind === 'out'
-            ? 'Mengirim...'
-            : 'Absen Pulang'}
-        </button>
-      </div>
-
-      {/* TOMBOL ABSEN LAPANGAN */}
-      <div style={{ display: 'flex', gap: 12, marginTop: 10 }}>
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => handleAbsen('in', true)}
-          style={{ ...btnFieldIn.style, flex: 1 }}
-          {...bindBevelHandlers(
-            submitting,
-            btnFieldIn.restShadow,
-            'inset 0 2px 5px rgba(19, 78, 74, 0.45)'
-          )}
-        >
-          {submitting && activeKind === 'field_in'
-            ? 'Mengirim...'
-            : 'Lapangan Masuk'}
-        </button>
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => handleAbsen('out', true)}
-          style={{ ...btnFieldOut.style, flex: 1 }}
-          {...bindBevelHandlers(
-            submitting,
-            btnFieldOut.restShadow,
-            'inset 0 2px 5px rgba(120, 53, 15, 0.45)'
-          )}
-        >
-          {submitting && activeKind === 'field_out'
-            ? 'Mengirim...'
-            : 'Lapangan Pulang'}
-        </button>
-      </div>
-
-      {/* NOTIFIKASI STATUS & ERROR */}
-      {statusMsg && (
         <div
           style={{
-            marginTop: 14,
-            padding: 10,
-            borderRadius: 8,
-            background: isDark ? '#052e16' : '#dcfce7',
-            color: isDark ? '#86efac' : '#166534',
-            whiteSpace: 'pre-line',
-            fontWeight: 600,
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 10,
           }}
         >
-          {statusMsg}
-        </div>
-      )}
-      {errorMsg && (
-        <div
-          style={{
-            marginTop: 14,
-            padding: 10,
-            borderRadius: 8,
-            background: isDark ? '#450a0a' : '#fee2e2',
-            color: isDark ? '#fca5a5' : '#991b1b',
-            whiteSpace: 'pre-line',
-            fontWeight: 600,
-          }}
-        >
-          {errorMsg}
-        </div>
-      )}
+          <button
+            type="button"
+            disabled={fieldDisabled}
+            onClick={() => handleAbsen('in', true)}
+            aria-label="Absen Masuk Lapangan"
+            style={fieldInBtn.style}
+            {...bindBevelHandlers(
+              fieldDisabled,
+              fieldInBtn.restShadow,
+              isDark
+                ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
+                : 'inset 0 2px 4px rgba(15, 118, 110, 0.25)'
+            )}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={fieldDisabled ? '#9ca3af' : isDark ? '#5eead4' : '#0f766e'}
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+              <path d="M10 17l5-5-5-5" />
+              <path d="M15 12H3" />
+            </svg>
+            <span
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                lineHeight: 1.15,
+              }}
+            >
+              <span style={{ fontSize: 13.5, fontWeight: 700 }}>
+                {submitting && activeKind === 'field_in' ? 'Memproses...' : 'Absen Masuk'}
+              </span>
+              <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.85 }}>
+                Lapangan
+              </span>
+            </span>
+          </button>
 
-      {/* FORM PENGAJUAN IJIN */}
-      <form
-        onSubmit={handleIzinSubmit}
-        style={cardSurfaceStyle({
-          isDark,
-          lightBorder: '#dbeafe',
-          lightBg: '#eff6ff',
-          darkBorder: '#1d4ed8',
-          darkBg: '#172554',
-        })}
-      >
+          <button
+            type="button"
+            disabled={fieldDisabled}
+            onClick={() => handleAbsen('out', true)}
+            aria-label="Absen Pulang Lapangan"
+            style={fieldOutBtn.style}
+            {...bindBevelHandlers(
+              fieldDisabled,
+              fieldOutBtn.restShadow,
+              isDark
+                ? 'inset 0 2px 4px rgba(0, 0, 0, 0.4)'
+                : 'inset 0 2px 4px rgba(180, 83, 9, 0.25)'
+            )}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={fieldDisabled ? '#9ca3af' : isDark ? '#fcd34d' : '#b45309'}
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <path d="M16 17l5-5-5-5" />
+              <path d="M21 12H9" />
+            </svg>
+            <span
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                lineHeight: 1.15,
+              }}
+            >
+              <span style={{ fontSize: 13.5, fontWeight: 700 }}>
+                {submitting && activeKind === 'field_out'
+                  ? 'Memproses...'
+                  : 'Absen Pulang'}
+              </span>
+              <span style={{ fontSize: 11, fontWeight: 600, opacity: 0.85 }}>
+                Lapangan
+              </span>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {/* KARTU PENGAJUAN IJIN */}
+      <div style={izinCardStyle}>
         <h3 style={sectionHeadingStyle(isDark)}>Pengajuan Ijin</h3>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div>
-            <label style={{ fontWeight: 600 }}>Jenis Ijin</label>
+        <form onSubmit={handleIzinSubmit}>
+          <div style={{ marginBottom: 8 }}>
             <select
               value={izinForm.jenis}
-              onChange={(e) =>
-                setIzinForm((p) => ({ ...p, jenis: e.target.value }))
-              }
-              style={{
-                ...fieldStyle,
-                background: isDark ? '#0f172a' : '#ffffff',
-                color: isDark ? '#f8fafc' : '#0f172a',
-                border: `1px solid ${isDark ? '#475569' : '#cbd5e1'}`,
-                borderRadius: 8,
-              }}
+              onChange={(e) => setIzinForm({ ...izinForm, jenis: e.target.value })}
+              style={fieldStyle}
             >
               <option value="Sakit">Sakit</option>
               <option value="Perjalanan Dinas">Perjalanan Dinas</option>
               <option value="Cuti">Cuti</option>
-              <option value="Tidak Masuk">Tidak Masuk</option>
+              <option value="Tidak masuk">Tidak masuk</option>
             </select>
           </div>
-          <div style={{ display: 'flex', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
             <div style={{ flex: 1 }}>
-              <label style={{ fontWeight: 600 }}>Tanggal Mulai</label>
+              <label>Mulai</label>
               <input
                 type="date"
-                required
                 value={izinForm.tanggal_mulai}
                 onChange={(e) =>
-                  setIzinForm((p) => ({
-                    ...p,
-                    tanggal_mulai: e.target.value,
-                  }))
+                  setIzinForm({ ...izinForm, tanggal_mulai: e.target.value })
                 }
-                style={{
-                  ...fieldStyle,
-                  background: isDark ? '#0f172a' : '#ffffff',
-                  color: isDark ? '#f8fafc' : '#0f172a',
-                  border: `1px solid ${isDark ? '#475569' : '#cbd5e1'}`,
-                  borderRadius: 8,
-                }}
+                required
+                style={fieldStyle}
               />
             </div>
             <div style={{ flex: 1 }}>
-              <label style={{ fontWeight: 600 }}>Tanggal Selesai</label>
+              <label>Selesai</label>
               <input
                 type="date"
-                required
                 value={izinForm.tanggal_selesai}
                 onChange={(e) =>
-                  setIzinForm((p) => ({
-                    ...p,
-                    tanggal_selesai: e.target.value,
-                  }))
+                  setIzinForm({ ...izinForm, tanggal_selesai: e.target.value })
                 }
-                style={{
-                  ...fieldStyle,
-                  background: isDark ? '#0f172a' : '#ffffff',
-                  color: isDark ? '#f8fafc' : '#0f172a',
-                  border: `1px solid ${isDark ? '#475569' : '#cbd5e1'}`,
-                  borderRadius: 8,
-                }}
+                required
+                style={fieldStyle}
               />
             </div>
           </div>
           <button
             type="submit"
-            style={btnSubmitIzin.style}
+            disabled={submitting || !emp}
+            style={submitIzinBtn.style}
             {...bindBevelHandlers(
-              false,
-              btnSubmitIzin.restShadow,
-              'inset 0 2px 4px rgba(30, 58, 138, 0.45)'
+              submitting || !emp,
+              submitIzinBtn.restShadow,
+              'inset 0 2px 5px rgba(76, 29, 149, 0.35)'
             )}
           >
-            Ajukan Ijin
+            Kirim Pengajuan
           </button>
-        </div>
-      </form>
+        </form>
+      </div>
 
-      {/* REKAP ABSENSI (HARIAN & BULANAN YTD) */}
-      <div
-        style={cardSurfaceStyle({
-          isDark,
-          lightBorder: '#bbf7d0',
-          lightBg: '#f0fdf4',
-          darkBorder: '#15803d',
-          darkBg: '#052e16',
-        })}
-      >
-        <h3 style={sectionHeadingStyle(isDark)}>Rekap Absensi</h3>
-        <div
-          style={{
-            display: 'flex',
-            gap: 10,
-            alignItems: 'center',
-            flexWrap: 'wrap',
-          }}
-        >
-          <select
-            value={selectedMonth}
-            onChange={(e) => setSelectedMonth(e.target.value)}
+      {/* KARTU DOWNLOAD PDF (2 BLOK TERPISAH: ABSENSI & SLIP) */}
+      <div style={rekapCardStyle}>
+        <h3 style={{ ...sectionHeadingStyle(isDark), textAlign: 'center' }}>
+          Download PDF
+        </h3>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {/* BLOK 1: LAPORAN ABSENSI */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 700,
+                letterSpacing: 0.3,
+                color: isDark ? '#bae6fd' : '#0369a1',
+              }}
+            >
+              Laporan Absensi
+            </div>
+            <select
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              style={{ width: '100%', padding: 8, boxSizing: 'border-box' }}
+            >
+              {monthOptions.map((ym) => (
+                <option key={ym} value={ym}>
+                  {formatNamaBulan(ym)}
+                </option>
+              ))}
+            </select>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 10,
+              }}
+            >
+              <button
+                type="button"
+                disabled={downloadingPdf || !emp}
+                onClick={handleDownloadRekapPdf}
+                style={{ ...downloadPdfBtn.style, width: '100%' }}
+                {...bindBevelHandlers(
+                  downloadingPdf || !emp,
+                  downloadPdfBtn.restShadow,
+                  'inset 0 2px 5px rgba(12, 74, 110, 0.35)'
+                )}
+              >
+                {downloadingPdf ? 'Membuat...' : 'Rekap Absensi'}
+              </button>
+              <button
+                type="button"
+                disabled={downloadingYtdPdf || !emp}
+                onClick={handleDownloadRekapBulananYtdPdf}
+                style={{ ...downloadYtdBtn.style, width: '100%' }}
+                {...bindBevelHandlers(
+                  downloadingYtdPdf || !emp,
+                  downloadYtdBtn.restShadow,
+                  'inset 0 2px 5px rgba(12, 74, 110, 0.3)'
+                )}
+              >
+                {downloadingYtdPdf ? 'Membuat...' : 'Rekap Bulanan'}
+              </button>
+            </div>
+          </div>
+
+          <div
             style={{
-              padding: '8px 10px',
-              borderRadius: 8,
-              border: `1px solid ${isDark ? '#475569' : '#cbd5e1'}`,
-              background: isDark ? '#0f172a' : '#ffffff',
-              color: isDark ? '#f8fafc' : '#0f172a',
+              height: 1,
+              background: isDark ? 'rgba(125, 211, 252, 0.25)' : '#bae6fd',
             }}
-          >
-            {monthOptions.map((ym) => (
-              <option key={ym} value={ym}>
-                {formatNamaBulan(ym)}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={downloadingPdf || !emp}
-            onClick={handleDownloadRekapPdf}
-            style={btnPdfRekap.style}
-            {...bindBevelHandlers(
-              downloadingPdf || !emp,
-              btnPdfRekap.restShadow,
-              'inset 0 2px 4px rgba(20, 83, 45, 0.45)'
-            )}
-          >
-            {downloadingPdf ? 'Membuat PDF...' : 'PDF Rekap Harian'}
-          </button>
-          <button
-            type="button"
-            disabled={downloadingYtdPdf || !emp}
-            onClick={handleDownloadRekapBulananYtdPdf}
-            style={btnPdfYtd.style}
-            {...bindBevelHandlers(
-              downloadingYtdPdf || !emp,
-              btnPdfYtd.restShadow,
-              'inset 0 2px 4px rgba(12, 74, 110, 0.45)'
-            )}
-          >
-            {downloadingYtdPdf ? 'Membuat PDF...' : 'PDF Rekap Bulanan (YTD)'}
-          </button>
+          />
+
+          {/* BLOK 2: DOKUMEN PEMBAYARAN (SLIP GAJI & SLIP THR) */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 700,
+                letterSpacing: 0.3,
+                color: isDark ? '#93c5fd' : '#1d4ed8',
+              }}
+            >
+              Dokumen Pembayaran
+            </div>
+            <select
+              value={selectedSlipMonth}
+              onChange={(e) => setSelectedSlipMonth(e.target.value)}
+              style={{ width: '100%', padding: 8, boxSizing: 'border-box' }}
+            >
+              {monthOptions.map((ym) => (
+                <option key={ym} value={ym}>
+                  {formatNamaBulan(ym)}
+                </option>
+              ))}
+            </select>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 10,
+              }}
+            >
+              <button
+                type="button"
+                disabled={downloadingSlipPdf || !emp}
+                onClick={handleDownloadSlipGajiPdf}
+                style={{ ...downloadSlipBtn.style, width: '100%' }}
+                {...bindBevelHandlers(
+                  downloadingSlipPdf || !emp,
+                  downloadSlipBtn.restShadow,
+                  'inset 0 2px 5px rgba(30, 58, 138, 0.35)'
+                )}
+              >
+                {downloadingSlipPdf ? 'Membuat...' : 'Slip Gaji'}
+              </button>
+              <button
+                type="button"
+                disabled={downloadingThrPdf || !emp}
+                onClick={handleDownloadSlipThrPdf}
+                style={{ ...downloadThrBtn.style, width: '100%' }}
+                {...bindBevelHandlers(
+                  downloadingThrPdf || !emp,
+                  downloadThrBtn.restShadow,
+                  'inset 0 2px 5px rgba(146, 64, 14, 0.3)'
+                )}
+              >
+                {downloadingThrPdf ? 'Membuat...' : 'Slip THR'}
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* SLIP GAJI & SLIP THR */}
-      <div
-        style={cardSurfaceStyle({
-          isDark,
-          lightBorder: '#c7d2fe',
-          lightBg: '#eef2ff',
-          darkBorder: '#4338ca',
-          darkBg: '#1e1b4b',
-        })}
-      >
-        <h3 style={sectionHeadingStyle(isDark)}>Slip Gaji & Slip THR</h3>
-        <div
-          style={{
-            display: 'flex',
-            gap: 10,
-            alignItems: 'center',
-            flexWrap: 'wrap',
-          }}
-        >
-          <select
-            value={selectedSlipMonth}
-            onChange={(e) => setSelectedSlipMonth(e.target.value)}
-            style={{
-              padding: '8px 10px',
-              borderRadius: 8,
-              border: `1px solid ${isDark ? '#475569' : '#cbd5e1'}`,
-              background: isDark ? '#0f172a' : '#ffffff',
-              color: isDark ? '#f8fafc' : '#0f172a',
+      {/* KARTU GANTI PASSWORD AKUN */}
+      {emp && (
+        <div style={passwordCardStyle}>
+          <GantiPasswordCard
+            onSuccess={() => {
+              setErrorMsg('')
+              setStatusMsg('Password akun berhasil diperbarui.')
             }}
-          >
-            {monthOptions.map((ym) => (
-              <option key={ym} value={ym}>
-                {formatNamaBulan(ym)}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={downloadingSlipPdf || !emp}
-            onClick={handleDownloadSlipGajiPdf}
-            style={btnPdfSlip.style}
-            {...bindBevelHandlers(
-              downloadingSlipPdf || !emp,
-              btnPdfSlip.restShadow,
-              'inset 0 2px 4px rgba(30, 27, 75, 0.45)'
-            )}
-          >
-            {downloadingSlipPdf ? 'Membuat PDF...' : 'PDF Slip Gaji'}
-          </button>
-          <button
-            type="button"
-            disabled={downloadingThrPdf || !emp}
-            onClick={handleDownloadSlipThrPdf}
-            style={btnPdfThr.style}
-            {...bindBevelHandlers(
-              downloadingThrPdf || !emp,
-              btnPdfThr.restShadow,
-              'inset 0 2px 4px rgba(120, 53, 15, 0.45)'
-            )}
-          >
-            {downloadingThrPdf ? 'Membuat PDF...' : 'PDF Slip THR'}
-          </button>
+          />
         </div>
-      </div>
-
-      {/* GANTI PASSWORD */}
-      <div style={{ marginTop: 18 }}>
-        <GantiPasswordCard isDark={isDark} />
-      </div>
+      )}
     </div>
   )
 }
