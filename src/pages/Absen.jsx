@@ -1,17 +1,3 @@
-Berikut kode lengkap `Absen.jsx` yang sudah disesuaikan agar:
-
-* Semua baris ijin (termasuk yang **Ditolak** / **Tolak**) tetap dimuat dan tampil di PDF rekap harian (`handleDownloadRekapPdf`) tanpa dibuang oleh filter `!== 'ditolak'`.
-
-
-* Potongan ijin (`Sakit`, `Perjalanan Dinas`, `Tidak masuk`, `Cuti`) sinkron dengan status ACC/Tolak: **ACC / Disetujui** = `0` (kosong), sedangkan **Tolak / Ditolak** atau **Pending** = `50.000`, dan ikut masuk ke `potonganAbsensi` pada Slip Gaji (`handleDownloadSlipGajiPdf`).
-
-
-* Perhitungan `totalCuti` untuk `sisaCutiPdf` hanya mengurangi cuti yang **tidak** ditolak (sehingga saat `Tolak`, sisa cuti tidak ikut terpotong).
-
-
-
-```jsx
-// --- IMPORTS & KONFIGURASI AWAL ---
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { get, set } from 'idb-keyval'
