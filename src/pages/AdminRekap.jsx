@@ -441,6 +441,66 @@ function getStatusCellStyle(statusText) {
   return {}
 }
 
+function getAccSelectStyle(stateVal, isSaving) {
+  const base = {
+    padding: '2px 5px',
+    fontSize: 11,
+    fontWeight: 700,
+    borderRadius: 5,
+    cursor: isSaving ? 'wait' : 'pointer',
+    outline: 'none',
+    minWidth: 68,
+  }
+  if (stateVal === 'ACC') {
+    return {
+      ...base,
+      backgroundColor: '#DCFCE7',
+      color: '#166534',
+      border: '1px solid #16A34A',
+    }
+  }
+  if (stateVal === 'TOLAK') {
+    return {
+      ...base,
+      backgroundColor: '#FEE2E2',
+      color: '#991B1B',
+      border: '1px solid #DC2626',
+    }
+  }
+  return {
+    ...base,
+    backgroundColor: '#FEF9C3',
+    color: '#854D0E',
+    border: '1px solid #CA8A04',
+  }
+}
+
+function AccDropdownCell({
+  active,
+  canApproveDb,
+  saving,
+  stateVal,
+  label,
+  onChangeDecision,
+}) {
+  if (!active || !canApproveDb) return <span>-</span>
+  if (saving) return <span style={{ fontSize: 11, color: '#64748B' }}>...</span>
+
+  return (
+    <select
+      aria-label={`ACC ${label}`}
+      value={stateVal}
+      onWheel={(e) => e.currentTarget.blur()}
+      onChange={(e) => onChangeDecision(e.target.value)}
+      style={getAccSelectStyle(stateVal, saving)}
+    >
+      <option value="PENDING">Pilih</option>
+      <option value="ACC">ACC</option>
+      <option value="TOLAK">Tolak</option>
+    </select>
+  )
+}
+
 export default function AdminRekap() {
   const [currentUserEmp, setCurrentUserEmp] = useState(null)
   const [att, setAtt] = useState([])
@@ -485,19 +545,6 @@ export default function AdminRekap() {
       borderRadius: 8,
     })
   }
-
-  const accBevelStyle = (key, disabled, isApprove = true) =>
-    bevelButtonStyle({
-      bg: isApprove ? '#DCFCE7' : '#FEE2E2',
-      border: isApprove ? '#16A34A' : '#DC2626',
-      color: isApprove ? '#166534' : '#991B1B',
-      lip: isApprove ? '#15803D' : '#B91C1C',
-      pressed: pressedBtn === key,
-      disabled,
-      padding: '2px 7px',
-      fontSize: 11,
-      borderRadius: 5,
-    })
 
   async function loadData() {
     setLoading(true)
@@ -588,7 +635,14 @@ export default function AdminRekap() {
     )
   }, [currentUserEmp])
 
-  async function handleLateApproval(rowId, isApprove) {
+  async function runApprovalUpdate(rowId, label, decision, buildPayload) {
+    if (decision === 'PENDING') return
+    const isApprove = decision === 'ACC'
+    if (!isApprove) {
+      const ok = window.confirm(`Yakin TOLAK ${label}? Potongan akan berlaku.`)
+      if (!ok) return
+    }
+
     setErrMsg('')
     setSavingId(rowId)
     try {
@@ -596,19 +650,8 @@ export default function AdminRekap() {
         data: { user },
       } = await sb.auth.getUser()
 
-      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
-      const nextStatus = isApprove ? 'Terlambat ACC' : 'Terlambat'
-
-      const { error } = await sb
-        .from('attendance')
-        .update({
-          approval_status: nextApproval,
-          status: nextStatus,
-          approved_by: user?.id || null,
-          approved_at: new Date().toISOString(),
-        })
-        .eq('id', rowId)
-
+      const payload = buildPayload(isApprove, user?.id || null)
+      const { error } = await sb.from('attendance').update(payload).eq('id', rowId)
       if (error) {
         setErrMsg(error.message)
         return
@@ -619,161 +662,60 @@ export default function AdminRekap() {
     }
   }
 
-  async function handleEarlyOutApproval(rowId, isApprove) {
-    setErrMsg('')
-    setSavingId(rowId)
-    try {
-      const {
-        data: { user },
-      } = await sb.auth.getUser()
-
-      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
-      const nextStatus = isApprove ? 'Pulang Cepat ACC' : 'Pulang Cepat'
-
-      const { error } = await sb
-        .from('attendance')
-        .update({
-          early_out_approval: nextApproval,
-          early_out_status: nextStatus,
-          early_out_approved_by: user?.id || null,
-          early_out_approved_at: new Date().toISOString(),
-        })
-        .eq('id', rowId)
-
-      if (error) {
-        setErrMsg(error.message)
-        return
-      }
-      await loadData()
-    } finally {
-      setSavingId(null)
-    }
+  function handleLateDecision(rowId, decision) {
+    runApprovalUpdate(rowId, 'Terlambat', decision, (isApprove, uid) => ({
+      approval_status: isApprove ? 'Disetujui' : 'Ditolak',
+      status: isApprove ? 'Terlambat ACC' : 'Terlambat',
+      approved_by: uid,
+      approved_at: new Date().toISOString(),
+    }))
   }
 
-  async function handleNoInApproval(rowId, isApprove) {
-    setErrMsg('')
-    setSavingId(rowId)
-    try {
-      const {
-        data: { user },
-      } = await sb.auth.getUser()
-
-      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
-      const nextStatus = isApprove ? 'Tidak Absen Pagi ACC' : 'Tidak Absen Pagi'
-
-      const { error } = await sb
-        .from('attendance')
-        .update({
-          no_in_approval: nextApproval,
-          no_in_status: nextStatus,
-          no_in_approved_by: user?.id || null,
-          no_in_approved_at: new Date().toISOString(),
-        })
-        .eq('id', rowId)
-
-      if (error) {
-        setErrMsg(error.message)
-        return
-      }
-      await loadData()
-    } finally {
-      setSavingId(null)
-    }
+  function handleEarlyOutDecision(rowId, decision) {
+    runApprovalUpdate(rowId, 'Pulang Cepat', decision, (isApprove, uid) => ({
+      early_out_approval: isApprove ? 'Disetujui' : 'Ditolak',
+      early_out_status: isApprove ? 'Pulang Cepat ACC' : 'Pulang Cepat',
+      early_out_approved_by: uid,
+      early_out_approved_at: new Date().toISOString(),
+    }))
   }
 
-  async function handleNoOutApproval(rowId, isApprove) {
-    setErrMsg('')
-    setSavingId(rowId)
-    try {
-      const {
-        data: { user },
-      } = await sb.auth.getUser()
-
-      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
-      const nextStatus = isApprove ? 'Tidak Absen Sore ACC' : 'Tidak Absen Sore'
-
-      const { error } = await sb
-        .from('attendance')
-        .update({
-          no_out_approval: nextApproval,
-          no_out_status: nextStatus,
-          no_out_approved_by: user?.id || null,
-          no_out_approved_at: new Date().toISOString(),
-        })
-        .eq('id', rowId)
-
-      if (error) {
-        setErrMsg(error.message)
-        return
-      }
-      await loadData()
-    } finally {
-      setSavingId(null)
-    }
+  function handleNoInDecision(rowId, decision) {
+    runApprovalUpdate(rowId, 'Tidak Absen Pagi', decision, (isApprove, uid) => ({
+      no_in_approval: isApprove ? 'Disetujui' : 'Ditolak',
+      no_in_status: isApprove ? 'Tidak Absen Pagi ACC' : 'Tidak Absen Pagi',
+      no_in_approved_by: uid,
+      no_in_approved_at: new Date().toISOString(),
+    }))
   }
 
-  async function handleFieldInApproval(rowId, isApprove) {
-    setErrMsg('')
-    setSavingId(rowId)
-    try {
-      const {
-        data: { user },
-      } = await sb.auth.getUser()
-
-      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
-      const nextStatus = isApprove ? 'Lapangan ACC' : 'Lapangan'
-
-      const { error } = await sb
-        .from('attendance')
-        .update({
-          field_in_approval: nextApproval,
-          approval_status: nextApproval,
-          status: nextStatus,
-          field_in_approved_by: user?.id || null,
-          field_in_approved_at: new Date().toISOString(),
-        })
-        .eq('id', rowId)
-
-      if (error) {
-        setErrMsg(error.message)
-        return
-      }
-      await loadData()
-    } finally {
-      setSavingId(null)
-    }
+  function handleNoOutDecision(rowId, decision) {
+    runApprovalUpdate(rowId, 'Tidak Absen Sore', decision, (isApprove, uid) => ({
+      no_out_approval: isApprove ? 'Disetujui' : 'Ditolak',
+      no_out_status: isApprove ? 'Tidak Absen Sore ACC' : 'Tidak Absen Sore',
+      no_out_approved_by: uid,
+      no_out_approved_at: new Date().toISOString(),
+    }))
   }
 
-  async function handleFieldOutApproval(rowId, isApprove) {
-    setErrMsg('')
-    setSavingId(rowId)
-    try {
-      const {
-        data: { user },
-      } = await sb.auth.getUser()
+  function handleFieldInDecision(rowId, decision) {
+    runApprovalUpdate(rowId, 'Lapangan Pagi', decision, (isApprove, uid) => ({
+      field_in_approval: isApprove ? 'Disetujui' : 'Ditolak',
+      approval_status: isApprove ? 'Disetujui' : 'Ditolak',
+      status: isApprove ? 'Lapangan ACC' : 'Lapangan',
+      field_in_approved_by: uid,
+      field_in_approved_at: new Date().toISOString(),
+    }))
+  }
 
-      const nextApproval = isApprove ? 'Disetujui' : 'Ditolak'
-      const nextStatus = isApprove ? 'Lapangan ACC' : 'Lapangan'
-
-      const { error } = await sb
-        .from('attendance')
-        .update({
-          field_out_approval: nextApproval,
-          early_out_approval: nextApproval,
-          early_out_status: nextStatus,
-          field_out_approved_by: user?.id || null,
-          field_out_approved_at: new Date().toISOString(),
-        })
-        .eq('id', rowId)
-
-      if (error) {
-        setErrMsg(error.message)
-        return
-      }
-      await loadData()
-    } finally {
-      setSavingId(null)
-    }
+  function handleFieldOutDecision(rowId, decision) {
+    runApprovalUpdate(rowId, 'Lapangan Sore', decision, (isApprove, uid) => ({
+      field_out_approval: isApprove ? 'Disetujui' : 'Ditolak',
+      early_out_approval: isApprove ? 'Disetujui' : 'Ditolak',
+      early_out_status: isApprove ? 'Lapangan ACC' : 'Lapangan',
+      field_out_approved_by: uid,
+      field_out_approved_at: new Date().toISOString(),
+    }))
   }
 
   const harianRows = useMemo(() => {
@@ -919,6 +861,7 @@ export default function AdminRekap() {
       const isTidakMasukIjin = jenisIzin.toLowerCase() === 'tidak masuk'
       const isCuti = jenisIzin.toLowerCase() === 'cuti'
       const adaIzin = isSakit || isPerjadin || isCuti
+      const adaIjinSemua = adaIzin || isTidakMasukIjin
 
       const jamMasuk = formatJamWib(r.masuk_at)
       const jamPulang = formatJamWib(r.pulang_at)
@@ -1077,7 +1020,7 @@ export default function AdminRekap() {
       const potTidakAbsenPagiVal = isUnapprovedNoIn ? 5000 : ''
       const potPulangCepatVal = isEarlyOutRecord && !isApprovedEarlyOut ? 10000 : ''
       const potTidakAbsenSoreVal = isUnapprovedNoOut ? 5000 : ''
-      const potTidakMasukVal = tidakMasuk ? 50000 : ''
+      const potTidakMasukVal = tidakMasuk || adaIjinSemua ? 50000 : ''
       const potLapanganPagiVal = isFieldIn && !isApprovedFieldIn ? 5000 : ''
       const potLapanganSoreVal = isFieldOut && !isApprovedFieldOut ? 5000 : ''
 
@@ -1101,6 +1044,37 @@ export default function AdminRekap() {
         ? ''
         : Math.max(0, baseSisaCuti - cutiTerpakaiSampaiTgl)
 
+      const lateAccState = isApprovedLate
+        ? 'ACC'
+        : approvalLower === 'ditolak'
+          ? 'TOLAK'
+          : 'PENDING'
+      const earlyAccState = isApprovedEarlyOut
+        ? 'ACC'
+        : earlyApprovalLower === 'ditolak'
+          ? 'TOLAK'
+          : 'PENDING'
+      const noInAccState = isApprovedNoIn
+        ? 'ACC'
+        : noInApprovalLower === 'ditolak'
+          ? 'TOLAK'
+          : 'PENDING'
+      const noOutAccState = isApprovedNoOut
+        ? 'ACC'
+        : noOutApprovalLower === 'ditolak'
+          ? 'TOLAK'
+          : 'PENDING'
+      const fieldInAccState = isApprovedFieldIn
+        ? 'ACC'
+        : fieldInApprovalLower === 'ditolak'
+          ? 'TOLAK'
+          : 'PENDING'
+      const fieldOutAccState = isApprovedFieldOut
+        ? 'ACC'
+        : fieldOutApprovalLower === 'ditolak'
+          ? 'TOLAK'
+          : 'PENDING'
+
       return {
         id: r.id,
         empKey: rowEmpId,
@@ -1122,22 +1096,28 @@ export default function AdminRekap() {
         isWarningMasuk,
         isLateRecord,
         isApprovedLate,
+        lateAccState,
         isLupaAbsenPagi,
         isFieldIn,
         isApprovedFieldIn,
+        fieldInAccState,
         isFieldOut,
         isApprovedFieldOut,
+        fieldOutAccState,
         isHariKerja: true,
         approvalStatus: r.approval_status || '',
         pulangJam: jamPulang,
         pulangStatus: statusPulang,
         isEarlyOutRecord,
         isApprovedEarlyOut,
+        earlyAccState,
         tidakAbsenSore,
         isNoInRecord,
         isApprovedNoIn,
+        noInAccState,
         isNoOutRecord,
         isApprovedNoOut,
+        noOutAccState,
         ijinSakit: isSakit ? 1 : '',
         ijinPerjadin: isPerjadin ? 1 : '',
         ijinTidakMasuk: isTidakMasukIjin ? 1 : '',
@@ -1267,22 +1247,28 @@ export default function AdminRekap() {
             isWarningMasuk: false,
             isLateRecord: false,
             isApprovedLate: false,
+            lateAccState: 'PENDING',
             isLupaAbsenPagi: false,
             isFieldIn: false,
             isApprovedFieldIn: false,
+            fieldInAccState: 'PENDING',
             isFieldOut: false,
             isApprovedFieldOut: false,
+            fieldOutAccState: 'PENDING',
             isHariKerja: true,
             approvalStatus: '',
             pulangJam: '-',
             pulangStatus: '-',
             isEarlyOutRecord: false,
             isApprovedEarlyOut: false,
+            earlyAccState: 'PENDING',
             tidakAbsenSore: false,
             isNoInRecord: false,
             isApprovedNoIn: false,
+            noInAccState: 'PENDING',
             isNoOutRecord: false,
             isApprovedNoOut: false,
+            noOutAccState: 'PENDING',
             ijinSakit: '',
             ijinPerjadin: '',
             ijinTidakMasuk: 1,
@@ -1921,7 +1907,15 @@ export default function AdminRekap() {
 
       {loading && <p style={{ color: '#475569' }}>Memuat data...</p>}
       {errMsg && (
-        <p style={{ color: '#991B1B', backgroundColor: '#FEF2F2', padding: '6px 10px', borderRadius: 6, fontWeight: 600 }}>
+        <p
+          style={{
+            color: '#991B1B',
+            backgroundColor: '#FEF2F2',
+            padding: '6px 10px',
+            borderRadius: 6,
+            fontWeight: 600,
+          }}
+        >
           {errMsg}
         </p>
       )}
@@ -2202,6 +2196,8 @@ export default function AdminRekap() {
                     )
                   }
 
+                  const isRowSaving = savingId === r.id
+
                   return (
                     <tr
                       key={r.id}
@@ -2295,228 +2291,74 @@ export default function AdminRekap() {
                       </td>
                       {isAdmin1 && (
                         <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
-                          {r.isLateRecord && r.canApproveDb ? (
-                            <div
-                              style={{
-                                display: 'flex',
-                                gap: 4,
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <button
-                                type="button"
-                                disabled={savingId === r.id || r.isApprovedLate}
-                                onClick={() => handleLateApproval(r.id, true)}
-                                {...pressHandlers(`late-acc-${r.id}`)}
-                                style={accBevelStyle(`late-acc-${r.id}`, savingId === r.id || r.isApprovedLate, true)}
-                              >
-                                ACC
-                              </button>
-                              <button
-                                type="button"
-                                disabled={savingId === r.id || !r.isApprovedLate}
-                                onClick={() => handleLateApproval(r.id, false)}
-                                {...pressHandlers(`late-rej-${r.id}`)}
-                                style={accBevelStyle(`late-rej-${r.id}`, savingId === r.id || !r.isApprovedLate, false)}
-                              >
-                                Tolak
-                              </button>
-                            </div>
-                          ) : (
-                            '-'
-                          )}
+                          <AccDropdownCell
+                            active={r.isLateRecord}
+                            canApproveDb={r.canApproveDb}
+                            saving={isRowSaving}
+                            stateVal={r.lateAccState}
+                            label="Terlambat"
+                            onChangeDecision={(d) => handleLateDecision(r.id, d)}
+                          />
                         </td>
                       )}
                       {isAdmin1 && (
                         <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
-                          {r.isEarlyOutRecord && r.canApproveDb ? (
-                            <div
-                              style={{
-                                display: 'flex',
-                                gap: 4,
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <button
-                                type="button"
-                                disabled={
-                                  savingId === r.id || r.isApprovedEarlyOut
-                                }
-                                onClick={() =>
-                                  handleEarlyOutApproval(r.id, true)
-                                }
-                                {...pressHandlers(`early-acc-${r.id}`)}
-                                style={accBevelStyle(`early-acc-${r.id}`, savingId === r.id || r.isApprovedEarlyOut, true)}
-                              >
-                                ACC
-                              </button>
-                              <button
-                                type="button"
-                                disabled={
-                                  savingId === r.id || !r.isApprovedEarlyOut
-                                }
-                                onClick={() =>
-                                  handleEarlyOutApproval(r.id, false)
-                                }
-                                {...pressHandlers(`early-rej-${r.id}`)}
-                                style={accBevelStyle(`early-rej-${r.id}`, savingId === r.id || !r.isApprovedEarlyOut, false)}
-                              >
-                                Tolak
-                              </button>
-                            </div>
-                          ) : (
-                            '-'
-                          )}
+                          <AccDropdownCell
+                            active={r.isEarlyOutRecord}
+                            canApproveDb={r.canApproveDb}
+                            saving={isRowSaving}
+                            stateVal={r.earlyAccState}
+                            label="Pulang Cepat"
+                            onChangeDecision={(d) => handleEarlyOutDecision(r.id, d)}
+                          />
                         </td>
                       )}
                       {isAdmin1 && (
                         <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
-                          {r.isNoInRecord && r.canApproveDb ? (
-                            <div
-                              style={{
-                                display: 'flex',
-                                gap: 4,
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <button
-                                type="button"
-                                disabled={savingId === r.id || r.isApprovedNoIn}
-                                onClick={() => handleNoInApproval(r.id, true)}
-                                {...pressHandlers(`noin-acc-${r.id}`)}
-                                style={accBevelStyle(`noin-acc-${r.id}`, savingId === r.id || r.isApprovedNoIn, true)}
-                              >
-                                ACC
-                              </button>
-                              <button
-                                type="button"
-                                disabled={savingId === r.id || !r.isApprovedNoIn}
-                                onClick={() => handleNoInApproval(r.id, false)}
-                                {...pressHandlers(`noin-rej-${r.id}`)}
-                                style={accBevelStyle(`noin-rej-${r.id}`, savingId === r.id || !r.isApprovedNoIn, false)}
-                              >
-                                Tolak
-                              </button>
-                            </div>
-                          ) : (
-                            '-'
-                          )}
+                          <AccDropdownCell
+                            active={r.isNoInRecord}
+                            canApproveDb={r.canApproveDb}
+                            saving={isRowSaving}
+                            stateVal={r.noInAccState}
+                            label="Tidak Absen Pagi"
+                            onChangeDecision={(d) => handleNoInDecision(r.id, d)}
+                          />
                         </td>
                       )}
                       {isAdmin1 && (
                         <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
-                          {r.isNoOutRecord && r.canApproveDb ? (
-                            <div
-                              style={{
-                                display: 'flex',
-                                gap: 4,
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <button
-                                type="button"
-                                disabled={savingId === r.id || r.isApprovedNoOut}
-                                onClick={() => handleNoOutApproval(r.id, true)}
-                                {...pressHandlers(`noout-acc-${r.id}`)}
-                                style={accBevelStyle(`noout-acc-${r.id}`, savingId === r.id || r.isApprovedNoOut, true)}
-                              >
-                                ACC
-                              </button>
-                              <button
-                                type="button"
-                                disabled={savingId === r.id || !r.isApprovedNoOut}
-                                onClick={() => handleNoOutApproval(r.id, false)}
-                                {...pressHandlers(`noout-rej-${r.id}`)}
-                                style={accBevelStyle(`noout-rej-${r.id}`, savingId === r.id || !r.isApprovedNoOut, false)}
-                              >
-                                Tolak
-                              </button>
-                            </div>
-                          ) : (
-                            '-'
-                          )}
+                          <AccDropdownCell
+                            active={r.isNoOutRecord}
+                            canApproveDb={r.canApproveDb}
+                            saving={isRowSaving}
+                            stateVal={r.noOutAccState}
+                            label="Tidak Absen Sore"
+                            onChangeDecision={(d) => handleNoOutDecision(r.id, d)}
+                          />
                         </td>
                       )}
                       {isAdmin1 && (
                         <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
-                          {r.isFieldIn && r.canApproveDb ? (
-                            <div
-                              style={{
-                                display: 'flex',
-                                gap: 4,
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <button
-                                type="button"
-                                disabled={
-                                  savingId === r.id || r.isApprovedFieldIn
-                                }
-                                onClick={() => handleFieldInApproval(r.id, true)}
-                                {...pressHandlers(`fin-acc-${r.id}`)}
-                                style={accBevelStyle(`fin-acc-${r.id}`, savingId === r.id || r.isApprovedFieldIn, true)}
-                              >
-                                ACC
-                              </button>
-                              <button
-                                type="button"
-                                disabled={
-                                  savingId === r.id || !r.isApprovedFieldIn
-                                }
-                                onClick={() =>
-                                  handleFieldInApproval(r.id, false)
-                                }
-                                {...pressHandlers(`fin-rej-${r.id}`)}
-                                style={accBevelStyle(`fin-rej-${r.id}`, savingId === r.id || !r.isApprovedFieldIn, false)}
-                              >
-                                Tolak
-                              </button>
-                            </div>
-                          ) : (
-                            '-'
-                          )}
+                          <AccDropdownCell
+                            active={r.isFieldIn}
+                            canApproveDb={r.canApproveDb}
+                            saving={isRowSaving}
+                            stateVal={r.fieldInAccState}
+                            label="Lapangan Pagi"
+                            onChangeDecision={(d) => handleFieldInDecision(r.id, d)}
+                          />
                         </td>
                       )}
                       {isAdmin1 && (
                         <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
-                          {r.isFieldOut && r.canApproveDb ? (
-                            <div
-                              style={{
-                                display: 'flex',
-                                gap: 4,
-                                justifyContent: 'center',
-                              }}
-                            >
-                              <button
-                                type="button"
-                                disabled={
-                                  savingId === r.id || r.isApprovedFieldOut
-                                }
-                                onClick={() =>
-                                  handleFieldOutApproval(r.id, true)
-                                }
-                                {...pressHandlers(`fout-acc-${r.id}`)}
-                                style={accBevelStyle(`fout-acc-${r.id}`, savingId === r.id || r.isApprovedFieldOut, true)}
-                              >
-                                ACC
-                              </button>
-                              <button
-                                type="button"
-                                disabled={
-                                  savingId === r.id || !r.isApprovedFieldOut
-                                }
-                                onClick={() =>
-                                  handleFieldOutApproval(r.id, false)
-                                }
-                                {...pressHandlers(`fout-rej-${r.id}`)}
-                                style={accBevelStyle(`fout-rej-${r.id}`, savingId === r.id || !r.isApprovedFieldOut, false)}
-                              >
-                                Tolak
-                              </button>
-                            </div>
-                          ) : (
-                            '-'
-                          )}
+                          <AccDropdownCell
+                            active={r.isFieldOut}
+                            canApproveDb={r.canApproveDb}
+                            saving={isRowSaving}
+                            stateVal={r.fieldOutAccState}
+                            label="Lapangan Sore"
+                            onChangeDecision={(d) => handleFieldOutDecision(r.id, d)}
+                          />
                         </td>
                       )}
                     </tr>
