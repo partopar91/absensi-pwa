@@ -603,7 +603,10 @@ export default function AdminRekap() {
     setOutSchedules(schedData || [])
     setHolidays(holidayData || [])
 
-    const combinedLeaves = [...(leavesData || []), ...(lvReqData || [])]
+    const combinedLeaves = [
+      ...(leavesData || []).map((row) => ({ ...row, _sourceTable: 'leaves' })),
+      ...(lvReqData || []).map((row) => ({ ...row, _sourceTable: 'leave_requests' })),
+    ]
     const sortedAtt = [...(attData || [])].sort((a, b) => {
       const tglA = toIsoDateOnly(a.tanggal)
       const tglB = toIsoDateOnly(b.tanggal)
@@ -652,6 +655,53 @@ export default function AdminRekap() {
 
       const payload = buildPayload(isApprove, user?.id || null)
       const { error } = await sb.from('attendance').update(payload).eq('id', rowId)
+      if (error) {
+        setErrMsg(error.message)
+        return
+      }
+      await loadData()
+    } finally {
+      setSavingId(null)
+    }
+  }
+
+  async function handleLeaveDecision(row, decision) {
+    if (decision === 'PENDING' || !row?.leaveId || !row?.leaveSourceTable) return
+    const isApprove = decision === 'ACC'
+    if (!isApprove) {
+      const ok = window.confirm(
+        'Yakin TOLAK pengajuan Ijin? Potongan 50.000 akan berlaku.'
+      )
+      if (!ok) return
+    }
+
+    setErrMsg('')
+    const saveKey = `leave-${row.leaveSourceTable}-${row.leaveId}`
+    setSavingId(saveKey)
+    try {
+      const {
+        data: { user },
+      } = await sb.auth.getUser()
+
+      const nextStatus = isApprove ? 'Disetujui' : 'Ditolak'
+      let { error } = await sb
+        .from(row.leaveSourceTable)
+        .update({
+          status: nextStatus,
+          approval_status: nextStatus,
+          approved_by: user?.id || null,
+          approved_at: new Date().toISOString(),
+        })
+        .eq('id', row.leaveId)
+
+      if (error && /column|schema cache/i.test(String(error.message || ''))) {
+        const fallback = await sb
+          .from(row.leaveSourceTable)
+          .update({ status: nextStatus })
+          .eq('id', row.leaveId)
+        error = fallback.error
+      }
+
       if (error) {
         setErrMsg(error.message)
         return
@@ -755,21 +805,33 @@ export default function AdminRekap() {
     const cutiDatesByEmp = new Map()
 
     for (const l of lvAll) {
-      const statusIzin = String(l.status || '').trim().toLowerCase()
-      if (statusIzin === 'ditolak') continue
       const jenisVal = getLeaveRowCategory(l)
       const jenisLower = jenisVal.toLowerCase()
       const empInfo = findEmployeeByKey(l.employee_id, empList)
       const canonicalEmpId = empInfo
         ? String(empInfo.id)
         : String(l.employee_id || '').trim()
+      const rawApproval = String(l.approval_status || l.status || '')
+        .trim()
+        .toLowerCase()
+      const leaveAccState =
+        rawApproval === 'disetujui' || rawApproval === 'acc'
+          ? 'ACC'
+          : rawApproval === 'ditolak' || rawApproval === 'tolak'
+            ? 'TOLAK'
+            : 'PENDING'
 
       for (const dt of getLeaveRowDates(l)) {
         const key = `${canonicalEmpId}__${dt}`
         if (!leaveByEmpDate.has(key)) {
-          leaveByEmpDate.set(key, jenisVal)
+          leaveByEmpDate.set(key, {
+            category: jenisVal,
+            accState: leaveAccState,
+            leaveId: l.id ?? null,
+            sourceTable: l._sourceTable || 'leaves',
+          })
         }
-        if (jenisLower === 'cuti') {
+        if (jenisLower === 'cuti' && leaveAccState !== 'TOLAK') {
           const curSet = cutiDatesByEmp.get(canonicalEmpId) || new Set()
           curSet.add(dt)
           cutiDatesByEmp.set(canonicalEmpId, curSet)
@@ -786,8 +848,6 @@ export default function AdminRekap() {
 
     const syntheticLeaveRecords = []
     for (const l of lvAll) {
-      const statusIzin = String(l.status || '').trim().toLowerCase()
-      if (statusIzin === 'ditolak') continue
       const dates = getLeaveRowDates(l)
       const empInfo = findEmployeeByKey(l.employee_id, empList)
       const canonicalEmpId = empInfo
@@ -853,7 +913,8 @@ export default function AdminRekap() {
         r.employees || findEmployeeByKey(r.employee_id, empList) || null
       const rowEmpId = resolveEmpId(empInfo?.id || r.employee_id)
 
-      const jenisIzin = String(leaveByEmpDate.get(`${rowEmpId}__${tgl}`) || '').trim()
+      const leaveEntry = leaveByEmpDate.get(`${rowEmpId}__${tgl}`) || null
+      const jenisIzin = String(leaveEntry?.category || '').trim()
       const isSakit = jenisIzin.toLowerCase() === 'sakit'
       const isPerjadin =
         jenisIzin.toLowerCase() === 'perjalanan dinas' ||
@@ -862,6 +923,12 @@ export default function AdminRekap() {
       const isCuti = jenisIzin.toLowerCase() === 'cuti'
       const adaIzin = isSakit || isPerjadin || isCuti
       const adaIjinSemua = adaIzin || isTidakMasukIjin
+      const leaveAccState = leaveEntry?.accState || 'PENDING'
+      const isApprovedLeave = adaIjinSemua && leaveAccState === 'ACC'
+      const canApproveLeave =
+        adaIjinSemua &&
+        Boolean(leaveEntry?.leaveId) &&
+        Boolean(leaveEntry?.sourceTable)
 
       const jamMasuk = formatJamWib(r.masuk_at)
       const jamPulang = formatJamWib(r.pulang_at)
@@ -1020,7 +1087,14 @@ export default function AdminRekap() {
       const potTidakAbsenPagiVal = isUnapprovedNoIn ? 5000 : ''
       const potPulangCepatVal = isEarlyOutRecord && !isApprovedEarlyOut ? 10000 : ''
       const potTidakAbsenSoreVal = isUnapprovedNoOut ? 5000 : ''
-      const potTidakMasukVal = tidakMasuk || adaIjinSemua ? 50000 : ''
+      const potTidakMasukVal =
+        adaIjinSemua
+          ? isApprovedLeave
+            ? ''
+            : 50000
+          : tidakMasuk
+            ? 50000
+            : ''
       const potLapanganPagiVal = isFieldIn && !isApprovedFieldIn ? 5000 : ''
       const potLapanganSoreVal = isFieldOut && !isApprovedFieldOut ? 5000 : ''
 
@@ -1104,6 +1178,11 @@ export default function AdminRekap() {
         isFieldOut,
         isApprovedFieldOut,
         fieldOutAccState,
+        isLeaveRecord: adaIjinSemua,
+        canApproveLeave,
+        leaveId: leaveEntry?.leaveId ?? null,
+        leaveSourceTable: leaveEntry?.sourceTable || '',
+        leaveAccState,
         isHariKerja: true,
         approvalStatus: r.approval_status || '',
         pulangJam: jamPulang,
@@ -1255,6 +1334,11 @@ export default function AdminRekap() {
             isFieldOut: false,
             isApprovedFieldOut: false,
             fieldOutAccState: 'PENDING',
+            isLeaveRecord: false,
+            canApproveLeave: false,
+            leaveId: null,
+            leaveSourceTable: '',
+            leaveAccState: 'PENDING',
             isHariKerja: true,
             approvalStatus: '',
             pulangJam: '-',
@@ -1448,6 +1532,50 @@ export default function AdminRekap() {
     selectedBranch,
     selectedEmployee,
   ])
+
+  const activeAccColumns = useMemo(() => {
+    const check = (pred) =>
+      filteredHarianRows.some((r) => !r.isMarker && pred(r))
+    return [
+      {
+        key: 'late',
+        label: 'Terlambat',
+        visible: check((r) => r.isLateRecord && r.canApproveDb),
+      },
+      {
+        key: 'early',
+        label: 'Plg Cepat',
+        visible: check((r) => r.isEarlyOutRecord && r.canApproveDb),
+      },
+      {
+        key: 'noIn',
+        label: 'Tdk Absen Pagi',
+        visible: check((r) => r.isNoInRecord && r.canApproveDb),
+      },
+      {
+        key: 'noOut',
+        label: 'Tdk Absen Sore',
+        visible: check((r) => r.isNoOutRecord && r.canApproveDb),
+      },
+      {
+        key: 'fieldIn',
+        label: 'Lapangan Pagi',
+        visible: check((r) => r.isFieldIn && r.canApproveDb),
+      },
+      {
+        key: 'fieldOut',
+        label: 'Lapangan Sore',
+        visible: check((r) => r.isFieldOut && r.canApproveDb),
+      },
+      {
+        key: 'leave',
+        label: 'Ijin',
+        visible: check((r) => r.isLeaveRecord && r.canApproveLeave),
+      },
+    ].filter((col) => col.visible)
+  }, [filteredHarianRows])
+
+  const harianColSpan = 20 + (isAdmin1 ? activeAccColumns.length : 0)
 
   const bulananSummary = useMemo(() => {
     const map = new Map()
@@ -2142,7 +2270,11 @@ export default function AdminRekap() {
                 <th colSpan="4" style={thHarianStyle}>Ijin</th>
                 <th rowSpan="2" style={thHarianStyle}>Sisa Cuti</th>
                 <th colSpan="7" style={thHarianStyle}>Potongan</th>
-                {isAdmin1 && <th colSpan="6" style={thHarianStyle}>ACC</th>}
+                {isAdmin1 && activeAccColumns.length > 0 && (
+                  <th colSpan={activeAccColumns.length} style={thHarianStyle}>
+                    ACC
+                  </th>
+                )}
               </tr>
               <tr>
                 <th style={thHarianStyle}>Jam</th>
@@ -2160,19 +2292,19 @@ export default function AdminRekap() {
                 <th style={thHarianStyle}>Tdk Absen Sore</th>
                 <th style={thHarianStyle}>Lapangan Pagi</th>
                 <th style={thHarianStyle}>Lapangan Sore</th>
-                {isAdmin1 && <th style={thHarianStyle}>Terlambat</th>}
-                {isAdmin1 && <th style={thHarianStyle}>Plg Cepat</th>}
-                {isAdmin1 && <th style={thHarianStyle}>Tdk Absen Pagi</th>}
-                {isAdmin1 && <th style={thHarianStyle}>Tdk Absen Sore</th>}
-                {isAdmin1 && <th style={thHarianStyle}>Lapangan Pagi</th>}
-                {isAdmin1 && <th style={thHarianStyle}>Lapangan Sore</th>}
+                {isAdmin1 &&
+                  activeAccColumns.map((col) => (
+                    <th key={col.key} style={thHarianStyle}>
+                      {col.label}
+                    </th>
+                  ))}
               </tr>
             </thead>
             <tbody>
               {filteredHarianRows.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={isAdmin1 ? 26 : 20}
+                    colSpan={harianColSpan}
                     style={{ ...tdHarianStyle, textAlign: 'center' }}
                   >
                     Tidak ada data absensi sesuai filter yang dipilih.
@@ -2184,7 +2316,7 @@ export default function AdminRekap() {
                     return (
                       <tr key={r.id}>
                         <td
-                          colSpan={isAdmin1 ? 26 : 20}
+                          colSpan={harianColSpan}
                           style={{
                             ...tdHarianStyle,
                             ...getMarkerCellStyle(r.markerKind, r.markerLabel),
@@ -2197,6 +2329,10 @@ export default function AdminRekap() {
                   }
 
                   const isRowSaving = savingId === r.id
+                  const isLeaveSaving =
+                    r.leaveSourceTable && r.leaveId != null
+                      ? savingId === `leave-${r.leaveSourceTable}-${r.leaveId}`
+                      : false
 
                   return (
                     <tr
@@ -2289,78 +2425,140 @@ export default function AdminRekap() {
                           ? Number(r.potLapanganSore).toLocaleString('id-ID')
                           : ''}
                       </td>
-                      {isAdmin1 && (
-                        <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
-                          <AccDropdownCell
-                            active={r.isLateRecord}
-                            canApproveDb={r.canApproveDb}
-                            saving={isRowSaving}
-                            stateVal={r.lateAccState}
-                            label="Terlambat"
-                            onChangeDecision={(d) => handleLateDecision(r.id, d)}
-                          />
-                        </td>
-                      )}
-                      {isAdmin1 && (
-                        <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
-                          <AccDropdownCell
-                            active={r.isEarlyOutRecord}
-                            canApproveDb={r.canApproveDb}
-                            saving={isRowSaving}
-                            stateVal={r.earlyAccState}
-                            label="Pulang Cepat"
-                            onChangeDecision={(d) => handleEarlyOutDecision(r.id, d)}
-                          />
-                        </td>
-                      )}
-                      {isAdmin1 && (
-                        <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
-                          <AccDropdownCell
-                            active={r.isNoInRecord}
-                            canApproveDb={r.canApproveDb}
-                            saving={isRowSaving}
-                            stateVal={r.noInAccState}
-                            label="Tidak Absen Pagi"
-                            onChangeDecision={(d) => handleNoInDecision(r.id, d)}
-                          />
-                        </td>
-                      )}
-                      {isAdmin1 && (
-                        <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
-                          <AccDropdownCell
-                            active={r.isNoOutRecord}
-                            canApproveDb={r.canApproveDb}
-                            saving={isRowSaving}
-                            stateVal={r.noOutAccState}
-                            label="Tidak Absen Sore"
-                            onChangeDecision={(d) => handleNoOutDecision(r.id, d)}
-                          />
-                        </td>
-                      )}
-                      {isAdmin1 && (
-                        <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
-                          <AccDropdownCell
-                            active={r.isFieldIn}
-                            canApproveDb={r.canApproveDb}
-                            saving={isRowSaving}
-                            stateVal={r.fieldInAccState}
-                            label="Lapangan Pagi"
-                            onChangeDecision={(d) => handleFieldInDecision(r.id, d)}
-                          />
-                        </td>
-                      )}
-                      {isAdmin1 && (
-                        <td style={{ ...tdHarianStyle, textAlign: 'center' }}>
-                          <AccDropdownCell
-                            active={r.isFieldOut}
-                            canApproveDb={r.canApproveDb}
-                            saving={isRowSaving}
-                            stateVal={r.fieldOutAccState}
-                            label="Lapangan Sore"
-                            onChangeDecision={(d) => handleFieldOutDecision(r.id, d)}
-                          />
-                        </td>
-                      )}
+                      {isAdmin1 &&
+                        activeAccColumns.map((col) => {
+                          if (col.key === 'late') {
+                            return (
+                              <td
+                                key={col.key}
+                                style={{ ...tdHarianStyle, textAlign: 'center' }}
+                              >
+                                <AccDropdownCell
+                                  active={r.isLateRecord}
+                                  canApproveDb={r.canApproveDb}
+                                  saving={isRowSaving}
+                                  stateVal={r.lateAccState}
+                                  label="Terlambat"
+                                  onChangeDecision={(d) =>
+                                    handleLateDecision(r.id, d)
+                                  }
+                                />
+                              </td>
+                            )
+                          }
+                          if (col.key === 'early') {
+                            return (
+                              <td
+                                key={col.key}
+                                style={{ ...tdHarianStyle, textAlign: 'center' }}
+                              >
+                                <AccDropdownCell
+                                  active={r.isEarlyOutRecord}
+                                  canApproveDb={r.canApproveDb}
+                                  saving={isRowSaving}
+                                  stateVal={r.earlyAccState}
+                                  label="Pulang Cepat"
+                                  onChangeDecision={(d) =>
+                                    handleEarlyOutDecision(r.id, d)
+                                  }
+                                />
+                              </td>
+                            )
+                          }
+                          if (col.key === 'noIn') {
+                            return (
+                              <td
+                                key={col.key}
+                                style={{ ...tdHarianStyle, textAlign: 'center' }}
+                              >
+                                <AccDropdownCell
+                                  active={r.isNoInRecord}
+                                  canApproveDb={r.canApproveDb}
+                                  saving={isRowSaving}
+                                  stateVal={r.noInAccState}
+                                  label="Tidak Absen Pagi"
+                                  onChangeDecision={(d) =>
+                                    handleNoInDecision(r.id, d)
+                                  }
+                                />
+                              </td>
+                            )
+                          }
+                          if (col.key === 'noOut') {
+                            return (
+                              <td
+                                key={col.key}
+                                style={{ ...tdHarianStyle, textAlign: 'center' }}
+                              >
+                                <AccDropdownCell
+                                  active={r.isNoOutRecord}
+                                  canApproveDb={r.canApproveDb}
+                                  saving={isRowSaving}
+                                  stateVal={r.noOutAccState}
+                                  label="Tidak Absen Sore"
+                                  onChangeDecision={(d) =>
+                                    handleNoOutDecision(r.id, d)
+                                  }
+                                />
+                              </td>
+                            )
+                          }
+                          if (col.key === 'fieldIn') {
+                            return (
+                              <td
+                                key={col.key}
+                                style={{ ...tdHarianStyle, textAlign: 'center' }}
+                              >
+                                <AccDropdownCell
+                                  active={r.isFieldIn}
+                                  canApproveDb={r.canApproveDb}
+                                  saving={isRowSaving}
+                                  stateVal={r.fieldInAccState}
+                                  label="Lapangan Pagi"
+                                  onChangeDecision={(d) =>
+                                    handleFieldInDecision(r.id, d)
+                                  }
+                                />
+                              </td>
+                            )
+                          }
+                          if (col.key === 'fieldOut') {
+                            return (
+                              <td
+                                key={col.key}
+                                style={{ ...tdHarianStyle, textAlign: 'center' }}
+                              >
+                                <AccDropdownCell
+                                  active={r.isFieldOut}
+                                  canApproveDb={r.canApproveDb}
+                                  saving={isRowSaving}
+                                  stateVal={r.fieldOutAccState}
+                                  label="Lapangan Sore"
+                                  onChangeDecision={(d) =>
+                                    handleFieldOutDecision(r.id, d)
+                                  }
+                                />
+                              </td>
+                            )
+                          }
+                          return (
+                            <td
+                              key={col.key}
+                              style={{ ...tdHarianStyle, textAlign: 'center' }}
+                            >
+                              <AccDropdownCell
+                                active={r.isLeaveRecord}
+                                canApproveDb={r.canApproveLeave}
+                                saving={isLeaveSaving}
+                                stateVal={r.leaveAccState}
+                                label="Ijin"
+                                onChangeDecision={(d) =>
+                                  handleLeaveDecision(r, d)
+                                }
+                              />
+                            </td>
+                          )
+                        })}
                     </tr>
                   )
                 })
