@@ -9,6 +9,20 @@ export function getDeviceId() {
   return id
 }
 
+function getWibYearMonth(simDateTime) {
+  const baseDate = simDateTime ? new Date(simDateTime) : new Date()
+  const safeDate = Number.isNaN(baseDate.getTime()) ? new Date() : baseDate
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+  }).formatToParts(safeDate)
+
+  const yyyy = parts.find((p) => p.type === 'year')?.value || '0000'
+  const mm = parts.find((p) => p.type === 'month')?.value || '00'
+  return { yyyy, mm }
+}
+
 export async function ambilSelfieDariKamera(videoEl) {
   if (!videoEl || !videoEl.videoWidth) {
     throw new Error('Kamera belum siap')
@@ -84,7 +98,8 @@ export async function kirimAbsen({
 
   const fieldMode = Boolean(isField || mode === 'field')
   const prefix = fieldMode ? `field_${kind}` : kind
-  const path = `${user.id}/${Date.now()}_${prefix}.jpg`
+  const { yyyy, mm } = getWibYearMonth(simDateTime)
+  const path = `${user.id}/${yyyy}/${mm}/${Date.now()}_${prefix}.jpg`
 
   const up = await sb.storage.from('selfies').upload(path, blob, {
     contentType: 'image/jpeg',
