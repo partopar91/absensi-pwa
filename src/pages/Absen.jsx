@@ -330,25 +330,33 @@ function getLeaveApprovalState(leaveRow) {
   return 'PENDING'
 }
 
+const NAMA_BULAN = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+]
+
+function formatNamaBulanOnly(ym) {
+  if (!ym || !ym.includes('-')) return ym || '-'
+  const [, bulan] = ym.split('-')
+  const idx = Number(bulan) - 1
+  return NAMA_BULAN[idx] || bulan
+}
+
 function formatNamaBulan(ym) {
   if (!ym || !ym.includes('-')) return ym || '-'
   const [tahun, bulan] = ym.split('-')
-  const namaBulan = [
-    'Januari',
-    'Februari',
-    'Maret',
-    'April',
-    'Mei',
-    'Juni',
-    'Juli',
-    'Agustus',
-    'September',
-    'Oktober',
-    'November',
-    'Desember',
-  ]
   const idx = Number(bulan) - 1
-  return `${namaBulan[idx] || bulan} ${tahun}`
+  return `${NAMA_BULAN[idx] || bulan} ${tahun}`
 }
 
 function getPreviousMonthYm(ym) {
@@ -393,8 +401,15 @@ function terbilangRupiah(num) {
   return `${spell(n)} Rupiah`
 }
 
-// --- BANNER CANVAS TAKE HOME PAY ---
-function buildTakeHomePayBannerPng(widthMm, heightMm, amountText, terbilangText) {
+// --- BANNER CANVAS TAKE HOME PAY / THR ---
+function buildTakeHomePayBannerPng(
+  widthMm,
+  heightMm,
+  amountText,
+  terbilangText,
+  titleText = 'TAKE HOME PAY',
+  gradientStops = ['#0369a1', '#0284c7', '#0ea5e9']
+) {
   if (typeof document === 'undefined') return null
   const scale = 2.5
   const pxPerMm = 3.78
@@ -432,9 +447,9 @@ function buildTakeHomePayBannerPng(widthMm, heightMm, amountText, terbilangText)
   ctx.clip()
 
   const grad = ctx.createLinearGradient(0, 0, w, h)
-  grad.addColorStop(0, '#0369a1')
-  grad.addColorStop(0.55, '#0284c7')
-  grad.addColorStop(1, '#0ea5e9')
+  grad.addColorStop(0, gradientStops[0] || '#0369a1')
+  grad.addColorStop(0.55, gradientStops[1] || '#0284c7')
+  grad.addColorStop(1, gradientStops[2] || '#0ea5e9')
   ctx.fillStyle = grad
   ctx.fillRect(0, 0, w, h)
 
@@ -452,7 +467,7 @@ function buildTakeHomePayBannerPng(widthMm, heightMm, amountText, terbilangText)
 
   ctx.fillStyle = 'rgba(240, 249, 255, 0.94)'
   ctx.font = `700 ${Math.round(h * 0.135)}px Helvetica, Arial, sans-serif`
-  ctx.fillText('TAKE HOME PAY', w / 2, h * 0.23)
+  ctx.fillText(titleText, w / 2, h * 0.23)
 
   let amountPx = Math.round(h * 0.235)
   ctx.font = `700 ${amountPx}px Helvetica, Arial, sans-serif`
@@ -593,7 +608,9 @@ export default function Absen() {
   const [selectedSlipMonth, setSelectedSlipMonth] = useState(currentMonthDefault)
   const [monthOptions, setMonthOptions] = useState([currentMonthDefault])
   const [downloadingPdf, setDownloadingPdf] = useState(false)
+  const [downloadingYtdPdf, setDownloadingYtdPdf] = useState(false)
   const [downloadingSlipPdf, setDownloadingSlipPdf] = useState(false)
+  const [downloadingThrPdf, setDownloadingThrPdf] = useState(false)
 
   const [statusMsg, setStatusMsg] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
@@ -924,7 +941,7 @@ export default function Absen() {
     }
   }
 
-  // --- HANDLER DOWNLOAD PDF SLIP GAJI (GAJI + PINJAMAN + BPJS KES + BPJS TK + AUTO-ALFA) ---
+  // --- HANDLER DOWNLOAD PDF SLIP GAJI ---
   async function handleDownloadSlipGajiPdf() {
     setErrorMsg('')
     if (!emp?.id) {
@@ -978,7 +995,7 @@ export default function Absen() {
         sb
           .from('employee_salaries')
           .select(
-            'gaji_pokok, tunjangan_jabatan, tunjangan_hadir, makan_transport, pph_21'
+            'gaji_pokok, tunjangan_jabatan, tunjangan_hadir, makan_transport, insentif_kinerja, pph_21'
           )
           .eq('employee_id', emp.id)
           .maybeSingle(),
@@ -1217,7 +1234,23 @@ export default function Absen() {
       const tunjanganJabatan = Number(salaryData?.tunjangan_jabatan ?? 0)
       const tunjanganHadir = Number(salaryData?.tunjangan_hadir ?? 0)
       const makanTransport = Number(salaryData?.makan_transport ?? 0)
-      const totalGross = gajiPokok + tunjanganJabatan + tunjanganHadir + makanTransport
+      const insentifKinerja = Number(salaryData?.insentif_kinerja ?? 0)
+
+      const grossItems = [
+        ['Gaji Pokok', gajiPokok],
+        ['Tunjangan Jabatan', tunjanganJabatan],
+        ['Tunjangan Hadir', tunjanganHadir],
+        ['Makan & Transport', makanTransport],
+      ]
+      if (insentifKinerja > 0) {
+        grossItems.push(['Insentif Kinerja', insentifKinerja])
+      }
+      const totalGross =
+        gajiPokok +
+        tunjanganJabatan +
+        tunjanganHadir +
+        makanTransport +
+        (insentifKinerja > 0 ? insentifKinerja : 0)
 
       const subBpjsPensiun = Number(bpjsTk?.subsidi_bpjs_pensiun ?? 0)
       const subBpjsKesehatan = Math.round(premiBpjsKes * 0.8)
@@ -1432,12 +1465,7 @@ export default function Absen() {
       drawCard(
         margin,
         'PENGHASILAN GROSS',
-        [
-          ['Gaji Pokok', gajiPokok],
-          ['Tunjangan Jabatan', tunjanganJabatan],
-          ['Tunjangan Hadir', tunjanganHadir],
-          ['Makan & Transport', makanTransport],
-        ],
+        grossItems,
         totalGross,
         [2, 132, 199],
         [186, 230, 253],
@@ -1526,7 +1554,525 @@ export default function Absen() {
     }
   }
 
-  // --- HANDLER DOWNLOAD PDF REKAP HARIAN (TERMASUK AUTO-ALFA & HARI LIBUR) ---
+  // --- HANDLER DOWNLOAD PDF SLIP THR ---
+  async function handleDownloadSlipThrPdf() {
+    setErrorMsg('')
+    if (!emp?.id) {
+      setErrorMsg('Data pegawai belum termuat.')
+      return
+    }
+
+    const tahunThr = (selectedSlipMonth || currentMonthDefault).slice(0, 4)
+    const konfirmasi = window.confirm(
+      `Unduh Slip THR Tahun ${tahunThr} atas nama ${emp.nama || 'pegawai'}?`
+    )
+    if (!konfirmasi) return
+
+    setDownloadingThrPdf(true)
+    try {
+      const { data: salaryData, error: salaryErr } = await sb
+        .from('employee_salaries')
+        .select('thr, pph_21_thr')
+        .eq('employee_id', emp.id)
+        .maybeSingle()
+
+      if (salaryErr) {
+        setErrorMsg(
+          'Gagal membaca data THR. Pastikan kolom thr sudah tersedia di database.'
+        )
+        return
+      }
+
+      const nominalThr = Number(salaryData?.thr ?? 0)
+      const pph21Thr = Number(salaryData?.pph_21_thr ?? 0)
+      const totalDiterima = Math.max(0, nominalThr - pph21Thr)
+
+      const fmtNum = (v) => Number(v || 0).toLocaleString('id-ID')
+      const fmtRp = (v) => `Rp ${fmtNum(v)}`
+
+      const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+      const pageW = doc.internal.pageSize.getWidth()
+      const margin = 14
+
+      doc.setFillColor(217, 119, 6)
+      doc.circle(margin + 9, 22, 9, 'F')
+      doc.setFillColor(255, 255, 255)
+      doc.rect(margin + 5.5, 18.5, 7, 7, 'F')
+
+      doc.setTextColor(15, 23, 42)
+      doc.setFont('helvetica', 'bold')
+      doc.setFontSize(12.5)
+      doc.text('PT BPR BALUNG', margin + 23, 19.5)
+      doc.text('ARTHA GUNA', margin + 23, 25.5)
+
+      doc.setFontSize(15)
+      doc.text('SLIP THR', pageW - margin, 19.5, { align: 'right' })
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(9.5)
+      doc.setTextColor(100, 116, 139)
+      doc.text(`Tahun : ${tahunThr}`, pageW - margin, 25.5, { align: 'right' })
+
+      doc.setDrawColor(217, 119, 6)
+      doc.setLineWidth(1)
+      doc.line(margin, 35, pageW - margin, 35)
+
+      const infoTop = 40.5
+      const infoH = 27
+      doc.setFillColor(255, 251, 235)
+      doc.roundedRect(margin, infoTop, pageW - margin * 2, infoH, 3, 3, 'F')
+      doc.setTextColor(30, 41, 59)
+      doc.setFontSize(8.8)
+
+      const cabangSlip =
+        selectedBranch?.nama ||
+        emp.employee_branches?.[0]?.branches?.nama ||
+        '-'
+      const rekeningSlip = emp.no_rekening
+        ? String(emp.no_rekening).toUpperCase().startsWith('BCA')
+          ? String(emp.no_rekening)
+          : `BCA - ${emp.no_rekening}`
+        : 'BCA -'
+
+      const leftRows = [
+        ['Nama', emp.nama || '-'],
+        ['NIP', emp.nip || '-'],
+        ['Jabatan', emp.jabatan || '-'],
+        ['Cabang', cabangSlip],
+      ]
+      const rightRows = [
+        ['No. Rekening', rekeningSlip],
+        ['Jenis Pembayaran', 'Tunjangan Hari Raya'],
+        ['Periode', `Tahun ${tahunThr}`],
+      ]
+
+      leftRows.forEach(([label, val], idx) => {
+        const y = infoTop + 6.2 + idx * 5.6
+        doc.text(label, margin + 5, y)
+        doc.text(':', margin + 24, y)
+        doc.text(String(val), margin + 27, y)
+      })
+      rightRows.forEach(([label, val], idx) => {
+        const y = infoTop + 6.2 + idx * 5.6
+        doc.text(label, pageW / 2 + 2, y)
+        doc.text(':', pageW / 2 + 34, y)
+        doc.text(String(val), pageW / 2 + 37, y)
+      })
+
+      const runAutoTable = typeof autoTable === 'function' ? autoTable : doc.autoTable
+      runAutoTable(doc, {
+        startY: 74,
+        theme: 'grid',
+        styles: {
+          fontSize: 9,
+          cellPadding: 3,
+          lineColor: [229, 231, 235],
+          textColor: [30, 41, 59],
+        },
+        headStyles: {
+          fillColor: [254, 243, 199],
+          textColor: [146, 64, 14],
+          fontStyle: 'bold',
+        },
+        head: [['Komponen', 'Nominal']],
+        body: [
+          ['Tunjangan Hari Raya (THR)', fmtRp(nominalThr)],
+          ...(pph21Thr > 0 ? [['Potongan PPh 21 THR', `- ${fmtRp(pph21Thr)}`]] : []),
+        ],
+        columnStyles: {
+          1: { halign: 'right' },
+        },
+      })
+
+      const bannerY = (doc.lastAutoTable?.finalY || 100) + 8
+      const bannerW = pageW - margin * 2
+      const bannerH = 20
+      const bannerPng = buildTakeHomePayBannerPng(
+        bannerW,
+        bannerH,
+        fmtRp(totalDiterima),
+        terbilangRupiah(totalDiterima),
+        'TOTAL THR DITERIMA',
+        ['#b45309', '#d97706', '#f59e0b']
+      )
+
+      if (bannerPng) {
+        doc.addImage(bannerPng, 'PNG', margin, bannerY, bannerW, bannerH)
+      }
+
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(7.8)
+      doc.setTextColor(100, 116, 139)
+      doc.text(
+        'Dokumen digital ini sah dan diterbitkan otomatis oleh sistem tanpa tanda tangan maupun cap basah; harap jaga kerahasiaan data.',
+        pageW / 2,
+        bannerY + bannerH + 7.5,
+        { align: 'center', maxWidth: pageW - margin * 2 }
+      )
+
+      const safeName = String(emp.nama || 'pegawai')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      doc.save(`Slip_THR_${safeName}_${tahunThr}.pdf`)
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal membuat PDF slip THR.')
+    } finally {
+      setDownloadingThrPdf(false)
+    }
+  }
+// --- HANDLER DOWNLOAD PDF REKAP BULANAN (YTD JAN S/D BULAN TERPILIH, TANPA POTONGAN) ---
+  async function handleDownloadRekapBulananYtdPdf() {
+    setErrorMsg('')
+    if (!emp?.id) {
+      setErrorMsg('Data pegawai belum termuat.')
+      return
+    }
+    if (!selectedMonth) {
+      setErrorMsg('Pilih bulan terlebih dahulu.')
+      return
+    }
+
+    setDownloadingYtdPdf(true)
+    try {
+      const idCandidates = Array.from(
+        new Set([emp.id, emp.auth_user_id].filter(Boolean))
+      )
+      const [yearStr, endMonthStr] = selectedMonth.split('-')
+      const endMonthNum = Number(endMonthStr)
+      const lastDayEnd = new Date(Number(yearStr), endMonthNum, 0).getDate()
+      const startDateYtd = `${yearStr}-01-01`
+      const endDateYtd = `${yearStr}-${endMonthStr}-${String(lastDayEnd).padStart(2, '0')}`
+      const todayWibIso = toWibIsoDate()
+
+      const [
+        { data: attData, error: attErr },
+        { data: lvData, error: lvErr },
+        { data: lvReqData },
+        { data: setData },
+        { data: outScheduleData },
+        { data: holidayData },
+      ] = await Promise.all([
+        sb
+          .from('attendance')
+          .select('*')
+          .in('employee_id', idCandidates)
+          .gte('tanggal', startDateYtd)
+          .lte('tanggal', endDateYtd)
+          .order('tanggal', { ascending: true }),
+        sb.from('leaves').select('*').in('employee_id', idCandidates),
+        sb.from('leave_requests').select('*').in('employee_id', idCandidates),
+        sb.from('settings').select('out_from').maybeSingle(),
+        sb
+          .from('out_schedules')
+          .select('start_date, end_date, out_from')
+          .order('start_date', { ascending: true }),
+        sb.from('holidays').select('*').order('start_date', { ascending: true }),
+      ])
+
+      if (attErr || lvErr) {
+        setErrorMsg(
+          attErr?.message || lvErr?.message || 'Gagal mengambil data rekap bulanan.'
+        )
+        return
+      }
+
+      const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
+      const holidayMap = buildHolidayMapForPdf(
+        holidayData || [],
+        selectedBranch?.id || ''
+      )
+      const leaves = [...(lvData || []), ...(lvReqData || [])]
+
+      const leaveByDate = new Map()
+      for (const l of leaves) {
+        const cat = getLeaveEntryCategory(l)
+        const accState = getLeaveApprovalState(l)
+        for (const dt of getLeaveEntryDates(l)) {
+          if (dt >= startDateYtd && dt <= endDateYtd && !leaveByDate.has(dt)) {
+            leaveByDate.set(dt, {
+              ...l,
+              _date: dt,
+              _kategori: cat,
+              _accState: accState,
+            })
+          }
+        }
+      }
+
+      const totals = {
+        terlambat: 0,
+        pulangCepat: 0,
+        alfa: 0,
+        sakit: 0,
+        ijinPerjadin: 0,
+        cuti: 0,
+        lupaPagi: 0,
+        lupaSore: 0,
+        lapangan: 0,
+      }
+
+      const bodyRows = []
+
+      for (let m = 1; m <= endMonthNum; m++) {
+        const mStr = String(m).padStart(2, '0')
+        const ym = `${yearStr}-${mStr}`
+        const lastDay = new Date(Number(yearStr), m, 0).getDate()
+        const mStart = `${ym}-01`
+        const mEnd = `${ym}-${String(lastDay).padStart(2, '0')}`
+
+        const attInMonth = (attData || []).filter((r) =>
+          toIsoDateOnly(r.tanggal).startsWith(ym)
+        )
+        const coveredDates = new Set(attInMonth.map((r) => toIsoDateOnly(r.tanggal)))
+
+        const monthRows = [...attInMonth]
+        for (const [dt, lvEntry] of leaveByDate.entries()) {
+          if (dt.startsWith(ym) && !coveredDates.has(dt)) {
+            coveredDates.add(dt)
+            monthRows.push({
+              tanggal: dt,
+              masuk_at: null,
+              pulang_at: null,
+              late_minutes: 0,
+              status: '',
+              early_out_status: '',
+              _leaveEntry: lvEntry,
+            })
+          }
+        }
+
+        const autoAlfaDates = collectAutoAlfaDates({
+          emp,
+          startDate: mStart,
+          endDate: mEnd,
+          todayWibIso,
+          holidayMap,
+          coveredDatesSet: coveredDates,
+        })
+
+        let terlambat = 0
+        let pulangCepat = 0
+        let alfa = autoAlfaDates.length
+        let sakit = 0
+        let ijinPerjadin = 0
+        let cuti = 0
+        let lupaPagi = 0
+        let lupaSore = 0
+        let lapangan = 0
+
+        for (const r of monthRows) {
+          const tgl = toIsoDateOnly(r.tanggal)
+          const izinHariIni = r._leaveEntry || leaveByDate.get(tgl)
+          const jenisIzin = String(izinHariIni?._kategori || '').trim().toLowerCase()
+          const isSakit = jenisIzin === 'sakit'
+          const isPerjadin =
+            jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
+          const isCuti = jenisIzin === 'cuti'
+          const isTidakMasukIzin = jenisIzin === 'tidak masuk'
+          const adaIzin = isSakit || isPerjadin || isCuti
+
+          const statusLower = String(r.status || '').trim().toLowerCase()
+          const earlyStatusLower = String(r.early_out_status || '')
+            .trim()
+            .toLowerCase()
+
+          const isFieldIn =
+            !adaIzin &&
+            !isTidakMasukIzin &&
+            (statusLower === 'lapangan' ||
+              statusLower === 'lapangan acc' ||
+              Boolean(r.is_field_in) ||
+              Boolean(r.field_in))
+          const isFieldOut =
+            !adaIzin &&
+            !isTidakMasukIzin &&
+            (earlyStatusLower === 'lapangan' ||
+              earlyStatusLower === 'lapangan acc' ||
+              Boolean(r.is_field_out) ||
+              Boolean(r.field_out))
+
+          const isLateOrWarning =
+            !isFieldIn &&
+            ((r.late_minutes || 0) > 0 ||
+              statusLower === 'terlambat' ||
+              statusLower === 'terlambat acc' ||
+              statusLower === 'warning')
+
+          let jamPulangDetik = null
+          if (r.pulang_at) {
+            const partsWib = new Intl.DateTimeFormat('en-GB', {
+              timeZone: 'Asia/Jakarta',
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+              hour12: false,
+            })
+              .format(new Date(r.pulang_at))
+              .split(':')
+            jamPulangDetik =
+              Number(partsWib[0]) * 3600 +
+              Number(partsWib[1]) * 60 +
+              Number(partsWib[2] || 0)
+          }
+          const rowOutFromSec = resolveOutFromSecForDate(
+            tgl,
+            outFromSec,
+            outScheduleData || []
+          )
+          const isEarlyOut =
+            !adaIzin &&
+            !isTidakMasukIzin &&
+            !isFieldOut &&
+            ((jamPulangDetik !== null && jamPulangDetik < rowOutFromSec) ||
+              earlyStatusLower === 'pulang cepat' ||
+              earlyStatusLower === 'pulang cepat acc')
+
+          const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIzin
+          const tidakAbsenSore =
+            Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIzin
+          const isAlfaRow = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIzin
+
+          if (isSakit) sakit += 1
+          if (isPerjadin) ijinPerjadin += 1
+          if (isCuti) cuti += 1
+          if (isAlfaRow) alfa += 1
+          if (isLateOrWarning) terlambat += 1
+          if (isEarlyOut) pulangCepat += 1
+          if (tidakAbsenPagi) lupaPagi += 1
+          if (tidakAbsenSore) lupaSore += 1
+          if (isFieldIn || isFieldOut) lapangan += 1
+        }
+
+        totals.terlambat += terlambat
+        totals.pulangCepat += pulangCepat
+        totals.alfa += alfa
+        totals.sakit += sakit
+        totals.ijinPerjadin += ijinPerjadin
+        totals.cuti += cuti
+        totals.lupaPagi += lupaPagi
+        totals.lupaSore += lupaSore
+        totals.lapangan += lapangan
+
+        const fmtCell = (n) => (n > 0 ? String(n) : '')
+        bodyRows.push([
+          formatNamaBulanOnly(ym),
+          fmtCell(terlambat),
+          fmtCell(pulangCepat),
+          fmtCell(alfa),
+          fmtCell(sakit),
+          fmtCell(ijinPerjadin),
+          fmtCell(cuti),
+          fmtCell(lupaPagi),
+          fmtCell(lupaSore),
+          fmtCell(lapangan),
+        ])
+      }
+
+      bodyRows.push([
+        'TOTAL YTD',
+        String(totals.terlambat),
+        String(totals.pulangCepat),
+        String(totals.alfa),
+        String(totals.sakit),
+        String(totals.ijinPerjadin),
+        String(totals.cuti),
+        String(totals.lupaPagi),
+        String(totals.lupaSore),
+        String(totals.lapangan),
+      ])
+
+      const rangeText =
+        endMonthNum === 1
+          ? `Januari ${yearStr}`
+          : `Januari – ${formatNamaBulan(selectedMonth)} (YTD)`
+
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
+      doc.setFontSize(12.5)
+      doc.setFont('helvetica', 'bold')
+      doc.text('REKAP BULANAN ABSENSI KARYAWAN (YTD)', 14, 12)
+
+      doc.setFontSize(9.5)
+      doc.setFont('helvetica', 'normal')
+      doc.text('Nama', 14, 18)
+      doc.text(':', 34, 18)
+      doc.text(String(emp.nama || '-'), 37, 18)
+
+      doc.text('NIP', 14, 22.5)
+      doc.text(':', 34, 22.5)
+      doc.text(String(emp.nip || '-'), 37, 22.5)
+
+      doc.text('Cabang', 14, 27)
+      doc.text(':', 34, 27)
+      doc.text(String(selectedBranch?.nama || '-'), 37, 27)
+
+      doc.text('Periode', 145, 18)
+      doc.text(':', 165, 18)
+      doc.text(rangeText, 168, 18)
+
+      const runAutoTable = typeof autoTable === 'function' ? autoTable : doc.autoTable
+      runAutoTable(doc, {
+        startY: 34,
+        theme: 'grid',
+        styles: {
+          fontSize: 8.5,
+          cellPadding: 2.2,
+          lineColor: [203, 213, 225],
+          lineWidth: 0.15,
+          textColor: [30, 41, 59],
+          halign: 'center',
+        },
+        headStyles: {
+          fillColor: [224, 242, 254],
+          textColor: [12, 74, 110],
+          fontStyle: 'bold',
+          valign: 'middle',
+        },
+        head: [
+          [
+            { content: 'Bulan', rowSpan: 2 },
+            { content: 'Terlambat*', rowSpan: 2 },
+            { content: 'Pulang Cepat', rowSpan: 2 },
+            { content: 'Alfa / Tdk Masuk', rowSpan: 2 },
+            { content: 'Sakit', rowSpan: 2 },
+            { content: 'Ijin / Perjadin', rowSpan: 2 },
+            { content: 'Cuti', rowSpan: 2 },
+            { content: 'Lupa Absen', colSpan: 2 },
+            { content: 'Lapangan', rowSpan: 2 },
+          ],
+          ['Pagi', 'Sore'],
+        ],
+        body: bodyRows,
+        columnStyles: {
+          0: { halign: 'left', cellWidth: 34 },
+        },
+        didParseCell(data) {
+          if (data.section === 'body' && data.row.index === bodyRows.length - 1) {
+            data.cell.styles.fontStyle = 'bold'
+            data.cell.styles.fillColor = [241, 245, 249]
+          }
+        },
+      })
+
+      const finalY = (doc.lastAutoTable?.finalY || 100) + 6
+      doc.setFontSize(7.5)
+      doc.setTextColor(100, 116, 139)
+      doc.text(
+        '*Catatan: Seluruh frekuensi kejadian digabung (ACC / Tolak / Pending). Terlambat sudah termasuk Warning.',
+        14,
+        finalY
+      )
+
+      const safeName = String(emp.nama || 'pegawai')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      doc.save(`Rekap_YTD_${safeName}_${selectedMonth}.pdf`)
+    } catch (err) {
+      setErrorMsg(err?.message || 'Gagal membuat PDF rekap bulanan (YTD).')
+    } finally {
+      setDownloadingYtdPdf(false)
+    }
+  }
+
+  // --- HANDLER DOWNLOAD PDF REKAP HARIAN ---
   async function handleDownloadRekapPdf() {
     setErrorMsg('')
     if (!emp?.id) {
@@ -2220,7 +2766,7 @@ export default function Absen() {
   const rekapCardStyle = cardSurfaceStyle({
     isDark,
     lightBorder: '#7dd3fc',
-    lightBg: '#f3faff',
+    lightBg: '#f0f7ff',
     darkBorder: '#0369a1',
     darkBg: 'rgba(12, 74, 110, 0.24)',
   })
@@ -2337,36 +2883,69 @@ export default function Absen() {
     fontSize: 13.5,
   })
 
+  // --- TOMBOL DOWNLOAD PDF (SATU KELUARGA BIRU + PEMBEDAAN PERAN MINIM HUMAN ERROR) ---
   const downloadPdfBtn = bevelButtonStyle({
     isDark,
     disabled: downloadingPdf || !emp,
     lightTop: '#e0f2fe',
     lightBottom: '#bae6fd',
-    lightBorder: '#38bdf8',
-    lightLip: '#0284c7',
-    lightGlow: 'rgba(2, 132, 199, 0.2)',
+    lightBorder: '#0284c7',
+    lightLip: '#0369a1',
+    lightGlow: 'rgba(2, 132, 199, 0.18)',
     darkTop: '#0369a1',
     darkBottom: '#0c4a6e',
     darkBorder: '#38bdf8',
     darkLip: '#082f49',
-    padding: '9px 15px',
-    fontSize: 13.5,
+    padding: '9px 10px',
+    fontSize: 13,
+  })
+
+  const downloadYtdBtn = bevelButtonStyle({
+    isDark,
+    disabled: downloadingYtdPdf || !emp,
+    lightTop: '#f0f9ff',
+    lightBottom: '#dbeafe',
+    lightBorder: '#38bdf8',
+    lightLip: '#0ea5e9',
+    lightGlow: 'rgba(14, 165, 233, 0.14)',
+    darkTop: '#075985',
+    darkBottom: '#082f49',
+    darkBorder: '#7dd3fc',
+    darkLip: '#0c4a6e',
+    padding: '9px 10px',
+    fontSize: 13,
   })
 
   const downloadSlipBtn = bevelButtonStyle({
     isDark,
     disabled: downloadingSlipPdf || !emp,
-    lightTop: '#e0f7fa',
-    lightBottom: '#bae6fd',
-    lightBorder: '#0284c7',
-    lightLip: '#0369a1',
-    lightGlow: 'rgba(2, 132, 199, 0.18)',
-    darkTop: '#075985',
-    darkBottom: '#0c4a6e',
-    darkBorder: '#38bdf8',
-    darkLip: '#082f49',
-    padding: '9px 15px',
-    fontSize: 13.5,
+    lightTop: '#dbeafe',
+    lightBottom: '#93c5fd',
+    lightBorder: '#2563eb',
+    lightLip: '#1d4ed8',
+    lightGlow: 'rgba(37, 99, 235, 0.2)',
+    darkTop: '#1d4ed8',
+    darkBottom: '#1e3a8a',
+    darkBorder: '#60a5fa',
+    darkLip: '#172554',
+    padding: '9px 10px',
+    fontSize: 13,
+  })
+
+  const downloadThrBtn = bevelButtonStyle({
+    isDark,
+    disabled: downloadingThrPdf || !emp,
+    lightTop: '#fffbeb',
+    lightBottom: '#fde68a',
+    lightBorder: '#d97706',
+    lightLip: '#b45309',
+    lightGlow: 'rgba(217, 119, 6, 0.18)',
+    darkTop: '#b45309',
+    darkBottom: '#78350f',
+    darkBorder: '#fbbf24',
+    darkLip: '#451a03',
+    padding: '9px 10px',
+    fontSize: 13,
   })
 
   // --- RENDER UI ---
@@ -2764,11 +3343,25 @@ export default function Absen() {
         </form>
       </div>
 
-      {/* KARTU DOWNLOAD PDF (REKAP ABSENSI & SLIP GAJI) */}
+      {/* KARTU DOWNLOAD PDF (2 BLOK TERPISAH: ABSENSI & SLIP) */}
       <div style={rekapCardStyle}>
-        <h3 style={sectionHeadingStyle(isDark)}>Download PDF</h3>
+        <h3 style={{ ...sectionHeadingStyle(isDark), textAlign: 'center' }}>
+          Download PDF
+        </h3>
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {/* BLOK 1: LAPORAN ABSENSI */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 700,
+                letterSpacing: 0.3,
+                color: isDark ? '#bae6fd' : '#0369a1',
+              }}
+            >
+              Laporan Absensi
+            </div>
             <select
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
@@ -2780,22 +3373,61 @@ export default function Absen() {
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              disabled={downloadingPdf || !emp}
-              onClick={handleDownloadRekapPdf}
-              style={{ ...downloadPdfBtn.style, width: '100%' }}
-              {...bindBevelHandlers(
-                downloadingPdf || !emp,
-                downloadPdfBtn.restShadow,
-                'inset 0 2px 5px rgba(12, 74, 110, 0.35)'
-              )}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 10,
+              }}
             >
-              {downloadingPdf ? 'Membuat PDF...' : 'Rekap Absensi'}
-            </button>
+              <button
+                type="button"
+                disabled={downloadingPdf || !emp}
+                onClick={handleDownloadRekapPdf}
+                style={{ ...downloadPdfBtn.style, width: '100%' }}
+                {...bindBevelHandlers(
+                  downloadingPdf || !emp,
+                  downloadPdfBtn.restShadow,
+                  'inset 0 2px 5px rgba(12, 74, 110, 0.35)'
+                )}
+              >
+                {downloadingPdf ? 'Membuat...' : 'Rekap Absensi'}
+              </button>
+              <button
+                type="button"
+                disabled={downloadingYtdPdf || !emp}
+                onClick={handleDownloadRekapBulananYtdPdf}
+                style={{ ...downloadYtdBtn.style, width: '100%' }}
+                {...bindBevelHandlers(
+                  downloadingYtdPdf || !emp,
+                  downloadYtdBtn.restShadow,
+                  'inset 0 2px 5px rgba(12, 74, 110, 0.3)'
+                )}
+              >
+                {downloadingYtdPdf ? 'Membuat...' : 'Rekap Bulanan'}
+              </button>
+            </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div
+            style={{
+              height: 1,
+              background: isDark ? 'rgba(125, 211, 252, 0.25)' : '#bae6fd',
+            }}
+          />
+
+          {/* BLOK 2: DOKUMEN PEMBAYARAN (SLIP GAJI & SLIP THR) */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div
+              style={{
+                fontSize: 11.5,
+                fontWeight: 700,
+                letterSpacing: 0.3,
+                color: isDark ? '#93c5fd' : '#1d4ed8',
+              }}
+            >
+              Dokumen Pembayaran
+            </div>
             <select
               value={selectedSlipMonth}
               onChange={(e) => setSelectedSlipMonth(e.target.value)}
@@ -2807,19 +3439,40 @@ export default function Absen() {
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              disabled={downloadingSlipPdf || !emp}
-              onClick={handleDownloadSlipGajiPdf}
-              style={{ ...downloadSlipBtn.style, width: '100%' }}
-              {...bindBevelHandlers(
-                downloadingSlipPdf || !emp,
-                downloadSlipBtn.restShadow,
-                'inset 0 2px 5px rgba(12, 74, 110, 0.35)'
-              )}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: 10,
+              }}
             >
-              {downloadingSlipPdf ? 'Membuat PDF...' : 'Slip Gaji'}
-            </button>
+              <button
+                type="button"
+                disabled={downloadingSlipPdf || !emp}
+                onClick={handleDownloadSlipGajiPdf}
+                style={{ ...downloadSlipBtn.style, width: '100%' }}
+                {...bindBevelHandlers(
+                  downloadingSlipPdf || !emp,
+                  downloadSlipBtn.restShadow,
+                  'inset 0 2px 5px rgba(30, 58, 138, 0.35)'
+                )}
+              >
+                {downloadingSlipPdf ? 'Membuat...' : 'Slip Gaji'}
+              </button>
+              <button
+                type="button"
+                disabled={downloadingThrPdf || !emp}
+                onClick={handleDownloadSlipThrPdf}
+                style={{ ...downloadThrBtn.style, width: '100%' }}
+                {...bindBevelHandlers(
+                  downloadingThrPdf || !emp,
+                  downloadThrBtn.restShadow,
+                  'inset 0 2px 5px rgba(146, 64, 14, 0.3)'
+                )}
+              >
+                {downloadingThrPdf ? 'Membuat...' : 'Slip THR'}
+              </button>
+            </div>
           </div>
         </div>
       </div>
