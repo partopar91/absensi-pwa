@@ -1,3 +1,16 @@
+Berikut kode lengkap `Absen.jsx` yang sudah disesuaikan agar:
+
+* Semua baris ijin (termasuk yang **Ditolak** / **Tolak**) tetap dimuat dan tampil di PDF rekap harian (`handleDownloadRekapPdf`) tanpa dibuang oleh filter `!== 'ditolak'`.
+
+
+* Potongan ijin (`Sakit`, `Perjalanan Dinas`, `Tidak masuk`, `Cuti`) sinkron dengan status ACC/Tolak: **ACC / Disetujui** = `0` (kosong), sedangkan **Tolak / Ditolak** atau **Pending** = `50.000`, dan ikut masuk ke `potonganAbsensi` pada Slip Gaji (`handleDownloadSlipGajiPdf`).
+
+
+* Perhitungan `totalCuti` untuk `sisaCutiPdf` hanya mengurangi cuti yang **tidak** ditolak (sehingga saat `Tolak`, sisa cuti tidak ikut terpotong).
+
+
+
+```jsx
 // --- IMPORTS & KONFIGURASI AWAL ---
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -258,6 +271,15 @@ function getLeaveEntryDates(leaveRow) {
 
 function getLeaveEntryCategory(leaveRow) {
   return String(leaveRow?.kategori || leaveRow?.jenis || '').trim()
+}
+
+function getLeaveApprovalState(leaveRow) {
+  const raw = String(leaveRow?.approval_status || leaveRow?.status || '')
+    .trim()
+    .toLowerCase()
+  if (raw === 'disetujui' || raw === 'acc') return 'ACC'
+  if (raw === 'ditolak' || raw === 'tolak') return 'TOLAK'
+  return 'PENDING'
 }
 
 function formatNamaBulan(ym) {
@@ -620,17 +642,19 @@ export default function Absen() {
       new Set([employeeObj.id, employeeObj.auth_user_id].filter(Boolean))
     )
 
-    const [{ data: attDates }, { data: lvDates }] = await Promise.all([
-      sb.from('attendance').select('tanggal').in('employee_id', idCandidates),
-      sb.from('leaves').select('tanggal').in('employee_id', idCandidates),
-    ])
+    const [{ data: attDates }, { data: lvDates }, { data: lvReqDates }] =
+      await Promise.all([
+        sb.from('attendance').select('tanggal').in('employee_id', idCandidates),
+        sb.from('leaves').select('*').in('employee_id', idCandidates),
+        sb.from('leave_requests').select('*').in('employee_id', idCandidates),
+      ])
 
     const monthsSet = new Set([currentMonthDefault])
     for (const row of attDates || []) {
       const ym = toIsoDateOnly(row.tanggal).slice(0, 7)
       if (ym) monthsSet.add(ym)
     }
-    for (const lv of lvDates || []) {
+    for (const lv of [...(lvDates || []), ...(lvReqDates || [])]) {
       for (const dt of getLeaveEntryDates(lv)) {
         const ym = dt.slice(0, 7)
         if (ym) monthsSet.add(ym)
@@ -879,6 +903,7 @@ export default function Absen() {
       const [
         { data: attData, error: attErr },
         { data: lvData, error: lvErr },
+        { data: lvReqData },
         { data: setData },
         { data: salaryData, error: salaryErr },
         { data: loanData, error: loanErr },
@@ -893,6 +918,7 @@ export default function Absen() {
           .lte('tanggal', prevEndDate)
           .order('tanggal', { ascending: true }),
         sb.from('leaves').select('*').in('employee_id', idCandidates),
+        sb.from('leave_requests').select('*').in('employee_id', idCandidates),
         sb.from('settings').select('out_from').maybeSingle(),
         sb
           .from('employee_salaries')
@@ -941,24 +967,60 @@ export default function Absen() {
       }
 
       const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
-      const leaves = (lvData || []).filter(
-        (l) => String(l.status || '').trim().toLowerCase() !== 'ditolak'
-      )
+      const leaves = [...(lvData || []), ...(lvReqData || [])]
 
       const leaveByDate = new Map()
       for (const l of leaves) {
         const cat = getLeaveEntryCategory(l)
+        const accState = getLeaveApprovalState(l)
         for (const dt of getLeaveEntryDates(l)) {
           if (!leaveByDate.has(dt)) {
-            leaveByDate.set(dt, { ...l, _date: dt, _kategori: cat })
+            leaveByDate.set(dt, {
+              ...l,
+              _date: dt,
+              _kategori: cat,
+              _accState: accState,
+            })
           }
         }
       }
 
+      const existingSlipDates = new Set(
+        (attData || []).map((r) => toIsoDateOnly(r.tanggal))
+      )
+      const slipRows = [...(attData || [])]
+      for (const [dt, lvEntry] of leaveByDate.entries()) {
+        if (
+          dt >= prevStartDate &&
+          dt <= prevEndDate &&
+          !existingSlipDates.has(dt)
+        ) {
+          existingSlipDates.add(dt)
+          slipRows.push({
+            id: `leave-slip-${dt}`,
+            tanggal: dt,
+            masuk_at: null,
+            pulang_at: null,
+            late_minutes: 0,
+            status: '',
+            approval_status: '',
+            early_out_status: '',
+            early_out_approval: '',
+            no_in_status: '',
+            no_in_approval: '',
+            no_out_status: '',
+            no_out_approval: '',
+            field_in_approval: '',
+            field_out_approval: '',
+            _leaveEntry: lvEntry,
+          })
+        }
+      }
+
       let potonganAbsensi = 0
-      for (const r of attData || []) {
+      for (const r of slipRows) {
         const tgl = toIsoDateOnly(r.tanggal)
-        const izinHariIni = leaveByDate.get(tgl)
+        const izinHariIni = r._leaveEntry || leaveByDate.get(tgl)
         const jenisIzin = String(izinHariIni?._kategori || '').trim().toLowerCase()
         const isSakit = jenisIzin === 'sakit'
         const isPerjadin =
@@ -966,6 +1028,10 @@ export default function Absen() {
         const isCuti = jenisIzin === 'cuti'
         const isTidakMasukIzin = jenisIzin === 'tidak masuk'
         const adaIzin = isSakit || isPerjadin || isCuti
+        const adaIjinSemua = adaIzin || isTidakMasukIzin
+        const isApprovedLeave =
+          adaIjinSemua &&
+          (izinHariIni?._accState || getLeaveApprovalState(izinHariIni)) === 'ACC'
 
         const rawStatus = String(r.status || '').trim()
         const statusLower = rawStatus.toLowerCase()
@@ -1059,7 +1125,11 @@ export default function Absen() {
 
         if (isLateRecord && !isApprovedLate) potonganAbsensi += 10000
         if (isEarlyOutRecord && !isApprovedEarlyOut) potonganAbsensi += 10000
-        if (tidakMasuk) potonganAbsensi += 50000
+        if (adaIjinSemua) {
+          if (!isApprovedLeave) potonganAbsensi += 50000
+        } else if (tidakMasuk) {
+          potonganAbsensi += 50000
+        }
         if (tidakAbsenPagi && noInApprovalLower !== 'disetujui') potonganAbsensi += 5000
         if (tidakAbsenSore && noOutApprovalLower !== 'disetujui') potonganAbsensi += 5000
         if (isFieldIn && !isApprovedFieldIn) potonganAbsensi += 5000
@@ -1406,6 +1476,7 @@ export default function Absen() {
       const [
         { data: attData, error: attErr },
         { data: lvData, error: lvErr },
+        { data: lvReqData },
         { data: setData },
         { data: holidayData },
       ] = await Promise.all([
@@ -1418,6 +1489,7 @@ export default function Absen() {
           .order('tanggal', { ascending: true })
           .order('masuk_at', { ascending: true }),
         sb.from('leaves').select('*').in('employee_id', idCandidates),
+        sb.from('leave_requests').select('*').in('employee_id', idCandidates),
         sb.from('settings').select('out_from').maybeSingle(),
         sb.from('holidays').select('*').order('start_date', { ascending: true }),
       ])
@@ -1430,16 +1502,20 @@ export default function Absen() {
       }
 
       const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
-      const leaves = (lvData || []).filter(
-        (l) => String(l.status || '').trim().toLowerCase() !== 'ditolak'
-      )
+      const leaves = [...(lvData || []), ...(lvReqData || [])]
 
       const leaveByDate = new Map()
       for (const l of leaves) {
         const cat = getLeaveEntryCategory(l)
+        const accState = getLeaveApprovalState(l)
         for (const dt of getLeaveEntryDates(l)) {
           if (!leaveByDate.has(dt)) {
-            leaveByDate.set(dt, { ...l, _date: dt, _kategori: cat })
+            leaveByDate.set(dt, {
+              ...l,
+              _date: dt,
+              _kategori: cat,
+              _accState: accState,
+            })
           }
         }
       }
@@ -1518,6 +1594,7 @@ export default function Absen() {
       let totalPerjadin = 0
       let totalIjinTidakMasuk = 0
       let totalCuti = 0
+      let totalCutiTerpakai = 0
       let totalPotTerlambat = 0
       let totalPotPulangCepat = 0
       let totalPotTidakMasuk = 0
@@ -1551,6 +1628,11 @@ export default function Absen() {
         const isCuti = jenisIzin === 'cuti'
         const isTidakMasukIzin = jenisIzin === 'tidak masuk'
         const adaIzin = isSakit || isPerjadin || isCuti
+        const adaIjinSemua = adaIzin || isTidakMasukIzin
+        const leaveAccState =
+          izinHariIni?._accState || getLeaveApprovalState(izinHariIni)
+        const isApprovedLeave = adaIjinSemua && leaveAccState === 'ACC'
+        const isRejectedLeave = adaIjinSemua && leaveAccState === 'TOLAK'
 
         const rawStatus = String(r.status || '').trim()
         const statusLower = rawStatus.toLowerCase()
@@ -1695,7 +1777,13 @@ export default function Absen() {
 
         const potTerlambat = isUnapprovedLate ? 10000 : 0
         const potPulangCepat = isUnapprovedEarlyOut ? 10000 : 0
-        const potTidakMasuk = tidakMasuk ? 50000 : 0
+        const potTidakMasuk = adaIjinSemua
+          ? isApprovedLeave
+            ? 0
+            : 50000
+          : tidakMasuk
+            ? 50000
+            : 0
         const potTidakAbsenPagi = isUnapprovedNoIn ? 5000 : 0
         const potTidakAbsenSore = isUnapprovedNoOut ? 5000 : 0
         const potLapanganPagi = isFieldIn && !isApprovedFieldIn ? 5000 : 0
@@ -1704,7 +1792,10 @@ export default function Absen() {
         if (isSakit) totalSakit += 1
         if (isPerjadin) totalPerjadin += 1
         if (isTidakMasukIzin) totalIjinTidakMasuk += 1
-        if (isCuti) totalCuti += 1
+        if (isCuti) {
+          totalCuti += 1
+          if (!isRejectedLeave) totalCutiTerpakai += 1
+        }
         totalPotTerlambat += potTerlambat
         totalPotPulangCepat += potPulangCepat
         totalPotTidakMasuk += potTidakMasuk
@@ -1746,7 +1837,7 @@ export default function Absen() {
       const baseSisaCuti = Number(emp.sisa_cuti)
       const sisaCutiPdf = Number.isNaN(baseSisaCuti)
         ? '-'
-        : String(Math.max(0, baseSisaCuti - totalCuti))
+        : String(Math.max(0, baseSisaCuti - totalCutiTerpakai))
 
       const cabangHeader =
         selectedBranch?.nama ||
