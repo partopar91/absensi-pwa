@@ -411,9 +411,8 @@ export default function AdminKaryawan() {
   const [tempInitialPassword, setTempInitialPassword] = useState('')
   const [copiedWaText, setCopiedWaText] = useState(false)
 
-  // Modal Delete Berlapis
+  // Modal Delete Berlapis (checkbox)
   const [deleteModalOpen, setDeleteModalOpen] = useState(false)
-  const [deleteConfirmText, setDeleteConfirmText] = useState('')
   const [deleteAckChecked, setDeleteAckChecked] = useState(false)
   const [deletingEmp, setDeletingEmp] = useState(false)
 
@@ -721,7 +720,6 @@ export default function AdminKaryawan() {
 
   function openDeleteModal() {
     if (!identity.id || isNewMode) return
-    setDeleteConfirmText('')
     setDeleteAckChecked(false)
     setDeleteModalOpen(true)
   }
@@ -729,13 +727,11 @@ export default function AdminKaryawan() {
   function closeDeleteModal() {
     if (deletingEmp) return
     setDeleteModalOpen(false)
-    setDeleteConfirmText('')
     setDeleteAckChecked(false)
   }
 
   async function handleConfirmDeleteEmployee() {
-    if (!identity.id || deletingEmp) return
-    if (deleteConfirmText.trim().toUpperCase() !== 'HAPUS' || !deleteAckChecked) return
+    if (!identity.id || deletingEmp || !deleteAckChecked) return
 
     const targetId = identity.id
     const targetAuthUid = String(identity.auth_user_id || lockedAuthUserId || '').trim()
@@ -780,7 +776,6 @@ export default function AdminKaryawan() {
       })
 
       setDeleteModalOpen(false)
-      setDeleteConfirmText('')
       setDeleteAckChecked(false)
       setSelectedId('')
       setIsNewMode(false)
@@ -1391,8 +1386,7 @@ export default function AdminKaryawan() {
 
   const anyBusy = Boolean(importingBox) || deletingEmp
   const canDeleteEmployee = Boolean(identity.id) && !isNewMode
-  const deleteReadyToExecute =
-    deleteConfirmText.trim().toUpperCase() === 'HAPUS' && deleteAckChecked && !deletingEmp
+  const deleteReadyToExecute = deleteAckChecked && !deletingEmp
 
   const primaryBevel = (key, disabled = false) =>
     bevelButtonStyle({
@@ -2229,9 +2223,8 @@ export default function AdminKaryawan() {
               Konfirmasi Hapus Permanen Karyawan
             </h3>
             <p style={{ margin: 0, fontSize: 13, lineHeight: 1.45, color: '#334155' }}>
-              Anda akan menghapus <b>{identity.nama || '-'}</b> (NIP: <b>{identity.nip || '-'}</b>)
-              beserta data turunan (cabang, gaji, BPJS, pinjaman), <b>attendance</b>, dan{' '}
-              <b>leave / leave_requests</b>. Tindakan ini tidak bisa dibatalkan.
+              Anda akan menghapus <b>{identity.nama || '-'}</b> (NIP: <b>{identity.nip || '-'}</b>).
+              Tindakan ini tidak bisa dibatalkan.
             </p>
 
             <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
@@ -2241,20 +2234,7 @@ export default function AdminKaryawan() {
                 onChange={(e) => setDeleteAckChecked(e.target.checked)}
                 style={{ marginTop: 2 }}
               />
-              <span>Saya memahami seluruh riwayat absensi, cuti/ijin, dan turunan karyawan ini akan terhapus.</span>
-            </label>
-
-            <label style={fieldLabelStyle}>
-              <span>
-                Ketik <b>HAPUS</b> untuk mengonfirmasi
-              </span>
-              <input
-                type="text"
-                value={deleteConfirmText}
-                onChange={(e) => setDeleteConfirmText(e.target.value)}
-                placeholder="HAPUS"
-                style={inputStyle}
-              />
+              <span>Saya memahami seluruh data karyawan ini akan terhapus.</span>
             </label>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
