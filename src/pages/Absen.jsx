@@ -3429,7 +3429,7 @@ export default function Absen() {
             }}
           />
 
-          {/* BLOK 2: DOKUMEN PEMBAYARAN (SLIP GAJI & SLIP THR) */}
+	  {/* BLOK 2: DOKUMEN REMUNERASI (SLIP GAJI & SLIP THR) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div
               style={{
@@ -3439,7 +3439,7 @@ export default function Absen() {
                 color: isDark ? '#93c5fd' : '#1d4ed8',
               }}
             >
-              Dokumen Pembayaran
+              Dokumen Remunerasi
             </div>
             <select
               value={selectedSlipMonth}
