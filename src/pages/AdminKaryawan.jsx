@@ -411,6 +411,12 @@ export default function AdminKaryawan() {
   const [tempInitialPassword, setTempInitialPassword] = useState('')
   const [copiedWaText, setCopiedWaText] = useState(false)
 
+  // Modal Delete Berlapis
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false)
+  const [deleteConfirmText, setDeleteConfirmText] = useState('')
+  const [deleteAckChecked, setDeleteAckChecked] = useState(false)
+  const [deletingEmp, setDeletingEmp] = useState(false)
+
   const salaryCsvRef = useRef(null)
   const bpjsKesCsvRef = useRef(null)
   const bpjsTkCsvRef = useRef(null)
@@ -432,8 +438,6 @@ export default function AdminKaryawan() {
 
   const [loading, setLoading] = useState(false)
   const [creatingAuth, setCreatingAuth] = useState(false)
-  const [inviting, setInviting] = useState(false)
-  const [activatingOne, setActivatingOne] = useState(false)
   const [globalErr, setGlobalErr] = useState('')
 
   const [saving, setSaving] = useState({
@@ -644,6 +648,15 @@ export default function AdminKaryawan() {
       const activeEmp = merged.find((x) => x.id === targetId) || merged[0]
       if (activeEmp && !isNewMode) {
         applyEmployeeToForms(activeEmp)
+      } else if (!activeEmp && !isNewMode) {
+        setSelectedId('')
+        setLockedAuthUserId('')
+        setLockedEmail('')
+        setIdentity({ ...EMPTY_IDENTITY })
+        setSalary({ ...EMPTY_SALARY })
+        setBpjsKes({ ...EMPTY_BPJS_KES })
+        setBpjsTk({ ...EMPTY_BPJS_TK })
+        setLoan({ ...EMPTY_LOAN })
       }
     } catch (e) {
       setGlobalErr(e?.message || 'Gagal memuat data karyawan.')
@@ -658,6 +671,7 @@ export default function AdminKaryawan() {
   }, [])
 
   function startNewEmployee() {
+    setDeleteModalOpen(false)
     setIsNewMode(true)
     setSelectedId('')
     setGlobalErr('')
@@ -705,11 +719,86 @@ export default function AdminKaryawan() {
     }
   }
 
+  function openDeleteModal() {
+    if (!identity.id || isNewMode) return
+    setDeleteConfirmText('')
+    setDeleteAckChecked(false)
+    setDeleteModalOpen(true)
+  }
+
+  function closeDeleteModal() {
+    if (deletingEmp) return
+    setDeleteModalOpen(false)
+    setDeleteConfirmText('')
+    setDeleteAckChecked(false)
+  }
+
+  async function handleConfirmDeleteEmployee() {
+    if (!identity.id || deletingEmp) return
+    if (deleteConfirmText.trim().toUpperCase() !== 'HAPUS' || !deleteAckChecked) return
+
+    const targetId = identity.id
+    const targetAuthUid = String(identity.auth_user_id || lockedAuthUserId || '').trim()
+    const targetEmail = String(identity.email || lockedEmail || '').trim().toLowerCase()
+    const targetName = String(identity.nama || 'Karyawan').trim()
+    const idCandidates = Array.from(new Set([targetId, targetAuthUid].filter(Boolean)))
+
+    setDeletingEmp(true)
+    setGlobalErr('')
+    try {
+      const childDeletes = [
+        sb.from('employee_loans').delete().eq('employee_id', targetId),
+        sb.from('employee_bpjs_kesehatan').delete().eq('employee_id', targetId),
+        sb.from('employee_bpjs_tk').delete().eq('employee_id', targetId),
+        sb.from('employee_salaries').delete().eq('employee_id', targetId),
+        sb.from('employee_branches').delete().eq('employee_id', targetId),
+        sb.from('leave_requests').delete().in('employee_id', idCandidates),
+        sb.from('leaves').delete().in('employee_id', idCandidates),
+        sb.from('attendance').delete().in('employee_id', idCandidates),
+      ]
+
+      const childResults = await Promise.all(childDeletes)
+      const childErr = childResults.find((res) => res?.error)?.error
+      if (childErr) throw childErr
+
+      const { error: empErr } = await sb.from('employees').delete().eq('id', targetId)
+      if (empErr) throw empErr
+
+      setActivationMap((prev) => {
+        const next = { ...prev }
+        delete next[`id:${targetId}`]
+        if (targetEmail) delete next[`email:${targetEmail}`]
+        writeJsonStorage(ACTIVATION_STORAGE_KEY, next)
+        return next
+      })
+      setWaPhones((prev) => {
+        const next = { ...prev }
+        delete next[`id:${targetId}`]
+        if (targetEmail) delete next[`email:${targetEmail}`]
+        writeJsonStorage(WA_PHONE_STORAGE_KEY, next)
+        return next
+      })
+
+      setDeleteModalOpen(false)
+      setDeleteConfirmText('')
+      setDeleteAckChecked(false)
+      setSelectedId('')
+      setIsNewMode(false)
+      await loadAll('')
+      setBoxFeedback(
+        'identity',
+        'success',
+        `Karyawan "${targetName}" beserta turunan, attendance, dan leave berhasil dihapus.`
+      )
+    } catch (err) {
+      setGlobalErr(err?.message || 'Gagal menghapus data karyawan.')
+    } finally {
+      setDeletingEmp(false)
+    }
+  }
+
   const isAuthIdLocked = Boolean(lockedAuthUserId)
   const isEmailLocked = !isNewMode && Boolean(identity.id) && Boolean(lockedEmail)
-  const hasEmail = Boolean(String(identity.email || '').trim())
-  const alreadyLinkedAuth = Boolean(lockedAuthUserId || identity.auth_user_id)
-  const inviteDisabled = isNewMode || !identity.id || !hasEmail || alreadyLinkedAuth || inviting
 
   const currentActivation = useMemo(() => {
     const byId = identity.id ? activationMap[`id:${identity.id}`] : null
@@ -718,18 +807,20 @@ export default function AdminKaryawan() {
     return em ? activationMap[`email:${em}`] || null : null
   }, [activationMap, identity.id, identity.email])
 
+  const todayWib = getWibIsoDate(0)
+  const h1Wib = addDaysIso(todayWib, 1)
+
   function buildCredentialWaMessage() {
     const nama = String(identity.nama || 'Karyawan').trim()
     const nip = String(identity.nip || '-').trim()
     const email = String(identity.email || '-').trim().toLowerCase()
     const pass = String(tempInitialPassword || authForm.password || '').trim()
-    const h1Date =
-      currentActivation?.start_attendance_h1 || addDaysIso(getWibIsoDate(0), 1)
+    const h1Date = currentActivation?.start_attendance_h1 || h1Wib
     const appUrl = typeof window !== 'undefined' ? window.location.origin : ''
 
     const lines = [
       `Halo ${nama},`,
-      `Akun absensi & kepegawaian Anda sudah aktif (1-per-1).`,
+      `Akun absensi & kepegawaian Anda sudah aktif.`,
       `• NIP: ${nip}`,
       `• Email Login: ${email}`,
     ]
@@ -757,7 +848,7 @@ export default function AdminKaryawan() {
     setBoxFeedback(
       'identity',
       'success',
-      `WA kredensial disiapkan untuk ${cleanPhone}. Mulai absen H+1 (${addDaysIso(getWibIsoDate(0), 1)}).`
+      `WA kredensial disiapkan untuk ${cleanPhone}. Mulai absen H+1 (${h1Wib}).`
     )
   }
 
@@ -769,42 +860,6 @@ export default function AdminKaryawan() {
       setTimeout(() => setCopiedWaText(false), 1800)
     } catch {
       setBoxFeedback('identity', 'error', 'Gagal menyalin pesan WA ke clipboard.')
-    }
-  }
-
-  async function handleActivateSingleEmployee() {
-    if (!identity.id) {
-      setBoxFeedback('identity', 'error', 'Simpan identitas karyawan terlebih dahulu.')
-      return
-    }
-    setActivatingOne(true)
-    setBoxFeedback('identity', null, null)
-    try {
-      const { error } = await sb
-        .from('employees')
-        .update({ active: true })
-        .eq('id', identity.id)
-      if (error) throw error
-
-      saveWaPhoneLocal(identity.id, identity.email, identity.wa_phone)
-      const todayWib = getWibIsoDate(0)
-      const h1Date = addDaysIso(todayWib, 1)
-      recordActivationLog(identity.id, identity.email, {
-        activated_date_wib: todayWib,
-        start_attendance_h1: h1Date,
-      })
-
-      setIdentity((prev) => ({ ...prev, active: true }))
-      await loadAll(identity.id)
-      setBoxFeedback(
-        'identity',
-        'success',
-        `Karyawan diaktifkan manual (H+0: ${todayWib}, mulai absen H+1: ${h1Date}).`
-      )
-    } catch (err) {
-      setBoxFeedback('identity', 'error', err?.message || 'Gagal mengaktifkan karyawan.')
-    } finally {
-      setActivatingOne(false)
     }
   }
 
@@ -1183,64 +1238,12 @@ export default function AdminKaryawan() {
       setBoxFeedback(
         'identity',
         'success',
-        `Identitas & cabang tersimpan. Mulai absen H+1 (${addDaysIso(getWibIsoDate(0), 1)}).`
+        `Identitas & cabang tersimpan. Mulai absen H+1 (${h1Wib}).`
       )
     } catch (err) {
       setBoxFeedback('identity', 'error', err?.message || 'Gagal menyimpan identitas.')
     } finally {
       setBoxSaving('identity', false)
-    }
-  }
-
-  async function handleInviteAuthUser() {
-    if (!identity.id) {
-      setBoxFeedback('identity', 'error', 'Simpan identitas karyawan terlebih dahulu.')
-      return
-    }
-    if (alreadyLinkedAuth) {
-      setBoxFeedback('identity', 'error', 'Karyawan ini sudah memiliki Auth User ID.')
-      return
-    }
-    const cleanEmail = String(isEmailLocked ? lockedEmail : identity.email || '').trim().toLowerCase()
-    if (!cleanEmail) {
-      setBoxFeedback('identity', 'error', 'Isi alamat Email karyawan dulu lalu simpan identitas.')
-      return
-    }
-
-    setInviting(true)
-    setBoxFeedback('identity', null, null)
-    try {
-      if (!isEmailLocked) {
-        const { error: syncErr } = await sb
-          .from('employees')
-          .update({ email: cleanEmail })
-          .eq('id', identity.id)
-        if (syncErr) throw syncErr
-      }
-
-      const { data, error } = await sb.functions.invoke('invite-employee', {
-        body: {
-          employee_id: identity.id,
-          email: cleanEmail,
-          redirect_to: window.location.origin,
-        },
-      })
-      if (error) throw error
-      if (data?.error) throw new Error(data.error)
-
-      setIsNewMode(false)
-      await loadAll(identity.id)
-      setBoxFeedback(
-        'identity',
-        'success',
-        data?.already_exists
-          ? `Akun Auth sudah ada, Auth User ID tertaut (${data.auth_user_id}).`
-          : `Undangan Auth terkirim & Auth User ID terisi (${data.auth_user_id}).`
-      )
-    } catch (err) {
-      setBoxFeedback('identity', 'error', err?.message || 'Gagal mengirim undangan Auth.')
-    } finally {
-      setInviting(false)
     }
   }
 
@@ -1386,7 +1389,10 @@ export default function AdminKaryawan() {
     }
   }
 
-  const anyBusy = Boolean(importingBox)
+  const anyBusy = Boolean(importingBox) || deletingEmp
+  const canDeleteEmployee = Boolean(identity.id) && !isNewMode
+  const deleteReadyToExecute =
+    deleteConfirmText.trim().toUpperCase() === 'HAPUS' && deleteAckChecked && !deletingEmp
 
   const primaryBevel = (key, disabled = false) =>
     bevelButtonStyle({
@@ -1440,6 +1446,26 @@ export default function AdminKaryawan() {
             })}
           >
             + Tambah Karyawan Baru
+          </button>
+
+          <button
+            type="button"
+            disabled={!canDeleteEmployee || anyBusy}
+            onClick={openDeleteModal}
+            {...pressHandlers('deleteEmployee')}
+            style={bevelButtonStyle({
+              bg: '#FEF2F2',
+              border: '#DC2626',
+              color: '#991B1B',
+              lip: '#B91C1C',
+              pressed: pressedBtn === 'deleteEmployee',
+              disabled: !canDeleteEmployee || anyBusy,
+              padding: '7px 14px',
+              fontSize: 13,
+              borderRadius: 8,
+            })}
+          >
+            Delete Karyawan
           </button>
 
           {isNewMode && (
@@ -1752,7 +1778,7 @@ export default function AdminKaryawan() {
               />
             </label>
             <label style={fieldLabelStyle}>
-              <span>Email Login (untuk Undangan Auth)</span>
+              <span>Email Login (Auth)</span>
               <input
                 type="email"
                 disabled={isEmailLocked}
@@ -1763,7 +1789,7 @@ export default function AdminKaryawan() {
               />
             </label>
             <label style={{ ...fieldLabelStyle, gridColumn: '1 / -1' }}>
-              <span>Auth User ID (otomatis setelah undangan / UUID Auth)</span>
+              <span>Auth User ID (UUID Auth)</span>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 <input
                   type="text"
@@ -1796,85 +1822,24 @@ export default function AdminKaryawan() {
             </label>
           </div>
 
-          {/* Info Aktivasi 1-per-1 & Guard H+1 */}
+          {/* Info Aktivasi Ringkas & Guard H+1 */}
           <div
             style={{
               ...subBoxStyle,
               backgroundColor: '#F8FAFC',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              flexWrap: 'wrap',
-              gap: 8,
               fontSize: 12,
             }}
           >
-            <div>
-              <strong>Aktivasi Manual (1-per-1):</strong>{' '}
-              {currentActivation?.activated_date_wib ? (
-                <span>
-                  Aktif H+0: <b>{currentActivation.activated_date_wib}</b> • Mulai absen H+1:{' '}
-                  <b>{currentActivation.start_attendance_h1 || addDaysIso(currentActivation.activated_date_wib, 1)}</b>
-                </span>
-              ) : (
-                <span>
-                  Belum tercatat lokal — jika diaktifkan hari ini (<b>{getWibIsoDate(0)}</b>), mulai absen H+1:{' '}
-                  <b>{addDaysIso(getWibIsoDate(0), 1)}</b>
-                </span>
-              )}
-            </div>
-            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                disabled={!identity.id || activatingOne || saving.identity}
-                onClick={handleActivateSingleEmployee}
-                {...pressHandlers('activateOne')}
-                style={bevelButtonStyle({
-                  bg: '#ECFDF5',
-                  border: '#059669',
-                  color: '#065F46',
-                  lip: '#047857',
-                  pressed: pressedBtn === 'activateOne',
-                  disabled: !identity.id || activatingOne || saving.identity,
-                  padding: '5px 10px',
-                  fontSize: 12,
-                })}
-              >
-                {activatingOne ? 'Mengaktifkan...' : 'Aktifkan (1-per-1)'}
-              </button>
-              <button
-                type="button"
-                onClick={handleCopyWaMessage}
-                {...pressHandlers('copyWa')}
-                style={bevelButtonStyle({
-                  bg: copiedWaText ? '#DCFCE7' : '#FFFFFF',
-                  border: copiedWaText ? '#16A34A' : '#64748B',
-                  color: copiedWaText ? '#166534' : '#0F172A',
-                  lip: copiedWaText ? '#15803D' : '#94A3B8',
-                  pressed: pressedBtn === 'copyWa',
-                  padding: '5px 10px',
-                  fontSize: 12,
-                })}
-              >
-                {copiedWaText ? 'Pesan WA Tersalin' : 'Salin Pesan WA'}
-              </button>
-              <button
-                type="button"
-                onClick={handleSendWaCredentials}
-                {...pressHandlers('sendWa')}
-                style={bevelButtonStyle({
-                  bg: '#16A34A',
-                  border: '#15803D',
-                  color: '#FFFFFF',
-                  lip: '#166534',
-                  pressed: pressedBtn === 'sendWa',
-                  padding: '5px 10px',
-                  fontSize: 12,
-                })}
-              >
-                Kirim WA Kredensial
-              </button>
-            </div>
+            {currentActivation?.activated_date_wib ? (
+              <span>
+                Aktif H+0: <b>{currentActivation.activated_date_wib}</b> - absen H+1 (
+                <b>{currentActivation.start_attendance_h1 || h1Wib}</b>)
+              </span>
+            ) : (
+              <span>
+                aktivasi hari ini - absen H+1 (<b>{h1Wib}</b>)
+              </span>
+            )}
           </div>
 
           <div
@@ -1889,29 +1854,42 @@ export default function AdminKaryawan() {
             <BoxFeedback status={feedback.identity} />
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button
+                type="submit"
+                disabled={saving.identity || anyBusy}
+                {...pressHandlers('saveIdentity')}
+                style={primaryBevel('saveIdentity', saving.identity || anyBusy)}
+              >
+                {saving.identity ? 'Menyimpan...' : 'Simpan Identitas'}
+              </button>
+              <button
                 type="button"
-                disabled={inviteDisabled}
-                onClick={handleInviteAuthUser}
-                {...pressHandlers('invite')}
+                onClick={handleCopyWaMessage}
+                {...pressHandlers('copyWa')}
                 style={bevelButtonStyle({
-                  bg: '#F0FDFA',
-                  border: '#0F766E',
-                  color: '#0F766E',
-                  lip: '#115E59',
-                  pressed: pressedBtn === 'invite',
-                  disabled: inviteDisabled,
+                  bg: copiedWaText ? '#DCFCE7' : '#FFFFFF',
+                  border: copiedWaText ? '#16A34A' : '#64748B',
+                  color: copiedWaText ? '#166534' : '#0F172A',
+                  lip: copiedWaText ? '#15803D' : '#94A3B8',
+                  pressed: pressedBtn === 'copyWa',
                   padding: '7px 12px',
                 })}
               >
-                {inviting ? 'Mengirim...' : 'Kirim Undangan Auth'}
+                {copiedWaText ? 'Pesan WA Tersalin' : 'Salin Pesan WA'}
               </button>
               <button
-                type="submit"
-                disabled={saving.identity}
-                {...pressHandlers('saveIdentity')}
-                style={primaryBevel('saveIdentity', saving.identity)}
+                type="button"
+                onClick={handleSendWaCredentials}
+                {...pressHandlers('sendWa')}
+                style={bevelButtonStyle({
+                  bg: '#16A34A',
+                  border: '#15803D',
+                  color: '#FFFFFF',
+                  lip: '#166534',
+                  pressed: pressedBtn === 'sendWa',
+                  padding: '7px 12px',
+                })}
               >
-                {saving.identity ? 'Menyimpan...' : 'Simpan Identitas'}
+                Kirim WA Kredensial
               </button>
             </div>
           </div>
@@ -2215,6 +2193,103 @@ export default function AdminKaryawan() {
           </div>
         </form>
       </div>
+
+      {/* POP-UP LAYER KONFIRMASI DELETE KARYAWAN */}
+      {deleteModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-emp-title"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.58)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+            zIndex: 9999,
+          }}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 460,
+              backgroundColor: '#FFFFFF',
+              borderRadius: 12,
+              border: '2px solid #DC2626',
+              padding: 16,
+              boxShadow: '0 20px 45px rgba(15, 23, 42, 0.35)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <h3 id="delete-emp-title" style={{ margin: 0, fontSize: 17, color: '#991B1B' }}>
+              Konfirmasi Hapus Permanen Karyawan
+            </h3>
+            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.45, color: '#334155' }}>
+              Anda akan menghapus <b>{identity.nama || '-'}</b> (NIP: <b>{identity.nip || '-'}</b>)
+              beserta data turunan (cabang, gaji, BPJS, pinjaman), <b>attendance</b>, dan{' '}
+              <b>leave / leave_requests</b>. Tindakan ini tidak bisa dibatalkan.
+            </p>
+
+            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={deleteAckChecked}
+                onChange={(e) => setDeleteAckChecked(e.target.checked)}
+                style={{ marginTop: 2 }}
+              />
+              <span>Saya memahami seluruh riwayat absensi, cuti/ijin, dan turunan karyawan ini akan terhapus.</span>
+            </label>
+
+            <label style={fieldLabelStyle}>
+              <span>
+                Ketik <b>HAPUS</b> untuk mengonfirmasi
+              </span>
+              <input
+                type="text"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                placeholder="HAPUS"
+                style={inputStyle}
+              />
+            </label>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+              <button
+                type="button"
+                disabled={deletingEmp}
+                onClick={closeDeleteModal}
+                style={bevelButtonStyle({
+                  bg: '#F8FAFC',
+                  border: '#94A3B8',
+                  color: '#0F172A',
+                  lip: '#CBD5E1',
+                  disabled: deletingEmp,
+                })}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={!deleteReadyToExecute}
+                onClick={handleConfirmDeleteEmployee}
+                style={bevelButtonStyle({
+                  bg: '#DC2626',
+                  border: '#991B1B',
+                  color: '#FFFFFF',
+                  lip: '#7F1D1D',
+                  disabled: !deleteReadyToExecute,
+                })}
+              >
+                {deletingEmp ? 'Menghapus...' : 'Ya, Hapus Permanen'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
