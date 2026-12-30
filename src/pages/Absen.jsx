@@ -38,6 +38,44 @@ const PDF_STATUS_THEME = {
 
 const ALFA_PENALTY_RP = 50000
 
+// --- HELPER DOWNLOAD PDF AMAN UNTUK HP / WEBVIEW ---
+function savePdfMobileSafe(doc, filename) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    doc.save(filename)
+    return 'saved'
+  }
+
+  try {
+    const blob = doc.output('blob')
+    const url = URL.createObjectURL(blob)
+
+    const ua = String(navigator?.userAgent || '')
+    const isStandaloneOrWebView =
+      /\bwv\b|FBAN|FBAV|Instagram|Line\/|GSA\/|MicroMessenger/i.test(ua)
+
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.rel = 'noopener'
+    a.style.display = 'none'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+
+    if (isStandaloneOrWebView) {
+      const opened = window.open(url, '_blank', 'noopener,noreferrer')
+      setTimeout(() => URL.revokeObjectURL(url), 30000)
+      return opened ? 'opened' : 'download'
+    }
+
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+    return 'download'
+  } catch {
+    doc.save(filename)
+    return 'saved'
+  }
+}
+
 // --- HELPER STYLE KARTU & TOMBOL BEVEL ---
 function cardSurfaceStyle({
   isDark,
@@ -624,6 +662,7 @@ async function reverseGeocode(lat, lng) {
 
 export default function Absen() {
   const navigate = useNavigate()
+  const topAlertRef = useRef(null)
   const videoRef = useRef(null)
   const streamRef = useRef(null)
   const lastGeoRef = useRef({ lat: null, lng: null })
@@ -673,6 +712,18 @@ export default function Absen() {
   const [errorMsg, setErrorMsg] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [activeKind, setActiveKind] = useState('')
+
+  function notifyError(msg) {
+    setStatusMsg('')
+    setErrorMsg(msg)
+    topAlertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }
+
+  function notifyStatus(msg) {
+    setErrorMsg('')
+    setStatusMsg(msg)
+    topAlertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return
@@ -839,7 +890,7 @@ export default function Absen() {
 
       if (mounted && Array.isArray(holidayRows)) setHolidays(holidayRows)
       if (empErr) {
-        if (mounted) setErrorMsg(empErr.message)
+        if (mounted) notifyError(empErr.message)
         return
       }
       if (mounted && empData) {
@@ -870,7 +921,7 @@ export default function Absen() {
         streamRef.current = stream
         if (videoRef.current) videoRef.current.srcObject = stream
       } catch (_) {
-        if (mounted) setErrorMsg('Kamera gagal dibuka. Izinkan akses kamera di browser.')
+        if (mounted) notifyError('Kamera gagal dibuka. Izinkan akses kamera di browser.')
       }
     }
 
@@ -893,16 +944,16 @@ export default function Absen() {
     setStatusMsg('')
 
     if (attendanceLockInfo.locked) {
-      setErrorMsg(`Absensi dikunci: ${attendanceLockInfo.reason}.`)
+      notifyError(`Absensi dikunci: ${attendanceLockInfo.reason}.`)
       return
     }
     const activeBranchId = branchId || branches[0]?.id || ''
     if (!activeBranchId) {
-      setErrorMsg('Pilih cabang terlebih dahulu.')
+      notifyError('Pilih cabang terlebih dahulu.')
       return
     }
     if (isField && branchDistanceInfo?.insideRadius) {
-      setErrorMsg(
+      notifyError(
         `Anda berada di dalam radius cabang ${branchDistanceInfo.branchName} (${branchDistanceInfo.meters} m <= ${branchDistanceInfo.radius} m). Gunakan Absen Masuk/Pulang cabang.`
       )
       return
@@ -928,23 +979,23 @@ export default function Absen() {
       })
 
       if (isField) {
-        setStatusMsg(kind === 'in' ? 'Absen masuk Lapangan berhasil.' : 'Absen pulang Lapangan berhasil.')
+        notifyStatus(kind === 'in' ? 'Absen masuk Lapangan berhasil.' : 'Absen pulang Lapangan berhasil.')
       } else if (kind === 'in') {
         let baseMsg = 'Absen masuk berhasil. Tepat waktu.'
         if (res?.status === 'Warning') baseMsg = 'Absen masuk berhasil. Warning.'
         else if ((res?.late || 0) > 0) baseMsg = `Absen masuk berhasil. Terlambat ${res.late} menit.`
-        setStatusMsg(res?.forgot_prev_out ? `${baseMsg}\nLupa absen kemarin.` : baseMsg)
+        notifyStatus(res?.forgot_prev_out ? `${baseMsg}\nLupa absen kemarin.` : baseMsg)
       } else {
         const isEarly = Boolean(res?.early_out)
         const isForgotIn = res?.status === 'Lupa Absen'
         const baseOutMsg = isEarly ? 'Absen pulang cepat berhasil' : 'Absen pulang berhasil.'
-        setStatusMsg(isForgotIn ? `${baseOutMsg}\nLupa absen pagi` : baseOutMsg)
+        notifyStatus(isForgotIn ? `${baseOutMsg}\nLupa absen pagi` : baseOutMsg)
       }
 
       setNote('')
       if (emp) await refreshMonthOptions(emp)
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal memproses absen')
+      notifyError(err?.message || 'Gagal memproses absen')
     } finally {
       setSubmitting(false)
       setActiveKind('')
@@ -956,12 +1007,12 @@ export default function Absen() {
     setErrorMsg('')
     setStatusMsg('')
     if (!emp?.id) {
-      setErrorMsg('Data pegawai belum termuat.')
+      notifyError('Data pegawai belum termuat.')
       return
     }
     const dates = enumerateDatesInclusive(izinForm.tanggal_mulai, izinForm.tanggal_selesai)
     if (dates.length === 0) {
-      setErrorMsg('Tanggal mulai dan selesai tidak valid.')
+      notifyError('Tanggal mulai dan selesai tidak valid.')
       return
     }
     const rowsToInsert = dates.map((dt) => ({
@@ -973,9 +1024,9 @@ export default function Absen() {
     }))
     const { error } = await sb.from('leaves').insert(rowsToInsert)
     if (error) {
-      setErrorMsg(error.message)
+      notifyError(error.message)
     } else {
-      setStatusMsg('Pengajuan ijin berhasil tersimpan.')
+      notifyStatus('Pengajuan ijin berhasil tersimpan.')
       setIzinForm({ jenis: 'Sakit', tanggal_mulai: '', tanggal_selesai: '' })
       await refreshMonthOptions(emp)
     }
@@ -983,9 +1034,9 @@ export default function Absen() {
 
   async function handleDownloadSlipGajiPdf() {
     setErrorMsg('')
-    if (!emp?.id) return setErrorMsg('Data pegawai belum termuat.')
-    if (!isSlipGajiWindowOpen) return setErrorMsg('Slip Gaji hanya dibuka mulai tanggal 20–31.')
-    if (!selectedSlipMonth) return setErrorMsg('Pilih bulan slip gaji terlebih dahulu.')
+    if (!emp?.id) return notifyError('Data pegawai belum termuat.')
+    if (!isSlipGajiWindowOpen) return notifyError('Slip Gaji hanya dibuka mulai tanggal 20–31.')
+    if (!selectedSlipMonth) return notifyError('Pilih bulan slip gaji terlebih dahulu.')
 
     setDownloadingSlipPdf(true)
     try {
@@ -1020,9 +1071,9 @@ export default function Absen() {
         sb.from('employee_bpjs_tk').select('no_bpjs_tk, bpjs_jkk, bpjs_kematian, subsidi_bpjs_tk, potongan_bpjs_tk, subsidi_bpjs_pensiun, potongan_bpjs_pensiun').eq('employee_id', emp.id).maybeSingle(),
       ])
 
-      if (attErr || lvErr) return setErrorMsg(attErr?.message || lvErr?.message || 'Gagal mengambil data potongan absensi.')
+      if (attErr || lvErr) return notifyError(attErr?.message || lvErr?.message || 'Gagal mengambil data potongan absensi.')
       if (salaryErr || loanErr || bpjsKesErr || bpjsTkErr) {
-        return setErrorMsg(salaryErr?.message || loanErr?.message || bpjsKesErr?.message || bpjsTkErr?.message || 'Gagal membaca data gaji / pinjaman / BPJS.')
+        return notifyError(salaryErr?.message || loanErr?.message || bpjsKesErr?.message || bpjsTkErr?.message || 'Gagal membaca data gaji / pinjaman / BPJS.')
       }
 
       const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
@@ -1273,9 +1324,11 @@ export default function Absen() {
       doc.text('Dokumen digital ini sah dan diterbitkan otomatis oleh sistem tanpa tanda tangan maupun cap basah; harap jaga kerahasiaan data.', pageW / 2, bannerY + bannerH + 7.5, { align: 'center', maxWidth: pageW - margin * 2 })
 
       const safeName = String(emp.nama || 'pegawai').trim().replace(/[^a-zA-Z0-9_-]+/g, '_')
-      doc.save(`Slip_Gaji_${safeName}_${selectedSlipMonth}.pdf`)
+      const filename = `Slip_Gaji_${safeName}_${selectedSlipMonth}.pdf`
+      const mode = savePdfMobileSafe(doc, filename)
+      notifyStatus(mode === 'opened' ? `PDF Slip Gaji dibuka: ${filename}` : `PDF Slip Gaji diunduh: ${filename}`)
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal membuat PDF slip gaji.')
+      notifyError(err?.message || 'Gagal membuat PDF slip gaji.')
     } finally {
       setDownloadingSlipPdf(false)
     }
@@ -1283,14 +1336,14 @@ export default function Absen() {
 
   async function handleDownloadSlipThrPdf() {
     setErrorMsg('')
-    if (!emp?.id) return setErrorMsg('Data pegawai belum termuat.')
-    if (!thrWindowInfo.isOpen) return setErrorMsg(`Slip THR dikunci: ${thrWindowInfo.reason}.`)
+    if (!emp?.id) return notifyError('Data pegawai belum termuat.')
+    if (!thrWindowInfo.isOpen) return notifyError(`Slip THR dikunci: ${thrWindowInfo.reason}.`)
 
     const tahunThr = thrWindowInfo.year
     setDownloadingThrPdf(true)
     try {
       const { data: salaryData, error: salaryErr } = await sb.from('employee_salaries').select('thr, pph_21_thr').eq('employee_id', emp.id).maybeSingle()
-      if (salaryErr) return setErrorMsg('Gagal membaca data THR. Pastikan kolom thr sudah tersedia di database.')
+      if (salaryErr) return notifyError('Gagal membaca data THR. Pastikan kolom thr sudah tersedia di database.')
 
       const nominalThr = Number(salaryData?.thr ?? 0)
       const pph21Thr = Number(salaryData?.pph_21_thr ?? 0)
@@ -1346,9 +1399,11 @@ export default function Absen() {
       doc.text('Dokumen digital ini sah dan diterbitkan otomatis oleh sistem tanpa tanda tangan maupun cap basah; harap jaga kerahasiaan data.', pageW / 2, bannerY + bannerH + 7.5, { align: 'center', maxWidth: pageW - margin * 2 })
 
       const safeName = String(emp.nama || 'pegawai').trim().replace(/[^a-zA-Z0-9_-]+/g, '_')
-      doc.save(`Slip_THR_${safeName}_${tahunThr}.pdf`)
+      const filename = `Slip_THR_${safeName}_${tahunThr}.pdf`
+      const mode = savePdfMobileSafe(doc, filename)
+      notifyStatus(mode === 'opened' ? `PDF Slip THR dibuka: ${filename}` : `PDF Slip THR diunduh: ${filename}`)
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal membuat PDF slip THR.')
+      notifyError(err?.message || 'Gagal membuat PDF slip THR.')
     } finally {
       setDownloadingThrPdf(false)
     }
@@ -1356,8 +1411,8 @@ export default function Absen() {
 
   async function handleDownloadRekapBulananYtdPdf() {
     setErrorMsg('')
-    if (!emp?.id) return setErrorMsg('Data pegawai belum termuat.')
-    if (!selectedMonth) return setErrorMsg('Pilih bulan terlebih dahulu.')
+    if (!emp?.id) return notifyError('Data pegawai belum termuat.')
+    if (!selectedMonth) return notifyError('Pilih bulan terlebih dahulu.')
 
     setDownloadingYtdPdf(true)
     try {
@@ -1385,7 +1440,7 @@ export default function Absen() {
         sb.from('holidays').select('*').order('start_date', { ascending: true }),
       ])
 
-      if (attErr || lvErr) return setErrorMsg(attErr?.message || lvErr?.message || 'Gagal mengambil data rekap bulanan.')
+      if (attErr || lvErr) return notifyError(attErr?.message || lvErr?.message || 'Gagal mengambil data rekap bulanan.')
 
       const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
       const holidayMap = buildHolidayMapForPdf(holidayData || holidays, selectedBranch?.id || '')
@@ -1513,9 +1568,11 @@ export default function Absen() {
       doc.text('*Catatan: Seluruh frekuensi kejadian digabung (ACC / Tolak / Pending). Warning dipisah dari Terlambat.', 14, finalY)
 
       const safeName = String(emp.nama || 'pegawai').trim().replace(/[^a-zA-Z0-9_-]+/g, '_')
-      doc.save(`Rekap_YTD_${safeName}_${selectedMonth}.pdf`)
+      const filename = `Rekap_YTD_${safeName}_${selectedMonth}.pdf`
+      const mode = savePdfMobileSafe(doc, filename)
+      notifyStatus(mode === 'opened' ? `PDF Rekap Bulanan dibuka: ${filename}` : `PDF Rekap Bulanan diunduh: ${filename}`)
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal membuat PDF rekap bulanan (YTD).')
+      notifyError(err?.message || 'Gagal membuat PDF rekap bulanan (YTD).')
     } finally {
       setDownloadingYtdPdf(false)
     }
@@ -1523,8 +1580,8 @@ export default function Absen() {
 
   async function handleDownloadRekapPdf() {
     setErrorMsg('')
-    if (!emp?.id) return setErrorMsg('Data pegawai belum termuat.')
-    if (!selectedMonth) return setErrorMsg('Pilih bulan terlebih dahulu.')
+    if (!emp?.id) return notifyError('Data pegawai belum termuat.')
+    if (!selectedMonth) return notifyError('Pilih bulan terlebih dahulu.')
 
     setDownloadingPdf(true)
     try {
@@ -1550,7 +1607,7 @@ export default function Absen() {
         sb.from('holidays').select('*').order('start_date', { ascending: true }),
       ])
 
-      if (attErr || lvErr) return setErrorMsg(attErr?.message || lvErr?.message || 'Gagal mengambil data rekap harian.')
+      if (attErr || lvErr) return notifyError(attErr?.message || lvErr?.message || 'Gagal mengambil data rekap harian.')
 
       const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
       const leaves = [...(lvData || []), ...(lvReqData || [])]
@@ -1607,7 +1664,7 @@ export default function Absen() {
         }
       }
       displayItems.sort((a, b) => (a.type === 'marker' ? a.isoDate : toIsoDateOnly(a.row.tanggal)).localeCompare(b.type === 'marker' ? b.isoDate : toIsoDateOnly(b.row.tanggal)))
-      if (displayItems.length === 0) return setErrorMsg(`Tidak ada data absensi pada bulan ${formatNamaBulan(selectedMonth)}.`)
+      if (displayItems.length === 0) return notifyError(`Tidak ada data absensi pada bulan ${formatNamaBulan(selectedMonth)}.`)
 
       let totalSakit = 0, totalPerjadin = 0, totalIjinTidakMasuk = 0, totalCuti = 0, totalCutiTerpakai = 0
       let totalPotTerlambat = 0, totalPotPulangCepat = 0, totalPotTidakMasuk = 0, totalPotTidakAbsenPagi = 0
@@ -1760,9 +1817,11 @@ export default function Absen() {
       })
 
       const safeName = String(emp.nama || 'pegawai').trim().replace(/[^a-zA-Z0-9_-]+/g, '_')
-      doc.save(`Rekap_Harian_${safeName}_${selectedMonth}.pdf`)
+      const filename = `Rekap_Harian_${safeName}_${selectedMonth}.pdf`
+      const mode = savePdfMobileSafe(doc, filename)
+      notifyStatus(mode === 'opened' ? `PDF Rekap Absensi dibuka: ${filename}` : `PDF Rekap Absensi diunduh: ${filename}`)
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal membuat PDF rekap harian.')
+      notifyError(err?.message || 'Gagal membuat PDF rekap harian.')
     } finally {
       setDownloadingPdf(false)
     }
@@ -1818,7 +1877,7 @@ export default function Absen() {
 
   return (
     <div style={{ maxWidth: 520, margin: '0 auto', padding: 16, colorScheme: 'light dark' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div ref={topAlertRef} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ textAlign: 'left' }}>
           <h2 style={{ margin: 0, textAlign: 'left' }}>Absensi Karyawan</h2>
           <small style={{ display: 'block', margin: 0, paddingLeft: 0, textAlign: 'left', width: '100%' }}>
@@ -1994,8 +2053,7 @@ export default function Absen() {
         <div style={passwordCardStyle}>
           <GantiPasswordCard
             onSuccess={() => {
-              setErrorMsg('')
-              setStatusMsg('Password akun berhasil diperbarui.')
+              notifyStatus('Password akun berhasil diperbarui.')
             }}
           />
         </div>
