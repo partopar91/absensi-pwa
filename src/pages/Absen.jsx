@@ -160,6 +160,116 @@ function toWibIsoDate(date = new Date()) {
   }).format(date)
 }
 
+function addDaysToIsoDate(isoDate, deltaDays) {
+  const clean = toIsoDateOnly(isoDate)
+  if (!clean) return ''
+  const [y, m, d] = clean.split('-').map(Number)
+  if (!y || !m || !d) return ''
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays))
+  return dt.toISOString().slice(0, 10)
+}
+
+function resolveEffectiveDateParts(simEnabled, simDateTime) {
+  if (simEnabled && simDateTime) {
+    const clean = String(simDateTime).trim()
+    const isoMatch = clean.match(/^(\d{4}-\d{2}-\d{2})/)
+    if (isoMatch) {
+      const isoDate = isoMatch[1]
+      const [y, m, d] = isoDate.split('-').map(Number)
+      const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+      return { isoDate, dayOfMonth: d, dayOfWeek }
+    }
+  }
+  const now = new Date()
+  const isoDate = toWibIsoDate(now)
+  const [y, m, d] = isoDate.split('-').map(Number)
+  const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  return { isoDate, dayOfMonth: d, dayOfWeek }
+}
+
+function normalizeHolidayRow(row) {
+  const startIso = toIsoDateOnly(row?.start_date ?? row?.tanggal_mulai ?? row?.mulai)
+  const endIso = toIsoDateOnly(
+    row?.end_date ?? row?.tanggal_selesai ?? row?.selesai ?? startIso
+  )
+  const label = String(
+    row?.label ?? row?.keterangan ?? row?.nama ?? 'Libur Nasional'
+  ).trim()
+  const rawType = String(row?.kind ?? row?.jenis ?? row?.type ?? '')
+    .trim()
+    .toLowerCase()
+  const lowerLabel = label.toLowerCase()
+
+  let kind = 'holiday'
+  if (rawType === 'weekend_override') {
+    kind = 'weekend_override'
+  } else if (
+    rawType === 'joint_leave' ||
+    rawType === 'cuti bersama' ||
+    lowerLabel.includes('cuti bersama')
+  ) {
+    kind = 'joint_leave'
+  }
+
+  return {
+    ...row,
+    startIso,
+    endIso: endIso || startIso,
+    label,
+    kind,
+  }
+}
+
+function isLebaranLabel(label) {
+  const s = String(label || '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!s) return false
+  if (s.includes('lebaran')) return true
+  if (/\b(idul|iedul)\s*-?\s*fitri\b/.test(s)) return true
+  if (s.includes('fitri') && (s.includes('idul') || s.includes('iedul'))) {
+    return true
+  }
+  return false
+}
+
+function resolveThrWindow(holidays = [], effectiveIsoDate, fallbackMonthYm = '') {
+  const normalized = (holidays || [])
+    .map(normalizeHolidayRow)
+    .filter((h) => h.kind === 'holiday' && h.startIso && isLebaranLabel(h.label))
+    .sort((a, b) => a.startIso.localeCompare(b.startIso))
+
+  const activeOrUpcoming = normalized.find(
+    (h) => effectiveIsoDate <= (h.endIso || h.startIso)
+  )
+
+  if (!activeOrUpcoming) {
+    return {
+      isOpen: false,
+      reason: 'Belum ada jadwal Libur Nasional Lebaran aktif/mendatang.',
+      year: (fallbackMonthYm || effectiveIsoDate).slice(0, 4),
+      holiday: null,
+    }
+  }
+
+  const openDate = addDaysToIsoDate(activeOrUpcoming.startIso, -20)
+  const closeDate = activeOrUpcoming.endIso || activeOrUpcoming.startIso
+  const isOpen = effectiveIsoDate >= openDate && effectiveIsoDate <= closeDate
+
+  const yearMatch = activeOrUpcoming.label.match(/\b(20\d{2})\b/)
+  const year = yearMatch ? yearMatch[1] : activeOrUpcoming.startIso.slice(0, 4)
+
+  return {
+    isOpen,
+    reason: isOpen
+      ? `Aktif (H-20 s/d ${formatTanggalSlash(closeDate)}: ${activeOrUpcoming.label})`
+      : `Terkunci (buka H-20: ${formatTanggalSlash(openDate)} s/d ${formatTanggalSlash(closeDate)})`,
+    year,
+    holiday: activeOrUpcoming,
+  }
+}
+
 function formatTanggalSlash(dateStr) {
   const cleanDate = toIsoDateOnly(dateStr)
   if (!cleanDate) return '-'
@@ -225,7 +335,8 @@ function enumerateDatesInclusive(tglMulaiStr, tglSelesaiStr) {
 
 function buildHolidayMapForPdf(holidays = [], branchId = '') {
   const map = new Map()
-  for (const row of holidays) {
+  for (const rawRow of holidays) {
+    const row = normalizeHolidayRow(rawRow)
     if (
       row?.branch_id &&
       branchId &&
@@ -233,19 +344,14 @@ function buildHolidayMapForPdf(holidays = [], branchId = '') {
     ) {
       continue
     }
-    const startIso = toIsoDateOnly(row?.start_date)
-    const endIso = toIsoDateOnly(row?.end_date || row?.start_date)
+    const startIso = row.startIso
+    const endIso = row.endIso
     if (!startIso || !endIso) continue
 
     for (const dt of enumerateDatesInclusive(startIso, endIso)) {
-      const label = row?.label || 'Libur Nasional'
-      const lower = label.toLowerCase()
+      const label = row.label || 'Libur Nasional'
       const prev = map.get(dt)
-      const kind =
-        String(row?.kind || '').toLowerCase() === 'joint_leave' ||
-        lower.includes('cuti bersama')
-          ? 'joint_leave'
-          : row?.kind || 'holiday'
+      const kind = row.kind || 'holiday'
       map.set(dt, {
         label: prev ? `${prev.label}; ${label}` : label,
         kind,
@@ -577,6 +683,7 @@ export default function Absen() {
   const [emp, setEmp] = useState(null)
   const [branches, setBranches] = useState([])
   const [branchId, setBranchId] = useState('')
+  const [holidays, setHolidays] = useState([])
   const [note, setNote] = useState('')
 
   const [gpsCoords, setGpsCoords] = useState(null)
@@ -700,6 +807,55 @@ export default function Absen() {
     }
   }, [gpsCoords, selectedBranch])
 
+  // --- MEMO ATURAN LIBUR, ABSENSI, SLIP GAJI & SLIP THR ---
+  const effectiveDate = useMemo(
+    () => resolveEffectiveDateParts(simEnabled, simDateTime),
+    [simEnabled, simDateTime]
+  )
+
+  const holidayMapActive = useMemo(
+    () => buildHolidayMapForPdf(holidays, selectedBranch?.id || ''),
+    [holidays, selectedBranch?.id]
+  )
+
+  const holidayStatusToday = useMemo(
+    () => holidayMapActive.get(effectiveDate.isoDate) || null,
+    [holidayMapActive, effectiveDate.isoDate]
+  )
+
+  const attendanceLockInfo = useMemo(() => {
+    if (effectiveDate.dayOfWeek === 6) {
+      return { locked: true, reason: 'Libur Sabtu — tidak ada absensi/lembur' }
+    }
+    if (effectiveDate.dayOfWeek === 0) {
+      return { locked: true, reason: 'Libur Minggu — tidak ada absensi/lembur' }
+    }
+    if (holidayStatusToday && holidayStatusToday.kind !== 'weekend_override') {
+      const jenisLabel =
+        holidayStatusToday.kind === 'joint_leave'
+          ? 'Cuti Bersama'
+          : 'Libur Nasional'
+      return {
+        locked: true,
+        reason: `${jenisLabel}: ${holidayStatusToday.label}`,
+      }
+    }
+    return { locked: false, reason: '' }
+  }, [effectiveDate.dayOfWeek, holidayStatusToday])
+
+  const isSlipGajiWindowOpen =
+    effectiveDate.dayOfMonth >= 20 && effectiveDate.dayOfMonth <= 31
+
+  const thrWindowInfo = useMemo(
+    () =>
+      resolveThrWindow(
+        holidays,
+        effectiveDate.isoDate,
+        selectedSlipMonth || currentMonthDefault
+      ),
+    [holidays, effectiveDate.isoDate, selectedSlipMonth, currentMonthDefault]
+  )
+
   // --- REFRESH OPSI BULAN REKAP & SLIP ---
   async function refreshMonthOptions(employeeObj) {
     if (!employeeObj?.id) return
@@ -734,7 +890,7 @@ export default function Absen() {
     )
   }
 
-  // --- LOAD PROFIL PEGAWAI & KAMERA ---
+  // --- LOAD PROFIL PEGAWAI, HARI LIBUR & KAMERA ---
   useEffect(() => {
     let mounted = true
 
@@ -744,13 +900,21 @@ export default function Absen() {
       } = await sb.auth.getUser()
       if (!user) return
 
-      const { data: empData, error: empErr } = await sb
-        .from('employees')
-        .select(
-          'id, auth_user_id, nama, nip, role, sisa_cuti, jabatan, no_rekening, npwp, employee_branches(branch_id, branches(id, nama, lat, lng, radius_m))'
-        )
-        .eq('auth_user_id', user.id)
-        .single()
+      const [{ data: empData, error: empErr }, { data: holidayRows }] =
+        await Promise.all([
+          sb
+            .from('employees')
+            .select(
+              'id, auth_user_id, nama, nip, role, sisa_cuti, jabatan, no_rekening, npwp, employee_branches(branch_id, branches(id, nama, lat, lng, radius_m))'
+            )
+            .eq('auth_user_id', user.id)
+            .single(),
+          sb.from('holidays').select('*').order('start_date', { ascending: true }),
+        ])
+
+      if (mounted && Array.isArray(holidayRows)) {
+        setHolidays(holidayRows)
+      }
 
       if (empErr) {
         if (mounted) setErrorMsg(empErr.message)
@@ -820,6 +984,11 @@ export default function Absen() {
   async function handleAbsen(kind, isField = false) {
     setErrorMsg('')
     setStatusMsg('')
+
+    if (attendanceLockInfo.locked) {
+      setErrorMsg(`Absensi dikunci: ${attendanceLockInfo.reason}.`)
+      return
+    }
 
     const activeBranchId = branchId || branches[0]?.id || ''
     if (!activeBranchId) {
@@ -946,6 +1115,10 @@ export default function Absen() {
     setErrorMsg('')
     if (!emp?.id) {
       setErrorMsg('Data pegawai belum termuat.')
+      return
+    }
+    if (!isSlipGajiWindowOpen) {
+      setErrorMsg('Slip Gaji hanya dibuka mulai tanggal 20–31.')
       return
     }
     if (!selectedSlipMonth) {
@@ -1215,7 +1388,7 @@ export default function Absen() {
       }
 
       const holidayMapSlip = buildHolidayMapForPdf(
-        holidayData || [],
+        holidayData || holidays,
         selectedBranch?.id || ''
       )
       const alfaDatesSlip = collectAutoAlfaDates({
@@ -1554,19 +1727,19 @@ export default function Absen() {
     }
   }
 
-  // --- HANDLER DOWNLOAD PDF SLIP THR ---
+  // --- HANDLER DOWNLOAD PDF SLIP THR (TANPA POP-UP & TERKUNCI H-20 LEBARAN) ---
   async function handleDownloadSlipThrPdf() {
     setErrorMsg('')
     if (!emp?.id) {
       setErrorMsg('Data pegawai belum termuat.')
       return
     }
+    if (!thrWindowInfo.isOpen) {
+      setErrorMsg(`Slip THR dikunci: ${thrWindowInfo.reason}.`)
+      return
+    }
 
-    const tahunThr = (selectedSlipMonth || currentMonthDefault).slice(0, 4)
-    const konfirmasi = window.confirm(
-      `Unduh Slip THR Tahun ${tahunThr} atas nama ${emp.nama || 'pegawai'}?`
-    )
-    if (!konfirmasi) return
+    const tahunThr = thrWindowInfo.year
 
     setDownloadingThrPdf(true)
     try {
@@ -1674,14 +1847,16 @@ export default function Absen() {
           fontStyle: 'bold',
         },
         head: [['Komponen', { content: 'Nominal', colSpan: 2, styles: { halign: 'right' } }]],
-	body: [
-  	  ['Tunjangan Hari Raya (THR)', 'Rp', fmtNum(nominalThr)],
-  	  ...(pph21Thr > 0 ? [['Potongan PPh 21 THR', 'Rp', `(${fmtNum(pph21Thr)})`]] : []),
-	  ],
-	columnStyles: {
-  	  1: { halign: 'left', cellWidth: 10 },
-  	  2: { halign: 'right' },
-       },
+        body: [
+          ['Tunjangan Hari Raya (THR)', 'Rp', fmtNum(nominalThr)],
+          ...(pph21Thr > 0
+            ? [['Potongan PPh 21 THR', 'Rp', `(${fmtNum(pph21Thr)})`]]
+            : []),
+        ],
+        columnStyles: {
+          1: { halign: 'left', cellWidth: 10 },
+          2: { halign: 'right' },
+        },
       })
 
       const bannerY = (doc.lastAutoTable?.finalY || 100) + 8
@@ -1721,7 +1896,7 @@ export default function Absen() {
     }
   }
 
-// --- HANDLER DOWNLOAD PDF REKAP BULANAN (YTD JAN S/D BULAN TERPILIH, TANPA POTONGAN) ---
+  // --- HANDLER DOWNLOAD PDF REKAP BULANAN (YTD JAN S/D BULAN TERPILIH, TANPA POTONGAN) ---
   async function handleDownloadRekapBulananYtdPdf() {
     setErrorMsg('')
     if (!emp?.id) {
@@ -1779,7 +1954,7 @@ export default function Absen() {
 
       const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
       const holidayMap = buildHolidayMapForPdf(
-        holidayData || [],
+        holidayData || holidays,
         selectedBranch?.id || ''
       )
       const leaves = [...(lvData || []), ...(lvReqData || [])]
@@ -2193,7 +2368,7 @@ export default function Absen() {
       }
 
       const holidayMap = buildHolidayMapForPdf(
-        holidayData || [],
+        holidayData || holidays,
         selectedBranch?.id || ''
       )
       const alfaDatesPdf = collectAutoAlfaDates({
@@ -2747,10 +2922,11 @@ export default function Absen() {
           ? 'crimson'
           : 'green'
 
-  const inDisabled = submitting || !emp
-  const outDisabled = submitting || !emp
+  const attendanceLocked = attendanceLockInfo.locked
+  const inDisabled = submitting || !emp || attendanceLocked
+  const outDisabled = submitting || !emp || attendanceLocked
   const insideBranchRadius = Boolean(branchDistanceInfo?.insideRadius)
-  const fieldDisabled = submitting || !emp || insideBranchRadius
+  const fieldDisabled = submitting || !emp || attendanceLocked || insideBranchRadius
 
   const mainCardStyle = {
     ...cardSurfaceStyle({
@@ -2932,9 +3108,10 @@ export default function Absen() {
     fontSize: 13,
   })
 
+  const slipGajiDisabled = downloadingSlipPdf || !emp || !isSlipGajiWindowOpen
   const downloadSlipBtn = bevelButtonStyle({
     isDark,
-    disabled: downloadingSlipPdf || !emp,
+    disabled: slipGajiDisabled,
     lightTop: '#dbeafe',
     lightBottom: '#93c5fd',
     lightBorder: '#2563eb',
@@ -2948,9 +3125,10 @@ export default function Absen() {
     fontSize: 13,
   })
 
+  const slipThrDisabled = downloadingThrPdf || !emp || !thrWindowInfo.isOpen
   const downloadThrBtn = bevelButtonStyle({
     isDark,
-    disabled: downloadingThrPdf || !emp,
+    disabled: slipThrDisabled,
     lightTop: '#fffbeb',
     lightBottom: '#fde68a',
     lightBorder: '#d97706',
@@ -3075,6 +3253,24 @@ export default function Absen() {
           }}
         />
 
+        {attendanceLocked && (
+          <div
+            style={{
+              marginTop: 10,
+              padding: '7px 10px',
+              borderRadius: 6,
+              textAlign: 'center',
+              fontSize: 12,
+              fontWeight: 600,
+              background: isDark ? 'rgba(127, 29, 29, 0.35)' : '#fef2f2',
+              color: isDark ? '#fca5a5' : '#991b1b',
+              border: isDark ? '1px solid #ef4444' : '1px solid #fecaca',
+            }}
+          >
+            Absensi dikunci: {attendanceLockInfo.reason}
+          </div>
+        )}
+
         <div
           style={{
             display: 'grid',
@@ -3086,6 +3282,11 @@ export default function Absen() {
           <button
             type="button"
             disabled={inDisabled}
+            title={
+              attendanceLocked
+                ? attendanceLockInfo.reason
+                : 'Absen Masuk'
+            }
             onClick={() => handleAbsen('in', false)}
             aria-label="Absen Masuk"
             style={inBtn.style}
@@ -3120,6 +3321,11 @@ export default function Absen() {
           <button
             type="button"
             disabled={outDisabled}
+            title={
+              attendanceLocked
+                ? attendanceLockInfo.reason
+                : 'Absen Pulang'
+            }
             onClick={() => handleAbsen('out', false)}
             aria-label="Absen Pulang"
             style={outBtn.style}
@@ -3195,6 +3401,11 @@ export default function Absen() {
               </strong>
             </div>
           )}
+          {attendanceLocked && (
+            <div style={{ fontSize: 11, marginTop: 3, fontWeight: 600, color: '#dc2626' }}>
+              {attendanceLockInfo.reason}
+            </div>
+          )}
         </div>
 
         <div
@@ -3207,6 +3418,11 @@ export default function Absen() {
           <button
             type="button"
             disabled={fieldDisabled}
+            title={
+              attendanceLocked
+                ? attendanceLockInfo.reason
+                : 'Absen Masuk Lapangan'
+            }
             onClick={() => handleAbsen('in', true)}
             aria-label="Absen Masuk Lapangan"
             style={fieldInBtn.style}
@@ -3253,6 +3469,11 @@ export default function Absen() {
           <button
             type="button"
             disabled={fieldDisabled}
+            title={
+              attendanceLocked
+                ? attendanceLockInfo.reason
+                : 'Absen Pulang Lapangan'
+            }
             onClick={() => handleAbsen('out', true)}
             aria-label="Absen Pulang Lapangan"
             style={fieldOutBtn.style}
@@ -3430,7 +3651,7 @@ export default function Absen() {
             }}
           />
 
-	  {/* BLOK 2: DOKUMEN REMUNERASI (SLIP GAJI & SLIP THR) */}
+          {/* BLOK 2: DOKUMEN REMUNERASI (SLIP GAJI & SLIP THR) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div
               style={{
@@ -3462,11 +3683,16 @@ export default function Absen() {
             >
               <button
                 type="button"
-                disabled={downloadingSlipPdf || !emp}
+                disabled={slipGajiDisabled}
+                title={
+                  isSlipGajiWindowOpen
+                    ? 'Unduh Slip Gaji'
+                    : 'Slip Gaji dibuka tanggal 20–31'
+                }
                 onClick={handleDownloadSlipGajiPdf}
                 style={{ ...downloadSlipBtn.style, width: '100%' }}
                 {...bindBevelHandlers(
-                  downloadingSlipPdf || !emp,
+                  slipGajiDisabled,
                   downloadSlipBtn.restShadow,
                   'inset 0 2px 5px rgba(30, 58, 138, 0.35)'
                 )}
@@ -3475,17 +3701,27 @@ export default function Absen() {
               </button>
               <button
                 type="button"
-                disabled={downloadingThrPdf || !emp}
+                disabled={slipThrDisabled}
+                title={thrWindowInfo.reason}
                 onClick={handleDownloadSlipThrPdf}
                 style={{ ...downloadThrBtn.style, width: '100%' }}
                 {...bindBevelHandlers(
-                  downloadingThrPdf || !emp,
+                  slipThrDisabled,
                   downloadThrBtn.restShadow,
                   'inset 0 2px 5px rgba(146, 64, 14, 0.3)'
                 )}
               >
                 {downloadingThrPdf ? 'Membuat...' : 'Slip THR'}
               </button>
+            </div>
+            <div
+              style={{
+                fontSize: 11,
+                lineHeight: 1.35,
+                color: isDark ? '#cbd5e1' : '#475569',
+              }}
+            >
+              Slip Gaji: aktif tgl 20–31 · Slip THR: {thrWindowInfo.reason}
             </div>
           </div>
         </div>
@@ -3505,5 +3741,3 @@ export default function Absen() {
     </div>
   )
 }
-
-
