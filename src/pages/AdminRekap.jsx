@@ -2247,7 +2247,7 @@ export default function AdminRekap() {
       )}
 
       {mode === 'harian' && (
-        <div style={{ overflowX: 'auto' }}>
+        <div>
           <table
             border="1"
             style={{
@@ -2569,7 +2569,7 @@ export default function AdminRekap() {
       )}
 
       {mode === 'bulanan' && (
-        <div style={{ overflowX: 'auto' }}>
+        <div>
           <table
             border="1"
             cellPadding="6"
@@ -2685,7 +2685,7 @@ export default function AdminRekap() {
       )}
 
       {mode === 'karyawan_absen' && (
-        <div style={{ overflowX: 'auto' }}>
+        <div>
           <table
             border="1"
             cellPadding="6"
