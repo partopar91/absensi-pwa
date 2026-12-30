@@ -1629,6 +1629,27 @@ export default function AdminKaryawan() {
                 value={salary.makan_transport}
                 onChange={(v) => setSalary({ ...salary, makan_transport: v })}
               />
+              <RupiahInput
+                label="Insentif Kinerja"
+                value={salary.insentif_kinerja}
+                onChange={(v) => setSalary({ ...salary, insentif_kinerja: v })}
+              />
+            </div>
+          </div>
+
+          <div style={subBoxStyle}>
+            <div style={{ fontSize: 12.5, fontWeight: 700, marginBottom: 5 }}>Remunerasi / THR</div>
+            <div style={grid2Style}>
+              <RupiahInput
+                label="THR"
+                value={salary.thr}
+                onChange={(v) => setSalary({ ...salary, thr: v })}
+              />
+              <RupiahInput
+                label="PPh 21 THR"
+                value={salary.pph_21_thr}
+                onChange={(v) => setSalary({ ...salary, pph_21_thr: v })}
+              />
             </div>
           </div>
 
