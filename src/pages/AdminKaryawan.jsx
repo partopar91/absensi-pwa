@@ -2,10 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import AdminNav from '../components/AdminNav'
 import { sb } from '../supabase'
 
+const ACTIVATION_STORAGE_KEY = 'bpr_emp_activation_v1'
+const WA_PHONE_STORAGE_KEY = 'bpr_emp_wa_phones_v1'
+
 const EMPTY_IDENTITY = {
   id: null,
   auth_user_id: '',
   email: '',
+  wa_phone: '',
   nip: '',
   nama: '',
   jabatan: '',
@@ -288,6 +292,52 @@ function formatIdr(v) {
   }).format(n)
 }
 
+function getWibIsoDate(offsetDays = 0) {
+  const baseMs = Date.now() + offsetDays * 86400000
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date(baseMs))
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]))
+  return `${map.year}-${map.month}-${map.day}`
+}
+
+function addDaysIso(isoDate, days) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate || ''))) return ''
+  const [y, m, d] = isoDate.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d + days))
+  return dt.toISOString().slice(0, 10)
+}
+
+function normalizeWaPhone(raw) {
+  const digits = String(raw || '').replace(/\D+/g, '')
+  if (!digits) return ''
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`
+  if (digits.startsWith('8')) return `62${digits}`
+  return digits
+}
+
+function readJsonStorage(key, fallback = {}) {
+  try {
+    const raw = localStorage.getItem(key)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : fallback
+  } catch {
+    return fallback
+  }
+}
+
+function writeJsonStorage(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value))
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 function BoxFeedback({ status }) {
   if (!status?.message) return null
   return (
@@ -352,6 +402,15 @@ export default function AdminKaryawan() {
   const [isNewMode, setIsNewMode] = useState(false)
   const [pressedBtn, setPressedBtn] = useState('')
 
+  const [activationMap, setActivationMap] = useState(() =>
+    readJsonStorage(ACTIVATION_STORAGE_KEY, {})
+  )
+  const [waPhones, setWaPhones] = useState(() =>
+    readJsonStorage(WA_PHONE_STORAGE_KEY, {})
+  )
+  const [tempInitialPassword, setTempInitialPassword] = useState('')
+  const [copiedWaText, setCopiedWaText] = useState(false)
+
   const salaryCsvRef = useRef(null)
   const bpjsKesCsvRef = useRef(null)
   const bpjsTkCsvRef = useRef(null)
@@ -374,6 +433,7 @@ export default function AdminKaryawan() {
   const [loading, setLoading] = useState(false)
   const [creatingAuth, setCreatingAuth] = useState(false)
   const [inviting, setInviting] = useState(false)
+  const [activatingOne, setActivatingOne] = useState(false)
   const [globalErr, setGlobalErr] = useState('')
 
   const [saving, setSaving] = useState({
@@ -416,15 +476,62 @@ export default function AdminKaryawan() {
     onBlur: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
   })
 
+  function getEmployeeActivationKey(empId, email) {
+    if (empId) return `id:${empId}`
+    const em = String(email || '').trim().toLowerCase()
+    return em ? `email:${em}` : ''
+  }
+
+  function recordActivationLog(empId, email, extra = {}) {
+    const key = getEmployeeActivationKey(empId, email)
+    if (!key) return
+    const activatedDate = getWibIsoDate(0)
+    const startAttendanceDate = addDaysIso(activatedDate, 1)
+    const nextEntry = {
+      activated_at: new Date().toISOString(),
+      activated_date_wib: activatedDate,
+      start_attendance_h1: startAttendanceDate,
+      ...extra,
+    }
+    setActivationMap((prev) => {
+      const next = { ...prev, [key]: nextEntry }
+      if (empId && email) {
+        next[`email:${String(email).trim().toLowerCase()}`] = nextEntry
+      }
+      writeJsonStorage(ACTIVATION_STORAGE_KEY, next)
+      return next
+    })
+  }
+
+  function saveWaPhoneLocal(empId, email, phone) {
+    const cleaned = normalizeWaPhone(phone)
+    setWaPhones((prev) => {
+      const next = { ...prev }
+      if (empId) next[`id:${empId}`] = cleaned
+      const em = String(email || '').trim().toLowerCase()
+      if (em) next[`email:${em}`] = cleaned
+      writeJsonStorage(WA_PHONE_STORAGE_KEY, next)
+      return next
+    })
+  }
+
   function applyEmployeeToForms(item) {
     setIsNewMode(false)
     setSelectedId(item.id)
     setGlobalErr('')
     setCopiedUuid(false)
+    setCopiedWaText(false)
+    setTempInitialPassword('')
     clearAllFeedback()
 
     const existingUid = String(item.auth_user_id || '').trim()
     const existingEmail = String(item.email || '').trim().toLowerCase()
+    const storedPhones = readJsonStorage(WA_PHONE_STORAGE_KEY, {})
+    const savedPhone =
+      storedPhones[`id:${item.id}`] ||
+      (existingEmail ? storedPhones[`email:${existingEmail}`] : '') ||
+      ''
+
     setLockedAuthUserId(existingUid)
     setLockedEmail(existingEmail)
     setAuthForm({ ...EMPTY_AUTH_FORM })
@@ -433,6 +540,7 @@ export default function AdminKaryawan() {
       id: item.id,
       auth_user_id: existingUid,
       email: existingEmail,
+      wa_phone: savedPhone,
       nip: item.nip ?? '',
       nama: item.nama ?? '',
       jabatan: item.jabatan ?? '',
@@ -554,6 +662,8 @@ export default function AdminKaryawan() {
     setSelectedId('')
     setGlobalErr('')
     setCopiedUuid(false)
+    setCopiedWaText(false)
+    setTempInitialPassword('')
     setLockedAuthUserId('')
     setLockedEmail('')
     clearAllFeedback()
@@ -574,13 +684,12 @@ export default function AdminKaryawan() {
     setIsNewMode(false)
     setGlobalErr('')
     setCopiedUuid(false)
+    setCopiedWaText(false)
+    setTempInitialPassword('')
     setAuthForm({ ...EMPTY_AUTH_FORM })
     clearAllFeedback()
 
-    const target =
-      rows.find((r) => r.id === selectedId) ||
-      filteredRows[0] ||
-      rows[0]
+    const target = rows.find((r) => r.id === selectedId) || filteredRows[0] || rows[0]
 
     if (target) {
       applyEmployeeToForms(target)
@@ -601,6 +710,103 @@ export default function AdminKaryawan() {
   const hasEmail = Boolean(String(identity.email || '').trim())
   const alreadyLinkedAuth = Boolean(lockedAuthUserId || identity.auth_user_id)
   const inviteDisabled = isNewMode || !identity.id || !hasEmail || alreadyLinkedAuth || inviting
+
+  const currentActivation = useMemo(() => {
+    const byId = identity.id ? activationMap[`id:${identity.id}`] : null
+    if (byId) return byId
+    const em = String(identity.email || '').trim().toLowerCase()
+    return em ? activationMap[`email:${em}`] || null : null
+  }, [activationMap, identity.id, identity.email])
+
+  function buildCredentialWaMessage() {
+    const nama = String(identity.nama || 'Karyawan').trim()
+    const nip = String(identity.nip || '-').trim()
+    const email = String(identity.email || '-').trim().toLowerCase()
+    const pass = String(tempInitialPassword || authForm.password || '').trim()
+    const h1Date =
+      currentActivation?.start_attendance_h1 || addDaysIso(getWibIsoDate(0), 1)
+    const appUrl = typeof window !== 'undefined' ? window.location.origin : ''
+
+    const lines = [
+      `Halo ${nama},`,
+      `Akun absensi & kepegawaian Anda sudah aktif (1-per-1).`,
+      `• NIP: ${nip}`,
+      `• Email Login: ${email}`,
+    ]
+    if (pass) {
+      lines.push(`• Password Awal: ${pass}`)
+    }
+    lines.push(`• Mulai absen efektif: H+1 (${h1Date}, hari aktivasi H+0 tidak memicu Alfa)`)
+    if (appUrl) {
+      lines.push(`• Link: ${appUrl}`)
+    }
+    return lines.join('\n')
+  }
+
+  function handleSendWaCredentials() {
+    const cleanPhone = normalizeWaPhone(identity.wa_phone || waPhones[`id:${identity.id}`] || '')
+    if (!cleanPhone) {
+      setBoxFeedback('identity', 'error', 'Isi No. WA (contoh: 081234567890) dulu sebelum kirim WA.')
+      return
+    }
+    saveWaPhoneLocal(identity.id, identity.email, cleanPhone)
+    const text = buildCredentialWaMessage()
+    const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`
+    window.open(url, '_blank', 'noopener,noreferrer')
+    recordActivationLog(identity.id, identity.email, { wa_sent_at: new Date().toISOString() })
+    setBoxFeedback(
+      'identity',
+      'success',
+      `WA kredensial disiapkan untuk ${cleanPhone}. Mulai absen H+1 (${addDaysIso(getWibIsoDate(0), 1)}).`
+    )
+  }
+
+  async function handleCopyWaMessage() {
+    const text = buildCredentialWaMessage()
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedWaText(true)
+      setTimeout(() => setCopiedWaText(false), 1800)
+    } catch {
+      setBoxFeedback('identity', 'error', 'Gagal menyalin pesan WA ke clipboard.')
+    }
+  }
+
+  async function handleActivateSingleEmployee() {
+    if (!identity.id) {
+      setBoxFeedback('identity', 'error', 'Simpan identitas karyawan terlebih dahulu.')
+      return
+    }
+    setActivatingOne(true)
+    setBoxFeedback('identity', null, null)
+    try {
+      const { error } = await sb
+        .from('employees')
+        .update({ active: true })
+        .eq('id', identity.id)
+      if (error) throw error
+
+      saveWaPhoneLocal(identity.id, identity.email, identity.wa_phone)
+      const todayWib = getWibIsoDate(0)
+      const h1Date = addDaysIso(todayWib, 1)
+      recordActivationLog(identity.id, identity.email, {
+        activated_date_wib: todayWib,
+        start_attendance_h1: h1Date,
+      })
+
+      setIdentity((prev) => ({ ...prev, active: true }))
+      await loadAll(identity.id)
+      setBoxFeedback(
+        'identity',
+        'success',
+        `Karyawan diaktifkan manual (H+0: ${todayWib}, mulai absen H+1: ${h1Date}).`
+      )
+    } catch (err) {
+      setBoxFeedback('identity', 'error', err?.message || 'Gagal mengaktifkan karyawan.')
+    } finally {
+      setActivatingOne(false)
+    }
+  }
 
   async function handleImportBoxCsv(boxKey, file) {
     setImportingBox(boxKey)
@@ -816,6 +1022,7 @@ export default function AdminKaryawan() {
         throw new Error('Edge Function tidak mengembalikan auth_user_id.')
       }
 
+      setTempInitialPassword(cleanPassword)
       setIdentity((prev) => ({
         ...prev,
         email: cleanEmail,
@@ -826,7 +1033,7 @@ export default function AdminKaryawan() {
       setBoxFeedback(
         'auth',
         'success',
-        `Akun Auth dibuat (${createdUid}). Email & Auth User ID sudah terisi di Identitas Kepegawaian.`
+        `Akun Auth dibuat (${createdUid}). Email & Auth User ID sudah terisi; password awal tersimpan sementara untuk WA kredensial.`
       )
     } catch (err) {
       setBoxFeedback('auth', 'error', err?.message || 'Gagal membuat akun Auth.')
@@ -965,10 +1172,19 @@ export default function AdminKaryawan() {
         if (brErr) throw brErr
       }
 
+      saveWaPhoneLocal(empId, resolvedEmail, identity.wa_phone)
+      if (empPayload.active) {
+        recordActivationLog(empId, resolvedEmail)
+      }
+
       setIsNewMode(false)
       setSelectedId(empId)
       await loadAll(empId)
-      setBoxFeedback('identity', 'success', 'Identitas & cabang tersimpan.')
+      setBoxFeedback(
+        'identity',
+        'success',
+        `Identitas & cabang tersimpan. Mulai absen H+1 (${addDaysIso(getWibIsoDate(0), 1)}).`
+      )
     } catch (err) {
       setBoxFeedback('identity', 'error', err?.message || 'Gagal menyimpan identitas.')
     } finally {
@@ -1380,7 +1596,11 @@ export default function AdminKaryawan() {
                   minLength={6}
                   placeholder="Minimal 6 karakter"
                   value={authForm.password}
-                  onChange={(e) => setAuthForm((prev) => ({ ...prev, password: e.target.value }))}
+                  onChange={(e) => {
+                    const nextPass = e.target.value
+                    setAuthForm((prev) => ({ ...prev, password: nextPass }))
+                    setTempInitialPassword(nextPass)
+                  }}
                   style={inputStyle}
                 />
               </label>
@@ -1518,6 +1738,20 @@ export default function AdminKaryawan() {
               </select>
             </label>
             <label style={fieldLabelStyle}>
+              <span>No. WA Karyawan (lokal, untuk kirim kredensial)</span>
+              <input
+                type="text"
+                placeholder="081234567890 atau 6281234567890"
+                value={identity.wa_phone}
+                onChange={(e) => {
+                  const nextPhone = e.target.value
+                  setIdentity((prev) => ({ ...prev, wa_phone: nextPhone }))
+                }}
+                onBlur={() => saveWaPhoneLocal(identity.id, identity.email, identity.wa_phone)}
+                style={inputStyle}
+              />
+            </label>
+            <label style={fieldLabelStyle}>
               <span>Email Login (untuk Undangan Auth)</span>
               <input
                 type="email"
@@ -1528,7 +1762,7 @@ export default function AdminKaryawan() {
                 style={isEmailLocked ? disabledInputStyle : inputStyle}
               />
             </label>
-            <label style={fieldLabelStyle}>
+            <label style={{ ...fieldLabelStyle, gridColumn: '1 / -1' }}>
               <span>Auth User ID (otomatis setelah undangan / UUID Auth)</span>
               <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 <input
@@ -1560,6 +1794,87 @@ export default function AdminKaryawan() {
                 )}
               </div>
             </label>
+          </div>
+
+          {/* Info Aktivasi 1-per-1 & Guard H+1 */}
+          <div
+            style={{
+              ...subBoxStyle,
+              backgroundColor: '#F8FAFC',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 8,
+              fontSize: 12,
+            }}
+          >
+            <div>
+              <strong>Aktivasi Manual (1-per-1):</strong>{' '}
+              {currentActivation?.activated_date_wib ? (
+                <span>
+                  Aktif H+0: <b>{currentActivation.activated_date_wib}</b> • Mulai absen H+1:{' '}
+                  <b>{currentActivation.start_attendance_h1 || addDaysIso(currentActivation.activated_date_wib, 1)}</b>
+                </span>
+              ) : (
+                <span>
+                  Belum tercatat lokal — jika diaktifkan hari ini (<b>{getWibIsoDate(0)}</b>), mulai absen H+1:{' '}
+                  <b>{addDaysIso(getWibIsoDate(0), 1)}</b>
+                </span>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                disabled={!identity.id || activatingOne || saving.identity}
+                onClick={handleActivateSingleEmployee}
+                {...pressHandlers('activateOne')}
+                style={bevelButtonStyle({
+                  bg: '#ECFDF5',
+                  border: '#059669',
+                  color: '#065F46',
+                  lip: '#047857',
+                  pressed: pressedBtn === 'activateOne',
+                  disabled: !identity.id || activatingOne || saving.identity,
+                  padding: '5px 10px',
+                  fontSize: 12,
+                })}
+              >
+                {activatingOne ? 'Mengaktifkan...' : 'Aktifkan (1-per-1)'}
+              </button>
+              <button
+                type="button"
+                onClick={handleCopyWaMessage}
+                {...pressHandlers('copyWa')}
+                style={bevelButtonStyle({
+                  bg: copiedWaText ? '#DCFCE7' : '#FFFFFF',
+                  border: copiedWaText ? '#16A34A' : '#64748B',
+                  color: copiedWaText ? '#166534' : '#0F172A',
+                  lip: copiedWaText ? '#15803D' : '#94A3B8',
+                  pressed: pressedBtn === 'copyWa',
+                  padding: '5px 10px',
+                  fontSize: 12,
+                })}
+              >
+                {copiedWaText ? 'Pesan WA Tersalin' : 'Salin Pesan WA'}
+              </button>
+              <button
+                type="button"
+                onClick={handleSendWaCredentials}
+                {...pressHandlers('sendWa')}
+                style={bevelButtonStyle({
+                  bg: '#16A34A',
+                  border: '#15803D',
+                  color: '#FFFFFF',
+                  lip: '#166534',
+                  pressed: pressedBtn === 'sendWa',
+                  padding: '5px 10px',
+                  fontSize: 12,
+                })}
+              >
+                Kirim WA Kredensial
+              </button>
+            </div>
           </div>
 
           <div

@@ -3,6 +3,7 @@ import XLSX from 'xlsx-js-style'
 import AdminNav from '../components/AdminNav'
 import { sb } from '../supabase'
 
+const ACTIVATION_STORAGE_KEY = 'bpr_emp_activation_v1'
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const NAMA_BULAN = [
@@ -22,6 +23,40 @@ const NAMA_BULAN = [
 
 function isUuidString(val) {
   return uuidRegex.test(String(val || '').trim())
+}
+
+function readActivationMap() {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(ACTIVATION_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function addDaysIso(isoDate, days) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate || ''))) return ''
+  const [y, m, d] = isoDate.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d + days))
+  return dt.toISOString().slice(0, 10)
+}
+
+function resolveStartAttendanceH1(emp, activationMap) {
+  if (!emp || !activationMap) return ''
+  const idKey = emp.id ? `id:${String(emp.id).trim()}` : ''
+  const emailKey = emp.email ? `email:${String(emp.email).trim().toLowerCase()}` : ''
+  const entry = (idKey && activationMap[idKey]) || (emailKey && activationMap[emailKey]) || null
+  if (!entry) return ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(entry.start_attendance_h1 || ''))) {
+    return entry.start_attendance_h1
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(entry.activated_date_wib || ''))) {
+    return addDaysIso(entry.activated_date_wib, 1)
+  }
+  return ''
 }
 
 function bevelButtonStyle({
@@ -1221,6 +1256,7 @@ export default function AdminRekap() {
     const monthNum = Number(selectedMonth)
     const lastDay = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate()
     const todayWibIso = toWibIsoDate()
+    const activationMap = readActivationMap()
 
     const selectedBranchObj =
       selectedBranch !== 'ALL'
@@ -1229,7 +1265,9 @@ export default function AdminRekap() {
     const holidayMap = buildHolidayMap(holidays, selectedBranchObj?.id || '')
 
     const activeEmployees = empList.filter((e) => {
-      if (e.is_active === false || e.aktif === false) return false
+      if (e.active === false || e.is_active === false || e.aktif === false) {
+        return false
+      }
       const empId = String(e.id || '').trim()
       const brName =
         resolveBranchName(e, branchList) !== '-'
@@ -1287,6 +1325,10 @@ export default function AdminRekap() {
         for (const emp of activeEmployees) {
           const empId = String(emp.id || '').trim()
           if (existingEmpDate.has(`${empId}__${isoDate}`)) continue
+
+          // Guard H+1: hari aktivasi (H+0) dan sebelumnya tidak memicu Alfa (Auto)
+          const startH1 = resolveStartAttendanceH1(emp, activationMap)
+          if (startH1 && isoDate < startH1) continue
 
           const brName =
             resolveBranchName(emp, branchList) !== '-'

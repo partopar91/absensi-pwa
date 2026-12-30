@@ -8,6 +8,8 @@ import { sb } from '../supabase'
 import { kirimAbsen } from '../utils/absenClient'
 import GantiPasswordCard from '../components/GantiPasswordCard'
 
+const ACTIVATION_STORAGE_KEY = 'bpr_emp_activation_v1'
+
 // --- STYLE FORM & TEMA WARNA PDF ---
 const fieldStyle = {
   width: '100%',
@@ -167,6 +169,33 @@ function addDaysToIsoDate(isoDate, deltaDays) {
   if (!y || !m || !d) return ''
   const dt = new Date(Date.UTC(y, m - 1, d + deltaDays))
   return dt.toISOString().slice(0, 10)
+}
+
+function readActivationMap() {
+  if (typeof window === 'undefined') return {}
+  try {
+    const raw = window.localStorage.getItem(ACTIVATION_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function resolveStartAttendanceH1(emp, activationMap) {
+  if (!emp || !activationMap) return ''
+  const idKey = emp.id ? `id:${String(emp.id).trim()}` : ''
+  const emailKey = emp.email ? `email:${String(emp.email).trim().toLowerCase()}` : ''
+  const entry = (idKey && activationMap[idKey]) || (emailKey && activationMap[emailKey]) || null
+  if (!entry) return ''
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(entry.start_attendance_h1 || ''))) {
+    return entry.start_attendance_h1
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(entry.activated_date_wib || ''))) {
+    return addDaysToIsoDate(entry.activated_date_wib, 1)
+  }
+  return ''
 }
 
 function resolveEffectiveDateParts(simEnabled, simDateTime) {
@@ -359,11 +388,15 @@ function getPdfDayCategory(isoDate, holidayMap, workingDays = [1, 2, 3, 4, 5]) {
   return { type: 'workday', label: '', kind: '' }
 }
 
-function isEmployeeActiveOnDate(emp, isoDate) {
+function isEmployeeActiveOnDate(emp, isoDate, activationMap = null) {
   if (!emp || !isoDate) return true
-  if (emp.is_active === false || emp.aktif === false) return false
+  if (emp.active === false || emp.is_active === false || emp.aktif === false) return false
   const joinIso = toIsoDateOnly(emp.tanggal_masuk || emp.join_date || emp.created_at || '')
   if (joinIso && isoDate < joinIso) return false
+  if (activationMap) {
+    const startH1 = resolveStartAttendanceH1(emp, activationMap)
+    if (startH1 && isoDate < startH1) return false
+  }
   return true
 }
 
@@ -379,11 +412,12 @@ function collectAutoAlfaDates({
   const clampedEnd = endDate > todayWibIso ? todayWibIso : endDate
   if (!startDate || !clampedEnd || startDate > clampedEnd) return []
 
+  const activationMap = readActivationMap()
   const result = []
   for (const isoDate of enumerateDatesInclusive(startDate, clampedEnd)) {
     const cat = getPdfDayCategory(isoDate, holidayMap, workingDays)
     if (cat.type !== 'workday') continue
-    if (!isEmployeeActiveOnDate(emp, isoDate)) continue
+    if (!isEmployeeActiveOnDate(emp, isoDate, activationMap)) continue
     if (coveredDatesSet?.has(isoDate)) continue
     result.push(isoDate)
   }
@@ -809,7 +843,8 @@ export default function Absen() {
         return
       }
       if (mounted && empData) {
-        setEmp(empData)
+        const enrichedEmp = { ...empData, email: empData.email || user.email || '' }
+        setEmp(enrichedEmp)
         const list = (empData.employee_branches || []).map((x) => x.branches).filter((b) => b && b.id)
         setBranches(list)
 
@@ -822,7 +857,7 @@ export default function Absen() {
         } else {
           setBranchId('')
         }
-        await refreshMonthOptions(empData)
+        await refreshMonthOptions(enrichedEmp)
       }
     }
 
@@ -852,6 +887,7 @@ export default function Absen() {
     setBranchId(val)
     if (val) await set('selected_branch_id', val)
   }
+
   async function handleAbsen(kind, isField = false) {
     setErrorMsg('')
     setStatusMsg('')
@@ -1736,8 +1772,6 @@ export default function Absen() {
     await sb.auth.signOut()
     navigate('/login', { replace: true })
   }
-
-
 
   const statusColor =
     statusMsg.includes('Warning') ||
