@@ -2219,20 +2219,46 @@ export default function AdminKaryawan() {
               gap: 10,
             }}
           >
-            <h3 id="delete-emp-title" style={{ margin: 0, fontSize: 17, color: '#991B1B' }}>
+            <h3
+              id="delete-emp-title"
+              style={{ margin: 0, fontSize: 17, color: '#991B1B', textAlign: 'center' }}
+            >
               Konfirmasi Hapus Permanen Karyawan
             </h3>
-            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.45, color: '#334155' }}>
-              Anda akan menghapus <b>{identity.nama || '-'}</b> (NIP: <b>{identity.nip || '-'}</b>).
-              Tindakan ini tidak bisa dibatalkan.
-            </p>
 
-            <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12.5, cursor: 'pointer' }}>
+            <div
+              style={{
+                margin: 0,
+                fontSize: 13,
+                lineHeight: 1.45,
+                color: '#334155',
+                textAlign: 'center',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+              }}
+            >
+              <div>
+                Anda akan menghapus <b>{identity.nama || '-'}</b> (NIP: <b>{identity.nip || '-'}</b>).
+              </div>
+              <div>Tindakan ini tidak bisa dibatalkan.</div>
+            </div>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                fontSize: 12.5,
+                cursor: 'pointer',
+              }}
+            >
               <input
                 type="checkbox"
                 checked={deleteAckChecked}
                 onChange={(e) => setDeleteAckChecked(e.target.checked)}
-                style={{ marginTop: 2 }}
+                style={{ margin: 0, width: 15, height: 15, flexShrink: 0 }}
               />
               <span>Saya memahami seluruh data karyawan ini akan terhapus.</span>
             </label>
