@@ -1673,14 +1673,15 @@ export default function Absen() {
           textColor: [146, 64, 14],
           fontStyle: 'bold',
         },
-        head: [['Komponen', 'Nominal']],
-        body: [
-          ['Tunjangan Hari Raya (THR)', fmtRp(nominalThr)],
-          ...(pph21Thr > 0 ? [['Potongan PPh 21 THR', `- ${fmtRp(pph21Thr)}`]] : []),
-        ],
-        columnStyles: {
-          1: { halign: 'right' },
-        },
+        head: [['Komponen', { content: 'Nominal', colSpan: 2, styles: { halign: 'right' } }]],
+	body: [
+  	  ['Tunjangan Hari Raya (THR)', 'Rp', fmtNum(nominalThr)],
+  	  ...(pph21Thr > 0 ? [['Potongan PPh 21 THR', 'Rp', `(${fmtNum(pph21Thr)})`]] : []),
+	  ],
+	columnStyles: {
+  	  1: { halign: 'left', cellWidth: 10 },
+  	  2: { halign: 'right' },
+       },
       })
 
       const bannerY = (doc.lastAutoTable?.finalY || 100) + 8
