@@ -1800,6 +1800,7 @@ export default function Absen() {
       }
 
       const totals = {
+        warning: 0,
         terlambat: 0,
         pulangCepat: 0,
         alfa: 0,
@@ -1808,7 +1809,8 @@ export default function Absen() {
         cuti: 0,
         lupaPagi: 0,
         lupaSore: 0,
-        lapangan: 0,
+        lapanganPagi: 0,
+        lapanganSore: 0,
       }
 
       const bodyRows = []
@@ -1850,6 +1852,7 @@ export default function Absen() {
           coveredDatesSet: coveredDates,
         })
 
+        let warning = 0
         let terlambat = 0
         let pulangCepat = 0
         let alfa = autoAlfaDates.length
@@ -1858,7 +1861,8 @@ export default function Absen() {
         let cuti = 0
         let lupaPagi = 0
         let lupaSore = 0
-        let lapangan = 0
+        let lapanganPagi = 0
+        let lapanganSore = 0
 
         for (const r of monthRows) {
           const tgl = toIsoDateOnly(r.tanggal)
@@ -1891,12 +1895,13 @@ export default function Absen() {
               Boolean(r.is_field_out) ||
               Boolean(r.field_out))
 
-          const isLateOrWarning =
+          const isWarning = !isFieldIn && statusLower === 'warning'
+          const isTerlambat =
             !isFieldIn &&
+            !isWarning &&
             ((r.late_minutes || 0) > 0 ||
               statusLower === 'terlambat' ||
-              statusLower === 'terlambat acc' ||
-              statusLower === 'warning')
+              statusLower === 'terlambat acc')
 
           let jamPulangDetik = null
           if (r.pulang_at) {
@@ -1936,13 +1941,16 @@ export default function Absen() {
           if (isPerjadin) ijinPerjadin += 1
           if (isCuti) cuti += 1
           if (isAlfaRow) alfa += 1
-          if (isLateOrWarning) terlambat += 1
+          if (isWarning) warning += 1
+          if (isTerlambat) terlambat += 1
           if (isEarlyOut) pulangCepat += 1
           if (tidakAbsenPagi) lupaPagi += 1
           if (tidakAbsenSore) lupaSore += 1
-          if (isFieldIn || isFieldOut) lapangan += 1
+          if (isFieldIn) lapanganPagi += 1
+          if (isFieldOut) lapanganSore += 1
         }
 
+        totals.warning += warning
         totals.terlambat += terlambat
         totals.pulangCepat += pulangCepat
         totals.alfa += alfa
@@ -1951,11 +1959,13 @@ export default function Absen() {
         totals.cuti += cuti
         totals.lupaPagi += lupaPagi
         totals.lupaSore += lupaSore
-        totals.lapangan += lapangan
+        totals.lapanganPagi += lapanganPagi
+        totals.lapanganSore += lapanganSore
 
         const fmtCell = (n) => (n > 0 ? String(n) : '')
         bodyRows.push([
           formatNamaBulanOnly(ym),
+          fmtCell(warning),
           fmtCell(terlambat),
           fmtCell(pulangCepat),
           fmtCell(alfa),
@@ -1964,12 +1974,14 @@ export default function Absen() {
           fmtCell(cuti),
           fmtCell(lupaPagi),
           fmtCell(lupaSore),
-          fmtCell(lapangan),
+          fmtCell(lapanganPagi),
+          fmtCell(lapanganSore),
         ])
       }
 
       bodyRows.push([
         'TOTAL YTD',
+        String(totals.warning),
         String(totals.terlambat),
         String(totals.pulangCepat),
         String(totals.alfa),
@@ -1978,7 +1990,8 @@ export default function Absen() {
         String(totals.cuti),
         String(totals.lupaPagi),
         String(totals.lupaSore),
-        String(totals.lapangan),
+        String(totals.lapanganPagi),
+        String(totals.lapanganSore),
       ])
 
       const rangeText =
@@ -2030,6 +2043,7 @@ export default function Absen() {
         head: [
           [
             { content: 'Bulan', rowSpan: 2 },
+            { content: 'Warning*', rowSpan: 2 },
             { content: 'Terlambat*', rowSpan: 2 },
             { content: 'Pulang Cepat', rowSpan: 2 },
             { content: 'Alfa / Tdk Masuk', rowSpan: 2 },
@@ -2037,9 +2051,9 @@ export default function Absen() {
             { content: 'Ijin / Perjadin', rowSpan: 2 },
             { content: 'Cuti', rowSpan: 2 },
             { content: 'Lupa Absen', colSpan: 2 },
-            { content: 'Lapangan', rowSpan: 2 },
+            { content: 'Lapangan', colSpan: 2 },
           ],
-          ['Pagi', 'Sore'],
+          ['Pagi', 'Sore', 'Pagi', 'Sore'],
         ],
         body: bodyRows,
         columnStyles: {
@@ -2057,7 +2071,7 @@ export default function Absen() {
       doc.setFontSize(7.5)
       doc.setTextColor(100, 116, 139)
       doc.text(
-        '*Catatan: Seluruh frekuensi kejadian digabung (ACC / Tolak / Pending). Terlambat sudah termasuk Warning.',
+        '*Catatan: Seluruh frekuensi kejadian digabung (ACC / Tolak / Pending). Warning dipisah dari Terlambat.',
         14,
         finalY
       )
@@ -3176,9 +3190,7 @@ export default function Absen() {
               Jarak ke {branchDistanceInfo.branchName}: {branchDistanceInfo.meters} m
               (radius {branchDistanceInfo.radius} m) —{' '}
               <strong style={{ color: insideBranchRadius ? '#d97706' : '#0f766e' }}>
-                {insideBranchRadius
-                  ? 'Dalam radius (tombol lapangan dikunci)'
-                  : 'Luar radius'}
+                {insideBranchRadius ? 'Dalam radius' : 'Luar radius'}
               </strong>
             </div>
           )}
@@ -3492,3 +3504,5 @@ export default function Absen() {
     </div>
   )
 }
+
+
