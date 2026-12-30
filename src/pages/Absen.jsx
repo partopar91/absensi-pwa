@@ -45,14 +45,10 @@ function savePdfMobileSafe(doc, filename) {
     return 'saved'
   }
 
+  const blob = doc.output('blob')
+  const url = URL.createObjectURL(blob)
+
   try {
-    const blob = doc.output('blob')
-    const url = URL.createObjectURL(blob)
-
-    const ua = String(navigator?.userAgent || '')
-    const isStandaloneOrWebView =
-      /\bwv\b|FBAN|FBAV|Instagram|Line\/|GSA\/|MicroMessenger/i.test(ua)
-
     const a = document.createElement('a')
     a.href = url
     a.download = filename
@@ -62,15 +58,10 @@ function savePdfMobileSafe(doc, filename) {
     a.click()
     a.remove()
 
-    if (isStandaloneOrWebView) {
-      const opened = window.open(url, '_blank', 'noopener,noreferrer')
-      setTimeout(() => URL.revokeObjectURL(url), 30000)
-      return opened ? 'opened' : 'download'
-    }
-
-    setTimeout(() => URL.revokeObjectURL(url), 30000)
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
     return 'download'
   } catch {
+    URL.revokeObjectURL(url)
     doc.save(filename)
     return 'saved'
   }
@@ -1325,8 +1316,8 @@ export default function Absen() {
 
       const safeName = String(emp.nama || 'pegawai').trim().replace(/[^a-zA-Z0-9_-]+/g, '_')
       const filename = `Slip_Gaji_${safeName}_${selectedSlipMonth}.pdf`
-      const mode = savePdfMobileSafe(doc, filename)
-      notifyStatus(mode === 'opened' ? `PDF Slip Gaji dibuka: ${filename}` : `PDF Slip Gaji diunduh: ${filename}`)
+      savePdfMobileSafe(doc, filename)
+      notifyStatus(`PDF Slip Gaji diunduh: ${filename}`)
     } catch (err) {
       notifyError(err?.message || 'Gagal membuat PDF slip gaji.')
     } finally {
@@ -1400,8 +1391,8 @@ export default function Absen() {
 
       const safeName = String(emp.nama || 'pegawai').trim().replace(/[^a-zA-Z0-9_-]+/g, '_')
       const filename = `Slip_THR_${safeName}_${tahunThr}.pdf`
-      const mode = savePdfMobileSafe(doc, filename)
-      notifyStatus(mode === 'opened' ? `PDF Slip THR dibuka: ${filename}` : `PDF Slip THR diunduh: ${filename}`)
+      savePdfMobileSafe(doc, filename)
+      notifyStatus(`PDF Slip THR diunduh: ${filename}`)
     } catch (err) {
       notifyError(err?.message || 'Gagal membuat PDF slip THR.')
     } finally {
@@ -1569,8 +1560,8 @@ export default function Absen() {
 
       const safeName = String(emp.nama || 'pegawai').trim().replace(/[^a-zA-Z0-9_-]+/g, '_')
       const filename = `Rekap_YTD_${safeName}_${selectedMonth}.pdf`
-      const mode = savePdfMobileSafe(doc, filename)
-      notifyStatus(mode === 'opened' ? `PDF Rekap Bulanan dibuka: ${filename}` : `PDF Rekap Bulanan diunduh: ${filename}`)
+      savePdfMobileSafe(doc, filename)
+      notifyStatus(`PDF Rekap Bulanan diunduh: ${filename}`)
     } catch (err) {
       notifyError(err?.message || 'Gagal membuat PDF rekap bulanan (YTD).')
     } finally {
@@ -1818,8 +1809,8 @@ export default function Absen() {
 
       const safeName = String(emp.nama || 'pegawai').trim().replace(/[^a-zA-Z0-9_-]+/g, '_')
       const filename = `Rekap_Harian_${safeName}_${selectedMonth}.pdf`
-      const mode = savePdfMobileSafe(doc, filename)
-      notifyStatus(mode === 'opened' ? `PDF Rekap Absensi dibuka: ${filename}` : `PDF Rekap Absensi diunduh: ${filename}`)
+      savePdfMobileSafe(doc, filename)
+      notifyStatus(`PDF Rekap Absensi diunduh: ${filename}`)
     } catch (err) {
       notifyError(err?.message || 'Gagal membuat PDF rekap harian.')
     } finally {
