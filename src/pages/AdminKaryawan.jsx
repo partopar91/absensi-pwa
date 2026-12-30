@@ -311,6 +311,14 @@ function addDaysIso(isoDate, days) {
   return dt.toISOString().slice(0, 10)
 }
 
+function formatLocalPhone08(raw) {
+  const digits = String(raw || '').replace(/\D+/g, '')
+  if (!digits) return ''
+  if (digits.startsWith('62')) return `0${digits.slice(2)}`
+  if (digits.startsWith('8')) return `0${digits}`
+  return digits
+}
+
 function normalizeWaPhone(raw) {
   const digits = String(raw || '').replace(/\D+/g, '')
   if (!digits) return ''
@@ -507,7 +515,7 @@ export default function AdminKaryawan() {
   }
 
   function saveWaPhoneLocal(empId, email, phone) {
-    const cleaned = normalizeWaPhone(phone)
+    const cleaned = formatLocalPhone08(phone)
     setWaPhones((prev) => {
       const next = { ...prev }
       if (empId) next[`id:${empId}`] = cleaned
@@ -534,6 +542,7 @@ export default function AdminKaryawan() {
       storedPhones[`id:${item.id}`] ||
       (existingEmail ? storedPhones[`email:${existingEmail}`] : '') ||
       ''
+    const resolvedPhone = formatLocalPhone08(item.wa_phone || savedPhone)
 
     setLockedAuthUserId(existingUid)
     setLockedEmail(existingEmail)
@@ -543,7 +552,7 @@ export default function AdminKaryawan() {
       id: item.id,
       auth_user_id: existingUid,
       email: existingEmail,
-      wa_phone: savedPhone,
+      wa_phone: resolvedPhone,
       nip: item.nip ?? '',
       nama: item.nama ?? '',
       jabatan: item.jabatan ?? '',
@@ -604,7 +613,7 @@ export default function AdminKaryawan() {
       ] = await Promise.all([
         sb
           .from('employees')
-          .select('id, auth_user_id, email, nip, nama, jabatan, no_rekening, sisa_cuti, role, active')
+          .select('id, auth_user_id, email, wa_phone, nip, nama, jabatan, no_rekening, sisa_cuti, role, active')
           .order('nama'),
         sb.from('branches').select('id, nama').order('nama'),
         sb.from('employee_branches').select('employee_id, branch_id'),
@@ -830,12 +839,13 @@ export default function AdminKaryawan() {
   }
 
   function handleSendWaCredentials() {
-    const cleanPhone = normalizeWaPhone(identity.wa_phone || waPhones[`id:${identity.id}`] || '')
+    const localPhone = formatLocalPhone08(identity.wa_phone || waPhones[`id:${identity.id}`] || '')
+    const cleanPhone = normalizeWaPhone(localPhone)
     if (!cleanPhone) {
       setBoxFeedback('identity', 'error', 'Isi No. WA (contoh: 081234567890) dulu sebelum kirim WA.')
       return
     }
-    saveWaPhoneLocal(identity.id, identity.email, cleanPhone)
+    saveWaPhoneLocal(identity.id, identity.email, localPhone)
     const text = buildCredentialWaMessage()
     const url = `https://wa.me/${cleanPhone}?text=${encodeURIComponent(text)}`
     window.open(url, '_blank', 'noopener,noreferrer')
@@ -843,7 +853,7 @@ export default function AdminKaryawan() {
     setBoxFeedback(
       'identity',
       'success',
-      `WA kredensial disiapkan untuk ${cleanPhone}. Mulai absen H+1 (${h1Wib}).`
+      `WA kredensial disiapkan untuk ${localPhone}.`
     )
   }
 
@@ -1179,9 +1189,11 @@ export default function AdminKaryawan() {
       const resolvedEmail = isEmailLocked
         ? lockedEmail
         : String(identity.email || '').trim().toLowerCase() || null
+      const formattedWaPhone = formatLocalPhone08(identity.wa_phone) || null
 
       const empPayload = {
         email: resolvedEmail,
+        wa_phone: formattedWaPhone,
         nip: String(identity.nip || '').trim() || null,
         nama: String(identity.nama || '').trim(),
         jabatan: String(identity.jabatan || '').trim() || null,
@@ -1222,7 +1234,7 @@ export default function AdminKaryawan() {
         if (brErr) throw brErr
       }
 
-      saveWaPhoneLocal(empId, resolvedEmail, identity.wa_phone)
+      saveWaPhoneLocal(empId, resolvedEmail, formattedWaPhone || '')
       if (empPayload.active) {
         recordActivationLog(empId, resolvedEmail)
       }
@@ -1230,11 +1242,7 @@ export default function AdminKaryawan() {
       setIsNewMode(false)
       setSelectedId(empId)
       await loadAll(empId)
-      setBoxFeedback(
-        'identity',
-        'success',
-        `Identitas & cabang tersimpan. Mulai absen H+1 (${h1Wib}).`
-      )
+      setBoxFeedback('identity', 'success', 'Identitas & cabang tersimpan.')
     } catch (err) {
       setBoxFeedback('identity', 'error', err?.message || 'Gagal menyimpan identitas.')
     } finally {
@@ -1758,13 +1766,13 @@ export default function AdminKaryawan() {
               </select>
             </label>
             <label style={fieldLabelStyle}>
-              <span>No. WA Karyawan (lokal, untuk kirim kredensial)</span>
+              <span>No. WA Karyawan (WA kredensial)</span>
               <input
                 type="text"
-                placeholder="081234567890 atau 6281234567890"
+                placeholder="081234567890"
                 value={identity.wa_phone}
                 onChange={(e) => {
-                  const nextPhone = e.target.value
+                  const nextPhone = formatLocalPhone08(e.target.value)
                   setIdentity((prev) => ({ ...prev, wa_phone: nextPhone }))
                 }}
                 onBlur={() => saveWaPhoneLocal(identity.id, identity.email, identity.wa_phone)}
