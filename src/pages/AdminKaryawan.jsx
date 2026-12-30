@@ -27,7 +27,10 @@ const EMPTY_SALARY = {
   tunjangan_jabatan: 0,
   tunjangan_hadir: 0,
   makan_transport: 0,
+  insentif_kinerja: 0,
+  thr: 0,
   pph_21: 0,
+  pph_21_thr: 0,
 }
 
 const EMPTY_BPJS_KES = {
@@ -445,7 +448,10 @@ export default function AdminKaryawan() {
       tunjangan_jabatan: parseNum(item.salary?.tunjangan_jabatan, 0),
       tunjangan_hadir: parseNum(item.salary?.tunjangan_hadir, 0),
       makan_transport: parseNum(item.salary?.makan_transport, 0),
+      insentif_kinerja: parseNum(item.salary?.insentif_kinerja, 0),
+      thr: parseNum(item.salary?.thr, 0),
       pph_21: parseNum(item.salary?.pph_21, 0),
+      pph_21_thr: parseNum(item.salary?.pph_21_thr, 0),
     })
 
     setBpjsKes({
@@ -650,9 +656,17 @@ export default function AdminKaryawan() {
               parseCsvNumOrNull(rawHadir) ?? parseNum(cur.tunjangan_hadir, 0),
             makan_transport:
               parseCsvNumOrNull(rawMakan) ?? parseNum(cur.makan_transport, 0),
+            insentif_kinerja:
+              parseCsvNumOrNull(pickField(r, ['insentif_kinerja', 'insentif'])) ??
+              parseNum(cur.insentif_kinerja, 0),
+            thr: parseCsvNumOrNull(pickField(r, ['thr'])) ?? parseNum(cur.thr, 0),
             pph_21: parseCsvNumOrNull(pickField(r, ['pph_21', 'pph21'])) ?? parseNum(cur.pph_21, 0),
+            pph_21_thr:
+              parseCsvNumOrNull(pickField(r, ['pph_21_thr', 'pph21_thr'])) ??
+              parseNum(cur.pph_21_thr, 0),
             updated_at: new Date().toISOString(),
           }
+
           const { error } = await sb
             .from('employee_salaries')
             .upsert(payload, { onConflict: 'employee_id' })
@@ -1030,7 +1044,10 @@ export default function AdminKaryawan() {
           tunjangan_jabatan: parseNum(salary.tunjangan_jabatan, 0),
           tunjangan_hadir: parseNum(salary.tunjangan_hadir, 0),
           makan_transport: parseNum(salary.makan_transport, 0),
+          insentif_kinerja: parseNum(salary.insentif_kinerja, 0),
+          thr: parseNum(salary.thr, 0),
           pph_21: parseNum(salary.pph_21, 0),
+          pph_21_thr: parseNum(salary.pph_21_thr, 0),
           updated_at: new Date().toISOString(),
         },
         { onConflict: 'employee_id' }
