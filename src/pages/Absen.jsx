@@ -704,6 +704,16 @@ export default function Absen() {
   const [submitting, setSubmitting] = useState(false)
   const [activeKind, setActiveKind] = useState('')
 
+  const isSimulationNip = String(emp?.nip ?? '').trim() === '0'
+  const activeSimEnabled = isSimulationNip && simEnabled
+
+  useEffect(() => {
+    if (!isSimulationNip) {
+      setSimEnabled(false)
+      setSimDateTime('')
+    }
+  }, [isSimulationNip])
+
   function notifyError(msg) {
     setStatusMsg('')
     setErrorMsg(msg)
@@ -791,8 +801,8 @@ export default function Absen() {
   }, [gpsCoords, selectedBranch])
 
   const effectiveDate = useMemo(
-    () => resolveEffectiveDateParts(simEnabled, simDateTime),
-    [simEnabled, simDateTime]
+    () => resolveEffectiveDateParts(activeSimEnabled, simDateTime),
+    [activeSimEnabled, simDateTime]
   )
 
   const holidayMapActive = useMemo(
@@ -966,7 +976,7 @@ export default function Absen() {
         isField,
         coords: isField && gpsCoords ? gpsCoords : undefined,
         address: isField ? resolvedAddress : undefined,
-        simDateTime: simEnabled && simDateTime ? simDateTime : undefined,
+        simDateTime: activeSimEnabled && simDateTime ? simDateTime : undefined,
       })
 
       if (isField) {
@@ -1892,18 +1902,20 @@ export default function Absen() {
           </select>
         </div>
 
-        <div style={{ marginBottom: 10, padding: 8, border: '1px dashed #999', borderRadius: 6 }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-            <input type="checkbox" checked={simEnabled} onChange={(e) => setSimEnabled(e.target.checked)} />
-            <span>Mode Simulasi Tanggal &amp; Jam (Uji Coba)</span>
-          </label>
-          {simEnabled && (
-            <div style={{ marginTop: 8 }}>
-              <label>Tanggal &amp; Jam Simulasi</label>
-              <input type="datetime-local" value={simDateTime} onChange={(e) => setSimDateTime(e.target.value)} style={fieldStyle} />
-            </div>
-          )}
-        </div>
+        {isSimulationNip && (
+          <div style={{ marginBottom: 10, padding: 8, border: '1px dashed #999', borderRadius: 6 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <input type="checkbox" checked={simEnabled} onChange={(e) => setSimEnabled(e.target.checked)} />
+              <span>Mode Simulasi Tanggal &amp; Jam (Uji Coba)</span>
+            </label>
+            {simEnabled && (
+              <div style={{ marginTop: 8 }}>
+                <label>Tanggal &amp; Jam Simulasi</label>
+                <input type="datetime-local" value={simDateTime} onChange={(e) => setSimDateTime(e.target.value)} style={fieldStyle} />
+              </div>
+            )}
+          </div>
+        )}
 
         <video ref={videoRef} autoPlay playsInline muted style={{ width: '100%', maxHeight: 260, objectFit: 'cover', borderRadius: 6, background: '#000' }} />
 
