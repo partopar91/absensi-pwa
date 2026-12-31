@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { sb } from './supabase'
 import Login from './pages/Login'
+import ResetPassword from './pages/ResetPassword'
 import Absen from './pages/Absen'
 import AdminRekap from './pages/AdminRekap'
 import AdminKaryawan from './pages/AdminKaryawan'
@@ -49,6 +50,7 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/login" element={<Login />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route
           path="/absen"
           element={
