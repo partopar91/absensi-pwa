@@ -45,6 +45,38 @@ export default function GantiPasswordCard({ onSuccess }) {
     boxSizing: 'border-box',
   }
 
+  const [pressed, setPressed] = useState(false)
+
+  // Tombol aktif hanya jika kedua kolom valid
+  const off =
+    saving ||
+    newPassword.trim().length < 6 ||
+    newPassword.trim() !== confirmPassword.trim()
+  const down = pressed && !off
+
+  const buttonStyle = {
+    minWidth: 170,
+    padding: '9px 18px',
+    borderRadius: 10,
+    fontWeight: 700,
+    fontSize: 13,
+    border: `1px solid ${off ? (isDark ? '#334155' : '#CBD5E1') : isDark ? '#60A5FA' : '#2563EB'}`,
+    background: off
+      ? isDark ? '#1E293B' : '#E2E8F0'
+      : isDark
+        ? 'linear-gradient(180deg, #2563EB, #1E3A8A)'
+        : 'linear-gradient(180deg, #DBEAFE, #93C5FD)',
+    color: off ? (isDark ? '#64748B' : '#94A3B8') : isDark ? '#F8FAFC' : '#0F172A',
+    cursor: off ? 'not-allowed' : 'pointer',
+    boxShadow: off
+      ? 'none'
+      : down
+        ? 'inset 0 2px 5px rgba(30, 58, 138, 0.35)'
+        : `0 4px 0 ${isDark ? '#172554' : '#1D4ED8'}, 0 6px 12px rgba(37, 99, 235, 0.2)`,
+    transform: down ? 'translateY(3px)' : 'none',
+    transition: 'transform 0.08s, box-shadow 0.08s',
+  }
+
   async function handleSubmit(e) {
     e.preventDefault()
     setFeedback(null)
@@ -165,19 +197,12 @@ export default function GantiPasswordCard({ onSuccess }) {
       >
         <button
           type="submit"
-          disabled={saving}
-          style={{
-            minWidth: 170,
-            padding: '8px 18px',
-            borderRadius: 8,
-            border: '1px solid #0369A1',
-            backgroundColor: '#0284C7',
-            color: '#FFFFFF',
-            fontWeight: 700,
-            fontSize: 13,
-            cursor: saving ? 'not-allowed' : 'pointer',
-            opacity: saving ? 0.65 : 1,
-          }}
+          disabled={off}
+          style={buttonStyle}
+          onPointerDown={() => setPressed(true)}
+          onPointerUp={() => setPressed(false)}
+          onPointerLeave={() => setPressed(false)}
+          onPointerCancel={() => setPressed(false)}
         >
           {saving ? 'Menyimpan...' : 'Simpan Password'}
         </button>
