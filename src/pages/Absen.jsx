@@ -1,102 +1,112 @@
-// --- IMPORTS & KONFIGURASI AWAL ---
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { get, set } from 'idb-keyval'
-import jsPDF from 'jspdf'
+import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { sb } from '../supabase'
 import { kirimAbsen } from '../utils/absenClient'
+import { get, set } from 'idb-keyval'
 import GantiPasswordCard from '../components/GantiPasswordCard'
 
-const ACTIVATION_STORAGE_KEY = 'bpr_emp_activation_v1'
-
-// --- STYLE FORM & TEMA WARNA PDF ---
-const fieldStyle = {
-  width: '100%',
-  padding: 8,
-  marginTop: 4,
-  boxSizing: 'border-box',
-}
+const ALFA_PENALTY_RP = 35000
 
 const PDF_MARKER_THEME = {
-  saturday: { fill: [241, 245, 249], text: [51, 65, 85] },
-  sunday: { fill: [238, 242, 255], text: [55, 48, 163] },
-  joint_leave: { fill: [255, 251, 235], text: [146, 64, 14] },
-  holiday: { fill: [254, 242, 242], text: [153, 27, 27] },
+  saturday: { fill: [226, 232, 240], text: [51, 65, 85] },
+  sunday: { fill: [254, 226, 226], text: [153, 27, 27] },
+  holiday: { fill: [254, 243, 199], text: [146, 64, 14] },
+  joint_leave: { fill: [224, 242, 254], text: [7, 89, 133] },
 }
 
 const PDF_STATUS_THEME = {
-  warning: { fill: [254, 249, 195], text: [133, 77, 14] },
+  warning: { fill: [254, 243, 199], text: [146, 64, 14] },
   late: { fill: [254, 226, 226], text: [153, 27, 27] },
-  alfa: { fill: [252, 231, 243], text: [131, 24, 67] },
-  forgot: { fill: [237, 233, 254], text: [91, 33, 182] },
-  early: { fill: [224, 242, 254], text: [7, 89, 133] },
-  missing: { fill: [255, 237, 213], text: [154, 52, 18] },
+  alfa: { fill: [254, 202, 202], text: [127, 29, 29] },
+  forgot: { fill: [255, 237, 213], text: [154, 52, 18] },
+  early: { fill: [254, 249, 195], text: [133, 77, 14] },
+  missing: { fill: [241, 245, 249], text: [71, 85, 105] },
   field: { fill: [204, 251, 241], text: [15, 118, 110] },
   acc: { fill: [220, 252, 231], text: [22, 101, 52] },
 }
 
-const ALFA_PENALTY_RP = 50000
+const fieldStyle = { width: '100%', padding: 8, boxSizing: 'border-box' }
 
-// --- HELPER DOWNLOAD PDF AMAN UNTUK HP / WEBVIEW ---
-function savePdfMobileSafe(doc, filename) {
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
-    doc.save(filename)
-    return 'saved'
+function parseNipNumber(nip) {
+  const clean = String(nip ?? '').trim()
+  if (!/^\d+$/.test(clean)) return null
+  return Number(clean)
+}
+
+function getNipPolicy(nip) {
+  const n = parseNipNumber(nip)
+  if (n === 0) {
+    return {
+      group: 'sim',
+      showSimUi: true,
+      exemptAttendance: true,
+      exemptPenalty: true,
+      includeInSumAvg: false,
+      standbyAutoPresent: false,
+      includeInDivisor: false,
+    }
   }
-
-  const blob = doc.output('blob')
-  const url = URL.createObjectURL(blob)
-
-  try {
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename
-    a.rel = 'noopener'
-    a.style.display = 'none'
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-
-    setTimeout(() => URL.revokeObjectURL(url), 60000)
-    return 'download'
-  } catch {
-    URL.revokeObjectURL(url)
-    doc.save(filename)
-    return 'saved'
+  if (n !== null && n >= 1 && n <= 6) {
+    return {
+      group: 'board',
+      showSimUi: false,
+      exemptAttendance: true,
+      exemptPenalty: true,
+      includeInSumAvg: false,
+      standbyAutoPresent: false,
+      includeInDivisor: false,
+    }
+  }
+  if (n !== null && n >= 7 && n <= 10) {
+    return {
+      group: 'standby',
+      showSimUi: false,
+      exemptAttendance: true,
+      exemptPenalty: true,
+      includeInSumAvg: true,
+      standbyAutoPresent: true,
+      includeInDivisor: true,
+    }
+  }
+  return {
+    group: 'regular',
+    showSimUi: false,
+    exemptAttendance: false,
+    exemptPenalty: false,
+    includeInSumAvg: true,
+    standbyAutoPresent: false,
+    includeInDivisor: true,
   }
 }
 
-// --- HELPER STYLE KARTU & TOMBOL BEVEL ---
-function cardSurfaceStyle({
-  isDark,
-  lightBorder,
-  lightBg,
-  darkBorder,
-  darkBg,
-}) {
+function cardSurfaceStyle({ isDark, lightBorder, lightBg, darkBorder, darkBg }) {
   return {
     marginTop: 18,
-    padding: 12,
-    borderRadius: 10,
-    border: `1px solid ${isDark ? darkBorder : lightBorder}`,
+    padding: 14,
+    borderRadius: 12,
+    border: isDark ? `1px solid ${darkBorder}` : `1px solid ${lightBorder}`,
     background: isDark ? darkBg : lightBg,
+    boxShadow: isDark
+      ? '0 10px 24px -12px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08)'
+      : '0 10px 24px -14px rgba(15, 23, 42, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
   }
 }
 
 function sectionHeadingStyle(isDark) {
   return {
-    marginTop: 0,
-    marginBottom: 8,
-    lineHeight: 1.2,
+    margin: '0 0 10px',
+    fontSize: 15,
     fontWeight: 700,
-    color: isDark ? '#f8fafc' : '#0f172a',
+    letterSpacing: 0.2,
+    color: isDark ? '#f1f5f9' : '#0f172a',
   }
 }
 
 function bevelButtonStyle({
   isDark,
-  disabled = false,
+  disabled,
   lightTop,
   lightBottom,
   lightBorder,
@@ -106,211 +116,288 @@ function bevelButtonStyle({
   darkBottom,
   darkBorder,
   darkLip,
-  darkText = '#f8fafc',
-  lightText = '#0f172a',
   minHeight,
-  padding = '8px 14px',
-  fontSize = 13.5,
-  fontWeight = 700,
-  borderRadius = 10,
+  padding,
+  fontSize,
   whiteSpace = 'nowrap',
 }) {
   const restShadow = disabled
-    ? 'inset 0 1px 2px rgba(0, 0, 0, 0.08)'
+    ? 'none'
     : isDark
-      ? `inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 3px 0 ${darkLip}, 0 6px 12px rgba(0, 0, 0, 0.35)`
-      : `inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 3px 0 ${lightLip}, 0 6px 12px ${lightGlow}`
+      ? `0 4px 0 ${darkLip}, 0 8px 16px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22)`
+      : `0 4px 0 ${lightLip}, 0 8px 16px ${lightGlow}, inset 0 1px 0 rgba(255, 255, 255, 0.85)`
 
   return {
+    restShadow,
     style: {
-      display: 'inline-flex',
+      display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 8,
-      ...(minHeight ? { minHeight } : {}),
+      minHeight,
       padding,
-      borderRadius,
+      fontSize,
+      fontWeight: 700,
+      lineHeight: 1.2,
+      whiteSpace,
+      borderRadius: 10,
       border: disabled
-        ? '1px solid #cbd5e1'
-        : `1px solid ${isDark ? darkBorder : lightBorder}`,
+        ? isDark
+          ? '1px solid #334155'
+          : '1px solid #cbd5e1'
+        : isDark
+          ? `1px solid ${darkBorder}`
+          : `1px solid ${lightBorder}`,
       background: disabled
         ? isDark
-          ? '#1f2937'
-          : '#f1f5f9'
+          ? '#1e293b'
+          : '#e2e8f0'
         : isDark
           ? `linear-gradient(180deg, ${darkTop} 0%, ${darkBottom} 100%)`
           : `linear-gradient(180deg, ${lightTop} 0%, ${lightBottom} 100%)`,
-      color: disabled ? '#9ca3af' : isDark ? darkText : lightText,
-      fontSize,
-      fontWeight,
-      lineHeight: 1.2,
-      whiteSpace,
-      cursor: disabled ? 'not-allowed' : 'pointer',
-      opacity: disabled ? 0.7 : 1,
+      color: disabled ? (isDark ? '#64748b' : '#94a3b8') : isDark ? '#f8fafc' : '#0f172a',
       boxShadow: restShadow,
-      transition: 'transform 90ms ease, box-shadow 90ms ease',
+      transform: 'translateY(0)',
+      transition: 'transform 110ms ease, box-shadow 110ms ease, filter 140ms ease',
+      cursor: disabled ? 'not-allowed' : 'pointer',
+      opacity: disabled ? 0.72 : 1,
     },
-    restShadow,
   }
 }
 
 function bindBevelHandlers(disabled, restShadow, activeShadow) {
+  if (disabled) return {}
   return {
-    onPointerDown: (e) => {
-      if (disabled) return
-      e.currentTarget.style.transform = 'translateY(2px)'
+    onMouseDown: (e) => {
+      e.currentTarget.style.transform = 'translateY(3px)'
       e.currentTarget.style.boxShadow = activeShadow
     },
-    onPointerUp: (e) => {
+    onMouseUp: (e) => {
       e.currentTarget.style.transform = 'translateY(0)'
       e.currentTarget.style.boxShadow = restShadow
     },
-    onPointerLeave: (e) => {
+    onMouseLeave: (e) => {
+      e.currentTarget.style.transform = 'translateY(0)'
+      e.currentTarget.style.boxShadow = restShadow
+    },
+    onTouchStart: (e) => {
+      e.currentTarget.style.transform = 'translateY(3px)'
+      e.currentTarget.style.boxShadow = activeShadow
+    },
+    onTouchEnd: (e) => {
+      e.currentTarget.style.transform = 'translateY(0)'
+      e.currentTarget.style.boxShadow = restShadow
+    },
+    onTouchCancel: (e) => {
       e.currentTarget.style.transform = 'translateY(0)'
       e.currentTarget.style.boxShadow = restShadow
     },
   }
 }
 
-// --- HELPER TANGGAL, WAKTU, AUTO-ALFA & TERBILANG ---
+function savePdfMobileSafe(doc, filename) {
+  try {
+    const blob = doc.output('blob')
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    link.rel = 'noopener'
+    link.style.display = 'none'
+    document.body.appendChild(link)
+    link.click()
+    setTimeout(() => {
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+    }, 4000)
+  } catch (_) {
+    doc.save(filename)
+  }
+}
+
 function toIsoDateOnly(val) {
   if (!val) return ''
-  if (val instanceof Date) {
-    if (Number.isNaN(val.getTime())) return ''
-    return val.toISOString().slice(0, 10)
-  }
-  return String(val).split('T')[0].trim()
-}
-
-function toWibIsoDate(date = new Date()) {
+  const s = String(val).trim()
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/)
+  if (m) return m[1]
+  const d = new Date(s)
+  if (Number.isNaN(d.getTime())) return ''
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
-  }).format(date)
+  }).format(d)
 }
 
-function addDaysToIsoDate(isoDate, deltaDays) {
-  const clean = toIsoDateOnly(isoDate)
-  if (!clean) return ''
-  const [y, m, d] = clean.split('-').map(Number)
-  if (!y || !m || !d) return ''
-  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays))
-  return dt.toISOString().slice(0, 10)
+function toWibIsoDate(dateObj = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(dateObj)
 }
+
+const ACTIVATION_STORAGE_KEYS = [
+  'employee_attendance_activation_v1',
+  'attendance_activation_map',
+  'yuka_attendance_activation',
+]
 
 function readActivationMap() {
   if (typeof window === 'undefined') return {}
-  try {
-    const raw = window.localStorage.getItem(ACTIVATION_STORAGE_KEY)
-    if (!raw) return {}
-    const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : {}
-  } catch {
-    return {}
+  for (const key of ACTIVATION_STORAGE_KEYS) {
+    try {
+      const raw = window.localStorage?.getItem(key)
+      if (!raw) continue
+      const parsed = JSON.parse(raw)
+      if (parsed && typeof parsed === 'object') return parsed
+    } catch (_) {
+      // abaikan storage tidak valid
+    }
   }
+  return {}
 }
 
-function resolveStartAttendanceH1(emp, activationMap) {
-  if (!emp || !activationMap) return ''
-  const idKey = emp.id ? `id:${String(emp.id).trim()}` : ''
-  const emailKey = emp.email ? `email:${String(emp.email).trim().toLowerCase()}` : ''
-  const entry = (idKey && activationMap[idKey]) || (emailKey && activationMap[emailKey]) || null
-  if (!entry) return ''
-  if (/^\d{4}-\d{2}-\d{2}$/.test(String(entry.start_attendance_h1 || ''))) {
-    return entry.start_attendance_h1
-  }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(String(entry.activated_date_wib || ''))) {
-    return addDaysToIsoDate(entry.activated_date_wib, 1)
+function resolveStartAttendanceH1(emp, activationMap = {}) {
+  if (!emp || !activationMap || typeof activationMap !== 'object') return ''
+  const candidates = [emp.id, emp.auth_user_id, emp.nip, emp.email].filter(Boolean)
+  for (const k of candidates) {
+    const entry = activationMap[k]
+    if (!entry) continue
+    if (typeof entry === 'string') {
+      const iso = toIsoDateOnly(entry)
+      if (iso) return iso
+    } else if (typeof entry === 'object') {
+      const iso = toIsoDateOnly(
+        entry.start_date || entry.startDate || entry.h1_date || entry.tanggal_mulai || entry.date || ''
+      )
+      if (iso) return iso
+    }
   }
   return ''
 }
 
 function resolveEffectiveDateParts(simEnabled, simDateTime) {
   if (simEnabled && simDateTime) {
-    const clean = String(simDateTime).trim()
-    const isoMatch = clean.match(/^(\d{4}-\d{2}-\d{2})/)
-    if (isoMatch) {
-      const isoDate = isoMatch[1]
-      const [y, m, d] = isoDate.split('-').map(Number)
-      const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
-      return { isoDate, dayOfMonth: d, dayOfWeek }
+    const match = String(simDateTime).match(/^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/)
+    if (match) {
+      const [, year, month, day] = match
+      const isoDate = `${year}-${month}-${day}`
+      const utcDate = new Date(`${isoDate}T00:00:00Z`)
+      return {
+        isoDate,
+        year,
+        month,
+        dayOfMonth: Number(day),
+        dayOfWeek: utcDate.getUTCDay(),
+      }
     }
   }
+
   const now = new Date()
-  const isoDate = toWibIsoDate(now)
-  const [y, m, d] = isoDate.split('-').map(Number)
-  const dayOfWeek = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
-  return { isoDate, dayOfMonth: d, dayOfWeek }
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+  }).formatToParts(now)
+  const map = Object.fromEntries(parts.map((p) => [p.type, p.value]))
+  const isoDate = `${map.year}-${map.month}-${map.day}`
+  const utcDate = new Date(`${isoDate}T00:00:00Z`)
+  return {
+    isoDate,
+    year: map.year,
+    month: map.month,
+    dayOfMonth: Number(map.day),
+    dayOfWeek: utcDate.getUTCDay(),
+  }
 }
 
 function normalizeHolidayRow(row) {
-  const startIso = toIsoDateOnly(row?.start_date ?? row?.tanggal_mulai ?? row?.mulai)
-  const endIso = toIsoDateOnly(
-    row?.end_date ?? row?.tanggal_selesai ?? row?.selesai ?? startIso
+  if (!row || typeof row !== 'object') return null
+  const startIso = toIsoDateOnly(
+    row.start_date || row.tanggal_mulai || row.tanggal || row.date || ''
   )
-  const label = String(
-    row?.label ?? row?.keterangan ?? row?.nama ?? 'Libur Nasional'
-  ).trim()
-  const rawType = String(row?.kind ?? row?.jenis ?? row?.type ?? '')
+  const endIso =
+    toIsoDateOnly(row.end_date || row.tanggal_selesai || row.tanggal || row.date || '') || startIso
+  const rawKind = String(row.kind || row.jenis || row.type || row.kategori || '')
     .trim()
     .toLowerCase()
-  const lowerLabel = label.toLowerCase()
-
   let kind = 'holiday'
-  if (rawType === 'weekend_override') {
-    kind = 'weekend_override'
-  } else if (
-    rawType === 'joint_leave' ||
-    rawType === 'cuti bersama' ||
-    lowerLabel.includes('cuti bersama')
+  if (
+    rawKind.includes('weekend_override') ||
+    rawKind.includes('masuk') ||
+    rawKind.includes('pengganti')
   ) {
+    kind = 'weekend_override'
+  } else if (rawKind.includes('joint') || rawKind.includes('cuti bersama') || rawKind.includes('bersama')) {
     kind = 'joint_leave'
+  } else if (rawKind.includes('thr') || rawKind.includes('lebaran') || rawKind.includes('idul fitri') || rawKind.includes('natal')) {
+    kind = 'thr'
+  }
+  const label = String(row.nama || row.name || row.judul || row.title || row.keterangan || '').trim()
+  return {
+    ...row,
+    startIso,
+    endIso,
+    kind,
+    label,
+  }
+}
+
+function shiftIsoDateDays(isoDate, deltaDays) {
+  const clean = toIsoDateOnly(isoDate)
+  if (!clean) return ''
+  const ms = new Date(`${clean}T00:00:00Z`).getTime() + deltaDays * 86400000
+  if (Number.isNaN(ms)) return ''
+  return new Date(ms).toISOString().slice(0, 10)
+}
+
+function resolveThrWindow(holidays = [], effectiveIsoDate, fallbackYm = '') {
+  const currentIso = toIsoDateOnly(effectiveIsoDate) || toWibIsoDate()
+  const thrRows = (Array.isArray(holidays) ? holidays : [])
+    .map(normalizeHolidayRow)
+    .filter((r) => {
+      if (!r?.startIso) return false
+      if (r.kind === 'thr') return true
+      return /idul\s*fitri|lebaran|thr|natal/i.test(r.label)
+    })
+
+  let activeOrUpcoming = null
+  for (const row of thrRows) {
+    const openDate = shiftIsoDateDays(row.startIso, -20)
+    const closeDate = row.endIso || row.startIso
+    if (!openDate || !closeDate) continue
+    if (currentIso >= openDate && currentIso <= closeDate) {
+      activeOrUpcoming = { ...row, openDate, closeDate, isOpen: true }
+      break
+    }
+    if (!activeOrUpcoming && currentIso < openDate) {
+      activeOrUpcoming = { ...row, openDate, closeDate, isOpen: false }
+    }
   }
 
-  return { ...row, startIso, endIso: endIso || startIso, label, kind }
-}
-
-function isLebaranLabel(label) {
-  const s = String(label || '').toLowerCase().replace(/\s+/g, ' ').trim()
-  if (!s) return false
-  if (s.includes('lebaran')) return true
-  if (/\b(idul|iedul)\s*-?\s*fitri\b/.test(s)) return true
-  if (s.includes('fitri') && (s.includes('idul') || s.includes('iedul'))) return true
-  return false
-}
-
-function resolveThrWindow(holidays = [], effectiveIsoDate, fallbackMonthYm = '') {
-  const normalized = (holidays || [])
-    .map(normalizeHolidayRow)
-    .filter((h) => h.kind === 'holiday' && h.startIso && isLebaranLabel(h.label))
-    .sort((a, b) => a.startIso.localeCompare(b.startIso))
-
-  const activeOrUpcoming = normalized.find(
-    (h) => effectiveIsoDate <= (h.endIso || h.startIso)
-  )
-
   if (!activeOrUpcoming) {
+    const year = (fallbackYm || currentIso).slice(0, 4) || String(new Date().getFullYear())
     return {
       isOpen: false,
-      reason: 'Belum ada jadwal Libur Nasional Lebaran aktif/mendatang.',
-      year: (fallbackMonthYm || effectiveIsoDate).slice(0, 4),
+      reason: `Terkunci (jadwal THR ${year} belum tersedia)`,
+      year,
       holiday: null,
     }
   }
 
-  const openDate = addDaysToIsoDate(activeOrUpcoming.startIso, -20)
-  const closeDate = activeOrUpcoming.endIso || activeOrUpcoming.startIso
-  const isOpen = effectiveIsoDate >= openDate && effectiveIsoDate <= closeDate
   const yearMatch = activeOrUpcoming.label.match(/\b(20\d{2})\b/)
   const year = yearMatch ? yearMatch[1] : activeOrUpcoming.startIso.slice(0, 4)
 
   return {
-    isOpen,
-    reason: isOpen
-      ? `Aktif (H-20 s/d ${formatTanggalSlash(closeDate)}: ${activeOrUpcoming.label})`
-      : `Terkunci (buka H-20: ${formatTanggalSlash(openDate)} s/d ${formatTanggalSlash(closeDate)})`,
+    isOpen: activeOrUpcoming.isOpen,
+    reason: activeOrUpcoming.isOpen
+      ? `Aktif (H-20 s/d ${formatTanggalSlash(activeOrUpcoming.closeDate)}: ${activeOrUpcoming.label})`
+      : `Terkunci (buka H-20: ${formatTanggalSlash(activeOrUpcoming.openDate)} s/d ${formatTanggalSlash(activeOrUpcoming.closeDate)})`,
     year,
     holiday: activeOrUpcoming,
   }
@@ -383,6 +470,7 @@ function buildHolidayMapForPdf(holidays = [], branchId = '') {
   const map = new Map()
   for (const rawRow of holidays) {
     const row = normalizeHolidayRow(rawRow)
+    if (!row) continue
     if (row?.branch_id && branchId && String(row.branch_id) !== String(branchId)) {
       continue
     }
@@ -438,6 +526,9 @@ function collectAutoAlfaDates({
   coveredDatesSet,
   workingDays = [1, 2, 3, 4, 5],
 }) {
+  const nipPolicy = getNipPolicy(emp?.nip)
+  if (nipPolicy.exemptAttendance || nipPolicy.exemptPenalty) return []
+
   const clampedEnd = endDate > todayWibIso ? todayWibIso : endDate
   if (!startDate || !clampedEnd || startDate > clampedEnd) return []
 
@@ -704,7 +795,8 @@ export default function Absen() {
   const [submitting, setSubmitting] = useState(false)
   const [activeKind, setActiveKind] = useState('')
 
-  const isSimulationNip = String(emp?.nip ?? '').trim() === '0'
+  const nipPolicy = useMemo(() => getNipPolicy(emp?.nip), [emp?.nip])
+  const isSimulationNip = nipPolicy.showSimUi
   const activeSimEnabled = isSimulationNip && simEnabled
 
   useEffect(() => {
@@ -979,7 +1071,6 @@ export default function Absen() {
         simDateTime: activeSimEnabled && simDateTime ? simDateTime : undefined,
       })
 
-      // --- TAHAP 1: Unpack payload & deteksi masuk (kind === 'in') ---
       const payload = res?.data && typeof res.data === 'object' ? res.data : res || {}
       const att =
         payload?.attendance && typeof payload.attendance === 'object'
@@ -1014,7 +1105,6 @@ export default function Absen() {
         const forgotPrevOut = Boolean(att?.forgot_prev_out ?? payload?.forgot_prev_out)
         notifyStatus(forgotPrevOut ? `${baseMsg}\nLupa absen kemarin.` : baseMsg)
       } else {
-        // --- TAHAP 2: Deteksi absen pulang (kind === 'out') ---
         const earlyStatusRaw = String(
           att?.early_out_status ?? payload?.early_out_status ?? ''
         )
@@ -1086,129 +1176,163 @@ export default function Absen() {
     if (!isSlipGajiWindowOpen) return notifyError('Slip Gaji hanya dibuka mulai tanggal 20–31.')
     if (!selectedSlipMonth) return notifyError('Pilih bulan slip gaji terlebih dahulu.')
 
+    const prevMonthYm = getPreviousMonthYm(selectedSlipMonth)
+    if (!prevMonthYm) return notifyError('Periode bulan slip gaji tidak valid.')
+
+    const policy = getNipPolicy(emp?.nip)
+
     setDownloadingSlipPdf(true)
     try {
       const idCandidates = Array.from(new Set([emp.id, emp.auth_user_id].filter(Boolean)))
-      const prevMonthYm = getPreviousMonthYm(selectedSlipMonth)
       const [pYear, pMonth] = prevMonthYm.split('-')
       const pLastDay = new Date(Number(pYear), Number(pMonth), 0).getDate()
       const prevStartDate = `${prevMonthYm}-01`
       const prevEndDate = `${prevMonthYm}-${String(pLastDay).padStart(2, '0')}`
 
       const [
-        { data: attData, error: attErr },
-        { data: lvData, error: lvErr },
-        { data: lvReqData },
-        { data: setData },
-        { data: outScheduleData },
-        { data: holidayData },
         { data: salaryData, error: salaryErr },
         { data: loanData, error: loanErr },
         { data: bpjsKes, error: bpjsKesErr },
         { data: bpjsTk, error: bpjsTkErr },
       ] = await Promise.all([
-        sb.from('attendance').select('*').in('employee_id', idCandidates).gte('tanggal', prevStartDate).lte('tanggal', prevEndDate).order('tanggal', { ascending: true }),
-        sb.from('leaves').select('*').in('employee_id', idCandidates),
-        sb.from('leave_requests').select('*').in('employee_id', idCandidates),
-        sb.from('settings').select('out_from').maybeSingle(),
-        sb.from('out_schedules').select('start_date, end_date, out_from').order('start_date', { ascending: true }),
-        sb.from('holidays').select('*').order('start_date', { ascending: true }),
-        sb.from('employee_salaries').select('gaji_pokok, tunjangan_jabatan, tunjangan_hadir, makan_transport, insentif_kinerja, pph_21').eq('employee_id', emp.id).maybeSingle(),
-        sb.from('employee_loans').select('saldo_pinjaman, angsuran, status, updated_at').eq('employee_id', emp.id).eq('status', 'aktif').order('updated_at', { ascending: false }).limit(1).maybeSingle(),
+        sb
+          .from('employee_salaries')
+          .select('gaji_pokok, tunjangan_jabatan, tunjangan_hadir, makan_transport, insentif_kinerja, pph_21')
+          .eq('employee_id', emp.id)
+          .maybeSingle(),
+        sb
+          .from('employee_loans')
+          .select('saldo_pinjaman, angsuran, status, updated_at')
+          .eq('employee_id', emp.id)
+          .eq('status', 'aktif')
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
         sb.from('employee_bpjs_kesehatan').select('no_bpjs_kesehatan, premi').eq('employee_id', emp.id).maybeSingle(),
-        sb.from('employee_bpjs_tk').select('no_bpjs_tk, bpjs_jkk, bpjs_kematian, subsidi_bpjs_tk, potongan_bpjs_tk, subsidi_bpjs_pensiun, potongan_bpjs_pensiun').eq('employee_id', emp.id).maybeSingle(),
+        sb
+          .from('employee_bpjs_tk')
+          .select('no_bpjs_tk, bpjs_jkk, bpjs_kematian, subsidi_bpjs_tk, potongan_bpjs_tk, subsidi_bpjs_pensiun, potongan_bpjs_pensiun')
+          .eq('employee_id', emp.id)
+          .maybeSingle(),
       ])
 
-      if (attErr || lvErr) return notifyError(attErr?.message || lvErr?.message || 'Gagal mengambil data potongan absensi.')
       if (salaryErr || loanErr || bpjsKesErr || bpjsTkErr) {
-        return notifyError(salaryErr?.message || loanErr?.message || bpjsKesErr?.message || bpjsTkErr?.message || 'Gagal membaca data gaji / pinjaman / BPJS.')
-      }
-
-      const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
-      const leaves = [...(lvData || []), ...(lvReqData || [])]
-      const leaveByDate = new Map()
-      for (const l of leaves) {
-        const cat = getLeaveEntryCategory(l)
-        const accState = getLeaveApprovalState(l)
-        for (const dt of getLeaveEntryDates(l)) {
-          if (!leaveByDate.has(dt)) leaveByDate.set(dt, { ...l, _date: dt, _kategori: cat, _accState: accState })
-        }
-      }
-
-      const existingSlipDates = new Set((attData || []).map((r) => toIsoDateOnly(r.tanggal)))
-      const slipRows = [...(attData || [])]
-      for (const [dt, lvEntry] of leaveByDate.entries()) {
-        if (dt >= prevStartDate && dt <= prevEndDate && !existingSlipDates.has(dt)) {
-          existingSlipDates.add(dt)
-          slipRows.push({
-            id: `leave-slip-${dt}`, tanggal: dt, masuk_at: null, pulang_at: null, late_minutes: 0,
-            status: '', approval_status: '', early_out_status: '', early_out_approval: '',
-            no_in_status: '', no_in_approval: '', no_out_status: '', no_out_approval: '',
-            field_in_approval: '', field_out_approval: '', _leaveEntry: lvEntry,
-          })
-        }
+        return notifyError(
+          salaryErr?.message ||
+            loanErr?.message ||
+            bpjsKesErr?.message ||
+            bpjsTkErr?.message ||
+            'Gagal membaca data gaji / pinjaman / BPJS.'
+        )
       }
 
       let potonganAbsensi = 0
-      for (const r of slipRows) {
-        const tgl = toIsoDateOnly(r.tanggal)
-        const izinHariIni = r._leaveEntry || leaveByDate.get(tgl)
-        const jenisIzin = String(izinHariIni?._kategori || '').trim().toLowerCase()
-        const isSakit = jenisIzin === 'sakit'
-        const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
-        const isCuti = jenisIzin === 'cuti'
-        const isTidakMasukIzin = jenisIzin === 'tidak masuk'
-        const adaIzin = isSakit || isPerjadin || isCuti
-        const adaIjinSemua = adaIzin || isTidakMasukIzin
-        const isApprovedLeave = adaIjinSemua && (izinHariIni?._accState || getLeaveApprovalState(izinHariIni)) === 'ACC'
+      if (!policy.exemptPenalty) {
+        const [
+          { data: attData, error: attErr },
+          { data: lvData, error: lvErr },
+          { data: lvReqData },
+          { data: setData },
+          { data: outScheduleData },
+          { data: holidayData },
+        ] = await Promise.all([
+          sb.from('attendance').select('*').in('employee_id', idCandidates).gte('tanggal', prevStartDate).lte('tanggal', prevEndDate).order('tanggal', { ascending: true }),
+          sb.from('leaves').select('*').in('employee_id', idCandidates),
+          sb.from('leave_requests').select('*').in('employee_id', idCandidates),
+          sb.from('settings').select('out_from').maybeSingle(),
+          sb.from('out_schedules').select('start_date, end_date, out_from').order('start_date', { ascending: true }),
+          sb.from('holidays').select('*').order('start_date', { ascending: true }),
+        ])
 
-        const rawStatus = String(r.status || '').trim()
-        const statusLower = rawStatus.toLowerCase()
-        const approvalLower = String(r.approval_status || '').trim().toLowerCase()
-
-        const isFieldIn = !adaIzin && !isTidakMasukIzin && (statusLower === 'lapangan' || statusLower === 'lapangan acc' || Boolean(r.is_field_in) || Boolean(r.field_in))
-        const isApprovedFieldIn = isFieldIn && (String(r.field_in_approval || approvalLower || '').trim().toLowerCase() === 'disetujui' || statusLower === 'lapangan acc')
-
-        const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
-        const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
-        const isFieldOut = !adaIzin && !isTidakMasukIzin && (earlyStatusLower === 'lapangan' || earlyStatusLower === 'lapangan acc' || Boolean(r.is_field_out) || Boolean(r.field_out))
-        const isApprovedFieldOut = isFieldOut && (String(r.field_out_approval || earlyApprovalLower || '').trim().toLowerCase() === 'disetujui' || earlyStatusLower === 'lapangan acc')
-
-        const isLateRecord = !isFieldIn && ((r.late_minutes || 0) > 0 || statusLower === 'terlambat' || statusLower === 'terlambat acc')
-        const isApprovedLate = isLateRecord && (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
-
-        let jamPulangDetik = null
-        if (r.pulang_at) {
-          const partsWib = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(r.pulang_at)).split(':')
-          jamPulangDetik = Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
+        if (attErr || lvErr) {
+          return notifyError(attErr?.message || lvErr?.message || 'Gagal mengambil data potongan absensi.')
         }
-        const rowOutFromSec = resolveOutFromSecForDate(tgl, outFromSec, outScheduleData || [])
-        const isEarlyOutRecord = !adaIzin && !isTidakMasukIzin && !isFieldOut && ((jamPulangDetik !== null && jamPulangDetik < rowOutFromSec) || earlyStatusLower === 'pulang cepat' || earlyStatusLower === 'pulang cepat acc')
-        const isApprovedEarlyOut = isEarlyOutRecord && (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
 
-        const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIzin
-        const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIzin
-        const tidakMasuk = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIzin
-
-        if (isLateRecord && !isApprovedLate) potonganAbsensi += 10000
-        if (isEarlyOutRecord && !isApprovedEarlyOut) potonganAbsensi += 10000
-        if (adaIjinSemua) {
-          if (!isApprovedLeave) potonganAbsensi += ALFA_PENALTY_RP
-        } else if (tidakMasuk) {
-          potonganAbsensi += ALFA_PENALTY_RP
+        const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
+        const leaves = [...(lvData || []), ...(lvReqData || [])]
+        const leaveByDate = new Map()
+        for (const l of leaves) {
+          const cat = getLeaveEntryCategory(l)
+          const accState = getLeaveApprovalState(l)
+          for (const dt of getLeaveEntryDates(l)) {
+            if (!leaveByDate.has(dt)) leaveByDate.set(dt, { ...l, _date: dt, _kategori: cat, _accState: accState })
+          }
         }
-        if (tidakAbsenPagi && String(r.no_in_approval || '').trim().toLowerCase() !== 'disetujui') potonganAbsensi += 5000
-        if (tidakAbsenSore && String(r.no_out_approval || '').trim().toLowerCase() !== 'disetujui') potonganAbsensi += 5000
-        if (isFieldIn && !isApprovedFieldIn) potonganAbsensi += 5000
-        if (isFieldOut && !isApprovedFieldOut) potonganAbsensi += 5000
+
+        const existingSlipDates = new Set((attData || []).map((r) => toIsoDateOnly(r.tanggal)))
+        const slipRows = [...(attData || [])]
+        for (const [dt, lvEntry] of leaveByDate.entries()) {
+          if (dt >= prevStartDate && dt <= prevEndDate && !existingSlipDates.has(dt)) {
+            existingSlipDates.add(dt)
+            slipRows.push({
+              id: `leave-slip-${dt}`, tanggal: dt, masuk_at: null, pulang_at: null, late_minutes: 0,
+              status: '', approval_status: '', early_out_status: '', early_out_approval: '',
+              no_in_status: '', no_in_approval: '', no_out_status: '', no_out_approval: '',
+              field_in_approval: '', field_out_approval: '', _leaveEntry: lvEntry,
+            })
+          }
+        }
+
+        for (const r of slipRows) {
+          const tgl = toIsoDateOnly(r.tanggal)
+          const izinHariIni = r._leaveEntry || leaveByDate.get(tgl)
+          const jenisIzin = String(izinHariIni?._kategori || '').trim().toLowerCase()
+          const isSakit = jenisIzin === 'sakit'
+          const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
+          const isCuti = jenisIzin === 'cuti'
+          const isTidakMasukIzin = jenisIzin === 'tidak masuk'
+          const adaIzin = isSakit || isPerjadin || isCuti
+          const adaIjinSemua = adaIzin || isTidakMasukIzin
+          const isApprovedLeave = adaIjinSemua && (izinHariIni?._accState || getLeaveApprovalState(izinHariIni)) === 'ACC'
+
+          const rawStatus = String(r.status || '').trim()
+          const statusLower = rawStatus.toLowerCase()
+          const approvalLower = String(r.approval_status || '').trim().toLowerCase()
+
+          const isFieldIn = !adaIzin && !isTidakMasukIzin && (statusLower === 'lapangan' || statusLower === 'lapangan acc' || Boolean(r.is_field_in) || Boolean(r.field_in))
+          const isApprovedFieldIn = isFieldIn && (String(r.field_in_approval || approvalLower || '').trim().toLowerCase() === 'disetujui' || statusLower === 'lapangan acc')
+
+          const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
+          const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
+          const isFieldOut = !adaIzin && !isTidakMasukIzin && (earlyStatusLower === 'lapangan' || earlyStatusLower === 'lapangan acc' || Boolean(r.is_field_out) || Boolean(r.field_out))
+          const isApprovedFieldOut = isFieldOut && (String(r.field_out_approval || earlyApprovalLower || '').trim().toLowerCase() === 'disetujui' || earlyStatusLower === 'lapangan acc')
+
+          const isLateRecord = !isFieldIn && ((r.late_minutes || 0) > 0 || statusLower === 'terlambat' || statusLower === 'terlambat acc')
+          const isApprovedLate = isLateRecord && (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
+
+          let jamPulangDetik = null
+          if (r.pulang_at) {
+            const partsWib = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(r.pulang_at)).split(':')
+            jamPulangDetik = Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
+          }
+          const rowOutFromSec = resolveOutFromSecForDate(tgl, outFromSec, outScheduleData || [])
+          const isEarlyOutRecord = !adaIzin && !isTidakMasukIzin && !isFieldOut && ((jamPulangDetik !== null && jamPulangDetik < rowOutFromSec) || earlyStatusLower === 'pulang cepat' || earlyStatusLower === 'pulang cepat acc')
+          const isApprovedEarlyOut = isEarlyOutRecord && (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
+
+          const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIzin
+          const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIzin
+          const tidakMasuk = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIzin
+
+          if (isLateRecord && !isApprovedLate) potonganAbsensi += 10000
+          if (isEarlyOutRecord && !isApprovedEarlyOut) potonganAbsensi += 10000
+          if (adaIjinSemua) {
+            if (!isApprovedLeave) potonganAbsensi += ALFA_PENALTY_RP
+          } else if (tidakMasuk) {
+            potonganAbsensi += ALFA_PENALTY_RP
+          }
+          if (tidakAbsenPagi && String(r.no_in_approval || '').trim().toLowerCase() !== 'disetujui') potonganAbsensi += 5000
+          if (tidakAbsenSore && String(r.no_out_approval || '').trim().toLowerCase() !== 'disetujui') potonganAbsensi += 5000
+          if (isFieldIn && !isApprovedFieldIn) potonganAbsensi += 5000
+          if (isFieldOut && !isApprovedFieldOut) potonganAbsensi += 5000
+        }
+
+        const holidayMapSlip = buildHolidayMapForPdf(holidayData || holidays, selectedBranch?.id || '')
+        const alfaDatesSlip = collectAutoAlfaDates({
+          emp, startDate: prevStartDate, endDate: prevEndDate,
+          todayWibIso: toWibIsoDate(), holidayMap: holidayMapSlip, coveredDatesSet: existingSlipDates,
+        })
+        potonganAbsensi += alfaDatesSlip.length * ALFA_PENALTY_RP
       }
-
-      const holidayMapSlip = buildHolidayMapForPdf(holidayData || holidays, selectedBranch?.id || '')
-      const alfaDatesSlip = collectAutoAlfaDates({
-        emp, startDate: prevStartDate, endDate: prevEndDate,
-        todayWibIso: toWibIsoDate(), holidayMap: holidayMapSlip, coveredDatesSet: existingSlipDates,
-      })
-      potonganAbsensi += alfaDatesSlip.length * ALFA_PENALTY_RP
 
       const premiBpjsKes = Number(bpjsKes?.premi ?? 0)
       const gajiPokok = Number(salaryData?.gaji_pokok ?? 0)
@@ -1457,10 +1581,17 @@ export default function Absen() {
     }
   }
 
-  async function handleDownloadRekapBulananYtdPdf() {
+async function handleDownloadRekapBulananYtdPdf() {
     setErrorMsg('')
     if (!emp?.id) return notifyError('Data pegawai belum termuat.')
     if (!selectedMonth) return notifyError('Pilih bulan terlebih dahulu.')
+
+    const policy = getNipPolicy(emp?.nip)
+    if (!policy.includeInSumAvg) {
+      return notifyError(
+        `NIP ${emp.nip} dikecualikan dari rekap absensi, SUM, dan AVERAGE.`
+      )
+    }
 
     setDownloadingYtdPdf(true)
     try {
@@ -1513,6 +1644,14 @@ export default function Absen() {
         const lastDay = new Date(Number(yearStr), m, 0).getDate()
         const mStart = `${ym}-01`
         const mEnd = `${ym}-${String(lastDay).padStart(2, '0')}`
+
+        // NIP 7–10 (pos standby/jaga kantor): bebas absen & potongan, otomatis hadir 07.00–17.00 di hari kerja efektif
+        if (policy.standbyAutoPresent) {
+          bodyRows.push([
+            formatNamaBulanOnly(ym), '', '', '', '', '', '', '', '', '', '', '',
+          ])
+          continue
+        }
 
         const attInMonth = (attData || []).filter((r) => toIsoDateOnly(r.tanggal).startsWith(ym))
         const coveredDates = new Set(attInMonth.map((r) => toIsoDateOnly(r.tanggal)))
@@ -1613,7 +1752,13 @@ export default function Absen() {
 
       const finalY = (doc.lastAutoTable?.finalY || 100) + 6
       doc.setFontSize(7.5); doc.setTextColor(100, 116, 139)
-      doc.text('*Catatan: Seluruh frekuensi kejadian digabung (ACC / Tolak / Pending). Warning dipisah dari Terlambat.', 14, finalY)
+      doc.text(
+        policy.standbyAutoPresent
+          ? '*Catatan: NIP 7–10 (pos standby/jaga kantor) otomatis hadir 07.00–17.00 pada hari kerja efektif dan bebas potongan.'
+          : '*Catatan: Seluruh frekuensi kejadian digabung (ACC / Tolak / Pending). Warning dipisah dari Terlambat.',
+        14,
+        finalY
+      )
 
       const safeName = String(emp.nama || 'pegawai').trim().replace(/[^a-zA-Z0-9_-]+/g, '_')
       const filename = `Rekap_YTD_${safeName}_${selectedMonth}.pdf`
@@ -1630,6 +1775,13 @@ export default function Absen() {
     setErrorMsg('')
     if (!emp?.id) return notifyError('Data pegawai belum termuat.')
     if (!selectedMonth) return notifyError('Pilih bulan terlebih dahulu.')
+
+    const policy = getNipPolicy(emp?.nip)
+    if (!policy.includeInSumAvg) {
+      return notifyError(
+        `NIP ${emp.nip} bebas absen & potongan serta dikecualikan dari rekap absensi, SUM, dan AVERAGE.`
+      )
+    }
 
     setDownloadingPdf(true)
     try {
@@ -1658,6 +1810,9 @@ export default function Absen() {
       if (attErr || lvErr) return notifyError(attErr?.message || lvErr?.message || 'Gagal mengambil data rekap harian.')
 
       const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
+      const holidayMap = buildHolidayMapForPdf(holidayData || holidays, selectedBranch?.id || '')
+      const defaultBranchName = selectedBranch?.nama || '-'
+
       const leaves = [...(lvData || []), ...(lvReqData || [])]
       const leaveByDate = new Map()
       for (const l of leaves) {
@@ -1668,63 +1823,105 @@ export default function Absen() {
         }
       }
 
-      const existingDates = new Set((attData || []).map((r) => toIsoDateOnly(r.tanggal)))
-      const defaultBranchName = selectedBranch?.nama || '-'
+      const displayItems = []
+      const markerRowMeta = new Map()
 
-      const syntheticLeaveRows = []
-      for (const [dt] of leaveByDate.entries()) {
-        if (dt.startsWith(selectedMonth) && !existingDates.has(dt)) {
+      if (policy.standbyAutoPresent) {
+        for (let d = 1; d <= lastDay; d++) {
+          const isoDate = `${yearStr}-${monthStr}-${String(d).padStart(2, '0')}`
+          const cat = getPdfDayCategory(isoDate, holidayMap)
+          if (cat.type === 'weekend' || cat.type === 'holiday') {
+            displayItems.push({ type: 'marker', isoDate, kind: cat.kind, label: `${formatTanggalSlash(isoDate)} — ${cat.label}` })
+          } else {
+            displayItems.push({
+              type: 'row',
+              row: {
+                id: `standby-${isoDate}`,
+                tanggal: isoDate,
+                masuk_at: `${isoDate}T07:00:00+07:00`,
+                pulang_at: `${isoDate}T17:00:00+07:00`,
+                late_minutes: 0,
+                status: 'Hadir',
+                early_out_status: '',
+                branches: { nama: defaultBranchName },
+                _isStandbyAuto: true,
+              },
+            })
+          }
+        }
+      } else {
+        const existingDates = new Set((attData || []).map((r) => toIsoDateOnly(r.tanggal)))
+
+        const syntheticLeaveRows = []
+        for (const [dt] of leaveByDate.entries()) {
+          if (dt.startsWith(selectedMonth) && !existingDates.has(dt)) {
+            existingDates.add(dt)
+            syntheticLeaveRows.push({
+              id: `leave-${dt}`, tanggal: dt, masuk_at: null, pulang_at: null, late_minutes: 0,
+              status: '', approval_status: '', early_out_status: '', early_out_approval: '',
+              no_in_status: '', no_in_approval: '', no_out_status: '', no_out_approval: '',
+              field_in_approval: '', field_out_approval: '', branches: { nama: defaultBranchName },
+            })
+          }
+        }
+
+        const alfaDatesPdf = collectAutoAlfaDates({ emp, startDate, endDate, todayWibIso: toWibIsoDate(), holidayMap, coveredDatesSet: existingDates })
+        const syntheticAlfaRows = alfaDatesPdf.map((dt) => {
           existingDates.add(dt)
-          syntheticLeaveRows.push({
-            id: `leave-${dt}`, tanggal: dt, masuk_at: null, pulang_at: null, late_minutes: 0,
-            status: '', approval_status: '', early_out_status: '', early_out_approval: '',
+          return {
+            id: `alfa-${dt}`, tanggal: dt, masuk_at: null, pulang_at: null, late_minutes: 0,
+            status: 'Alfa', approval_status: '', early_out_status: '', early_out_approval: '',
             no_in_status: '', no_in_approval: '', no_out_status: '', no_out_approval: '',
-            field_in_approval: '', field_out_approval: '', branches: { nama: defaultBranchName },
-          })
+            field_in_approval: '', field_out_approval: '', branches: { nama: defaultBranchName }, _isAlfaGap: true,
+          }
+        })
+
+        const merged = [...(attData || []), ...syntheticLeaveRows, ...syntheticAlfaRows].sort((a, b) => {
+          const tglA = toIsoDateOnly(a.tanggal), tglB = toIsoDateOnly(b.tanggal)
+          return tglA !== tglB ? tglA.localeCompare(tglB) : String(a.masuk_at || '').localeCompare(String(b.masuk_at || ''))
+        })
+
+        const datesWithRows = new Set(merged.map((r) => toIsoDateOnly(r.tanggal)))
+        for (const r of merged) displayItems.push({ type: 'row', row: r })
+        for (let d = 1; d <= lastDay; d++) {
+          const isoDate = `${yearStr}-${monthStr}-${String(d).padStart(2, '0')}`
+          if (datesWithRows.has(isoDate)) continue
+          const cat = getPdfDayCategory(isoDate, holidayMap)
+          if (cat.type === 'weekend' || cat.type === 'holiday') {
+            displayItems.push({ type: 'marker', isoDate, kind: cat.kind, label: `${formatTanggalSlash(isoDate)} — ${cat.label}` })
+          }
         }
+        displayItems.sort((a, b) =>
+          (a.type === 'marker' ? a.isoDate : toIsoDateOnly(a.row.tanggal)).localeCompare(
+            b.type === 'marker' ? b.isoDate : toIsoDateOnly(b.row.tanggal)
+          )
+        )
       }
 
-      const holidayMap = buildHolidayMapForPdf(holidayData || holidays, selectedBranch?.id || '')
-      const alfaDatesPdf = collectAutoAlfaDates({ emp, startDate, endDate, todayWibIso: toWibIsoDate(), holidayMap, coveredDatesSet: existingDates })
-      const syntheticAlfaRows = alfaDatesPdf.map((dt) => {
-        existingDates.add(dt)
-        return {
-          id: `alfa-${dt}`, tanggal: dt, masuk_at: null, pulang_at: null, late_minutes: 0,
-          status: 'Alfa', approval_status: '', early_out_status: '', early_out_approval: '',
-          no_in_status: '', no_in_approval: '', no_out_status: '', no_out_approval: '',
-          field_in_approval: '', field_out_approval: '', branches: { nama: defaultBranchName }, _isAlfaGap: true,
-        }
-      })
-
-      const merged = [...(attData || []), ...syntheticLeaveRows, ...syntheticAlfaRows].sort((a, b) => {
-        const tglA = toIsoDateOnly(a.tanggal), tglB = toIsoDateOnly(b.tanggal)
-        return tglA !== tglB ? tglA.localeCompare(tglB) : String(a.masuk_at || '').localeCompare(String(b.masuk_at || ''))
-      })
-
-      const datesWithRows = new Set(merged.map((r) => toIsoDateOnly(r.tanggal)))
-      const displayItems = merged.map((r) => ({ type: 'row', row: r }))
-      for (let d = 1; d <= lastDay; d++) {
-        const isoDate = `${yearStr}-${monthStr}-${String(d).padStart(2, '0')}`
-        if (datesWithRows.has(isoDate)) continue
-        const cat = getPdfDayCategory(isoDate, holidayMap)
-        if (cat.type === 'weekend' || cat.type === 'holiday') {
-          displayItems.push({ type: 'marker', isoDate, kind: cat.kind, label: `${formatTanggalSlash(isoDate)} — ${cat.label}` })
-        }
-      }
-      displayItems.sort((a, b) => (a.type === 'marker' ? a.isoDate : toIsoDateOnly(a.row.tanggal)).localeCompare(b.type === 'marker' ? b.isoDate : toIsoDateOnly(b.row.tanggal)))
       if (displayItems.length === 0) return notifyError(`Tidak ada data absensi pada bulan ${formatNamaBulan(selectedMonth)}.`)
 
       let totalSakit = 0, totalPerjadin = 0, totalIjinTidakMasuk = 0, totalCuti = 0, totalCutiTerpakai = 0
       let totalPotTerlambat = 0, totalPotPulangCepat = 0, totalPotTidakMasuk = 0, totalPotTidakAbsenPagi = 0
       let totalPotTidakAbsenSore = 0, totalPotLapanganPagi = 0, totalPotLapanganSore = 0
 
-      const markerRowMeta = new Map()
       const bodyRows = displayItems.map((item, idx) => {
         if (item.type === 'marker') {
           markerRowMeta.set(idx, item.kind)
           return [{ content: item.label, colSpan: 17, styles: { halign: 'center', fontStyle: 'bold' } }]
         }
         const r = item.row, tgl = toIsoDateOnly(r.tanggal)
+        if (r._isStandbyAuto) {
+          return [
+            formatTanggalSlash(r.tanggal),
+            r.branches?.nama || defaultBranchName,
+            '07:00',
+            'Hadir',
+            '17:00',
+            '',
+            '', '', '', '',
+            '', '', '', '', '', '', '',
+          ]
+        }
         if (r._isAlfaGap) {
           totalIjinTidakMasuk += 1; totalPotTidakMasuk += ALFA_PENALTY_RP
           return [formatTanggalSlash(r.tanggal), r.branches?.nama || defaultBranchName, '-', 'Alfa', '-', '', '', '', '1', '', '', '', ALFA_PENALTY_RP.toLocaleString('id-ID'), '', '', '', '']
@@ -1813,7 +2010,7 @@ export default function Absen() {
       const totalKeseluruhanPotongan = totalPotTerlambat + totalPotPulangCepat + totalPotTidakMasuk + totalPotTidakAbsenPagi + totalPotTidakAbsenSore + totalPotLapanganPagi + totalPotLapanganSore
       const baseSisaCuti = Number(emp.sisa_cuti)
       const sisaCutiPdf = Number.isNaN(baseSisaCuti) ? '-' : String(Math.max(0, baseSisaCuti - totalCutiTerpakai))
-      const cabangHeader = selectedBranch?.nama || merged.find((r) => r.branches?.nama)?.branches?.nama || '-'
+      const cabangHeader = selectedBranch?.nama || defaultBranchName
 
       bodyRows.push([
         'TOTAL', '', '', '', '', '', String(totalSakit), String(totalPerjadin), String(totalIjinTidakMasuk), String(totalCuti),
@@ -1857,7 +2054,7 @@ export default function Absen() {
           }
           if (data.column.index === 3 || data.column.index === 5) {
             const val = String(data.cell.raw || '').trim().toLowerCase()
-            const map = { warning: 'warning', terlambat: 'late', alfa: 'alfa', 'alfa (auto)': 'alfa', 'lupa absen': 'forgot', 'pulang cepat': 'early', 'tidak absen': 'missing', lapangan: 'field', 'terlambat acc': 'acc', 'pulang cepat acc': 'acc', 'lapangan acc': 'acc' }
+            const map = { warning: 'warning', terlambat: 'late', alfa: 'alfa', 'alfa (auto)': 'alfa', 'lupa absen': 'forgot', 'pulang cepat': 'early', 'tidak absen': 'missing', lapangan: 'field', 'terlambat acc': 'acc', 'pulang cepat acc': 'acc', 'lapangan acc': 'acc', hadir: 'acc' }
             const t = map[val] ? PDF_STATUS_THEME[map[val]] : null
             if (t) { data.cell.styles.fillColor = t.fill; data.cell.styles.textColor = t.text; data.cell.styles.fontStyle = 'bold' }
           }
@@ -1880,7 +2077,6 @@ export default function Absen() {
     navigate('/login', { replace: true })
   }
 
-  // --- TAHAP 3: Warna notifikasi case-insensitive ---
   const statusLowerMsg = statusMsg.toLowerCase()
   const statusColor =
     statusLowerMsg.includes('warning') ||
@@ -1915,8 +2111,8 @@ export default function Absen() {
   const fieldOutBtn = bevelButtonStyle({ isDark, disabled: fieldDisabled, lightTop: '#fffbeb', lightBottom: '#fef3c7', lightBorder: '#fbbf24', lightLip: '#d97706', lightGlow: 'rgba(180, 83, 9, 0.18)', darkTop: '#92400e', darkBottom: '#451a03', darkBorder: '#f59e0b', darkLip: '#270e02', minHeight: 54, padding: '8px 10px', fontSize: 13.5, whiteSpace: 'normal' })
   const logoutBtn = bevelButtonStyle({ isDark, disabled: submitting, lightTop: '#fff1f2', lightBottom: '#fecdd3', lightBorder: '#fb7185', lightLip: '#e11d48', lightGlow: 'rgba(225, 29, 72, 0.18)', darkTop: '#be123c', darkBottom: '#881337', darkBorder: '#fb7185', darkLip: '#4c0519', padding: '7px 13px', fontSize: 13 })
   const submitIzinBtn = bevelButtonStyle({ isDark, disabled: submitting || !emp, lightTop: '#f5f3ff', lightBottom: '#ddd6fe', lightBorder: '#a78bfa', lightLip: '#7c3aed', lightGlow: 'rgba(124, 58, 237, 0.2)', darkTop: '#6d28d9', darkBottom: '#4c1d95', darkBorder: '#a78bfa', darkLip: '#2e1065', padding: '9px 16px', fontSize: 13.5 })
-  const downloadPdfBtn = bevelButtonStyle({ isDark, disabled: downloadingPdf || !emp, lightTop: '#e0f2fe', lightBottom: '#bae6fd', lightBorder: '#0284c7', lightLip: '#0369a1', lightGlow: 'rgba(2, 132, 199, 0.18)', darkTop: '#0369a1', darkBottom: '#0c4a6e', darkBorder: '#38bdf8', darkLip: '#082f49', padding: '9px 10px', fontSize: 13 })
-  const downloadYtdBtn = bevelButtonStyle({ isDark, disabled: downloadingYtdPdf || !emp, lightTop: '#f0f9ff', lightBottom: '#dbeafe', lightBorder: '#38bdf8', lightLip: '#0ea5e9', lightGlow: 'rgba(14, 165, 233, 0.14)', darkTop: '#075985', darkBottom: '#082f49', darkBorder: '#7dd3fc', darkLip: '#0c4a6e', padding: '9px 10px', fontSize: 13 })
+  const downloadPdfBtn = bevelButtonStyle({ isDark, disabled: downloadingPdf || !emp || !nipPolicy.includeInSumAvg, lightTop: '#e0f2fe', lightBottom: '#bae6fd', lightBorder: '#0284c7', lightLip: '#0369a1', lightGlow: 'rgba(2, 132, 199, 0.18)', darkTop: '#0369a1', darkBottom: '#0c4a6e', darkBorder: '#38bdf8', darkLip: '#082f49', padding: '9px 10px', fontSize: 13 })
+  const downloadYtdBtn = bevelButtonStyle({ isDark, disabled: downloadingYtdPdf || !emp || !nipPolicy.includeInSumAvg, lightTop: '#f0f9ff', lightBottom: '#dbeafe', lightBorder: '#38bdf8', lightLip: '#0ea5e9', lightGlow: 'rgba(14, 165, 233, 0.14)', darkTop: '#075985', darkBottom: '#082f49', darkBorder: '#7dd3fc', darkLip: '#0c4a6e', padding: '9px 10px', fontSize: 13 })
 
   const slipGajiDisabled = downloadingSlipPdf || !emp || !isSlipGajiWindowOpen
   const downloadSlipBtn = bevelButtonStyle({ isDark, disabled: slipGajiDisabled, lightTop: '#dbeafe', lightBottom: '#93c5fd', lightBorder: '#2563eb', lightLip: '#1d4ed8', lightGlow: 'rgba(37, 99, 235, 0.2)', darkTop: '#1d4ed8', darkBottom: '#1e3a8a', darkBorder: '#60a5fa', darkLip: '#172554', padding: '9px 10px', fontSize: 13 })
@@ -2070,10 +2266,10 @@ export default function Absen() {
               {monthOptions.map((ym) => <option key={ym} value={ym}>{formatNamaBulan(ym)}</option>)}
             </select>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <button type="button" disabled={downloadingPdf || !emp} onClick={handleDownloadRekapPdf} style={{ ...downloadPdfBtn.style, width: '100%' }} {...bindBevelHandlers(downloadingPdf || !emp, downloadPdfBtn.restShadow, 'inset 0 2px 5px rgba(12, 74, 110, 0.35)')}>
+              <button type="button" disabled={downloadingPdf || !emp || !nipPolicy.includeInSumAvg} title={!nipPolicy.includeInSumAvg ? `NIP ${emp?.nip} dikecualikan dari rekap absensi` : 'Unduh Rekap Absensi'} onClick={handleDownloadRekapPdf} style={{ ...downloadPdfBtn.style, width: '100%' }} {...bindBevelHandlers(downloadingPdf || !emp || !nipPolicy.includeInSumAvg, downloadPdfBtn.restShadow, 'inset 0 2px 5px rgba(12, 74, 110, 0.35)')}>
                 {downloadingPdf ? 'Membuat...' : 'Rekap Absensi'}
               </button>
-              <button type="button" disabled={downloadingYtdPdf || !emp} onClick={handleDownloadRekapBulananYtdPdf} style={{ ...downloadYtdBtn.style, width: '100%' }} {...bindBevelHandlers(downloadingYtdPdf || !emp, downloadYtdBtn.restShadow, 'inset 0 2px 5px rgba(12, 74, 110, 0.3)')}>
+              <button type="button" disabled={downloadingYtdPdf || !emp || !nipPolicy.includeInSumAvg} title={!nipPolicy.includeInSumAvg ? `NIP ${emp?.nip} dikecualikan dari rekap bulanan` : 'Unduh Rekap Bulanan'} onClick={handleDownloadRekapBulananYtdPdf} style={{ ...downloadYtdBtn.style, width: '100%' }} {...bindBevelHandlers(downloadingYtdPdf || !emp || !nipPolicy.includeInSumAvg, downloadYtdBtn.restShadow, 'inset 0 2px 5px rgba(12, 74, 110, 0.3)')}>
                 {downloadingYtdPdf ? 'Membuat...' : 'Rekap Bulanan'}
               </button>
             </div>
