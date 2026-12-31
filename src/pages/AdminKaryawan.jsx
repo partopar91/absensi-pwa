@@ -327,6 +327,15 @@ function normalizeWaPhone(raw) {
   return digits
 }
 
+function generateTempPassword(len = 10) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
+  let out = ''
+  for (let i = 0; i < len; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)]
+  }
+  return out
+}
+
 function readJsonStorage(key, fallback = {}) {
   try {
     const raw = localStorage.getItem(key)
@@ -417,6 +426,8 @@ export default function AdminKaryawan() {
     readJsonStorage(WA_PHONE_STORAGE_KEY, {})
   )
   const [tempInitialPassword, setTempInitialPassword] = useState('')
+  const [resetPasswordInput, setResetPasswordInput] = useState('')
+  const [resettingPassword, setResettingPassword] = useState(false)
   const [copiedWaText, setCopiedWaText] = useState(false)
 
   // Modal Delete Berlapis (checkbox)
@@ -533,6 +544,7 @@ export default function AdminKaryawan() {
     setCopiedUuid(false)
     setCopiedWaText(false)
     setTempInitialPassword('')
+    setResetPasswordInput('')
     clearAllFeedback()
 
     const existingUid = String(item.auth_user_id || '').trim()
@@ -686,6 +698,7 @@ export default function AdminKaryawan() {
     setCopiedUuid(false)
     setCopiedWaText(false)
     setTempInitialPassword('')
+    setResetPasswordInput('')
     setLockedAuthUserId('')
     setLockedEmail('')
     clearAllFeedback()
@@ -708,6 +721,7 @@ export default function AdminKaryawan() {
     setCopiedUuid(false)
     setCopiedWaText(false)
     setTempInitialPassword('')
+    setResetPasswordInput('')
     setAuthForm({ ...EMPTY_AUTH_FORM })
     clearAllFeedback()
 
@@ -829,7 +843,7 @@ export default function AdminKaryawan() {
       `• Email Login: ${email}`,
     ]
     if (pass) {
-      lines.push(`• Password Awal: ${pass}`)
+      lines.push(`• Password: ${pass}`)
     }
     lines.push(`• Mulai absen efektif: H+1 (${h1Date}, hari aktivasi H+0 tidak memicu Alfa)`)
     if (appUrl) {
@@ -865,6 +879,45 @@ export default function AdminKaryawan() {
       setTimeout(() => setCopiedWaText(false), 1800)
     } catch {
       setBoxFeedback('identity', 'error', 'Gagal menyalin pesan WA ke clipboard.')
+    }
+  }
+
+  async function handleResetEmployeePassword() {
+    const uid = String(identity.auth_user_id || lockedAuthUserId || '').trim()
+    const nextPass = String(resetPasswordInput || '').trim()
+
+    if (!identity.id || !uid) {
+      setBoxFeedback('identity', 'error', 'Auth User ID kosong; tidak bisa reset password.')
+      return
+    }
+    if (nextPass.length < 6) {
+      setBoxFeedback('identity', 'error', 'Password reset minimal 6 karakter.')
+      return
+    }
+
+    setResettingPassword(true)
+    setBoxFeedback('identity', null, null)
+    try {
+      const { data, error } = await sb.functions.invoke('reset-employee-password', {
+        body: {
+          auth_user_id: uid,
+          new_password: nextPass,
+        },
+      })
+      if (error) throw error
+      if (data?.error) throw new Error(data.error)
+
+      setTempInitialPassword(nextPass)
+      setResetPasswordInput('')
+      setBoxFeedback(
+        'identity',
+        'success',
+        'Password Auth berhasil direset. Klik Salin Pesan WA atau Kirim WA Kredensial.'
+      )
+    } catch (err) {
+      setBoxFeedback('identity', 'error', err?.message || 'Gagal reset password karyawan.')
+    } finally {
+      setResettingPassword(false)
     }
   }
 
@@ -1392,7 +1445,7 @@ export default function AdminKaryawan() {
     }
   }
 
-  const anyBusy = Boolean(importingBox) || deletingEmp
+  const anyBusy = Boolean(importingBox) || deletingEmp || resettingPassword
   const canDeleteEmployee = Boolean(identity.id) && !isNewMode
   const deleteReadyToExecute = deleteAckChecked && !deletingEmp
 
@@ -1843,6 +1896,71 @@ export default function AdminKaryawan() {
               </span>
             )}
           </div>
+
+          {/* RESET PASSWORD MANUAL (ADMIN -> WA) */}
+          {!isNewMode && identity.id && (
+            <div
+              style={{
+                ...subBoxStyle,
+                backgroundColor: '#FFFBEB',
+                borderColor: '#FDE68A',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              <div style={{ fontSize: 12.5, fontWeight: 700, color: '#92400E' }}>
+                Reset Password Manual (Jika User Lupa &amp; Hubungi Admin via WA)
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  placeholder="Password baru (min. 6 karakter)"
+                  value={resetPasswordInput}
+                  onChange={(e) => setResetPasswordInput(e.target.value)}
+                  style={{ ...inputStyle, flex: '1 1 220px' }}
+                />
+                <button
+                  type="button"
+                  disabled={resettingPassword || anyBusy}
+                  onClick={() => setResetPasswordInput(generateTempPassword(10))}
+                  {...pressHandlers('genPass')}
+                  style={bevelButtonStyle({
+                    bg: '#FFFFFF',
+                    border: '#D97706',
+                    color: '#92400E',
+                    lip: '#B45309',
+                    pressed: pressedBtn === 'genPass',
+                    disabled: resettingPassword || anyBusy,
+                    padding: '6px 11px',
+                    fontSize: 12,
+                    whiteSpace: 'nowrap',
+                  })}
+                >
+                  Acak
+                </button>
+                <button
+                  type="button"
+                  disabled={resettingPassword || anyBusy}
+                  onClick={handleResetEmployeePassword}
+                  {...pressHandlers('resetPass')}
+                  style={bevelButtonStyle({
+                    bg: '#D97706',
+                    border: '#B45306',
+                    color: '#FFFFFF',
+                    lip: '#92400E',
+                    pressed: pressedBtn === 'resetPass',
+                    disabled: resettingPassword || anyBusy,
+                    padding: '6px 13px',
+                    fontSize: 12,
+                    whiteSpace: 'nowrap',
+                  })}
+                >
+                  {resettingPassword ? 'Mereset...' : 'Set Password & Siapkan WA'}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div
             style={{
