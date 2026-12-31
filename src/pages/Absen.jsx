@@ -7,9 +7,7 @@ import { kirimAbsen } from '../utils/absenClient'
 import { get, set } from 'idb-keyval'
 import GantiPasswordCard from '../components/GantiPasswordCard'
 
-const ALFA_PENALTY_RP = 50000
-const FIELD_SESSION_PENALTY_RP = 25000
-const PARTIAL_PENALTY_RP = 10000
+const ALFA_PENALTY_RP = 35000
 
 const PDF_MARKER_THEME = {
   saturday: { fill: [226, 232, 240], text: [51, 65, 85] },
@@ -44,7 +42,7 @@ function getNipPolicy(nip) {
       group: 'sim',
       showSimUi: true,
       exemptAttendance: true,
-      exemptPenalty: false,
+      exemptPenalty: true,
       includeInSumAvg: false,
       standbyAutoPresent: false,
       includeInDivisor: false,
@@ -80,78 +78,6 @@ function getNipPolicy(nip) {
     includeInSumAvg: true,
     standbyAutoPresent: false,
     includeInDivisor: true,
-  }
-}
-
-function isNipExemptFromPenalty(nip) {
-  const n = parseNipNumber(nip)
-  if (n !== null && n >= 1 && n <= 10) return true
-  return Boolean(getNipPolicy(nip).exemptPenalty)
-}
-
-function computeAttendancePenalty({
-  nip,
-  isHolidayOrWeekend = false,
-  isFullAbsence = false,
-  isLeaveApproved = false,
-  fieldIn = { active: false, approved: false },
-  fieldOut = { active: false, approved: false },
-  late = { active: false, approved: false },
-  earlyOut = { active: false, approved: false },
-  missingIn = { active: false, approved: false },
-  missingOut = { active: false, approved: false },
-}) {
-  const zero = {
-    fullAbsence: 0,
-    fieldIn: 0,
-    fieldOut: 0,
-    late: 0,
-    earlyOut: 0,
-    missingIn: 0,
-    missingOut: 0,
-    total: 0,
-  }
-
-  if (isNipExemptFromPenalty(nip) || isHolidayOrWeekend) return zero
-
-  // 1. Alfa / Tidak masuk / Sakit / Perjadin / Cuti mengalahkan potongan parsial di hari yang sama
-  if (isFullAbsence) {
-    const val = isLeaveApproved ? 0 : ALFA_PENALTY_RP
-    return { ...zero, fullAbsence: val, total: val }
-  }
-
-  // 2. Lapangan pagi & sore (2 sesi terpisah, waive jika ACC)
-  const potLapanganPagi =
-    fieldIn.active && !fieldIn.approved ? FIELD_SESSION_PENALTY_RP : 0
-  const potLapanganSore =
-    fieldOut.active && !fieldOut.approved ? FIELD_SESSION_PENALTY_RP : 0
-
-  // 3. Telat / Pulang cepat / Lupa absen pagi-sore (di luar hari Alfa penuh)
-  const potTerlambat = late.active && !late.approved ? PARTIAL_PENALTY_RP : 0
-  const potPulangCepat =
-    earlyOut.active && !earlyOut.approved ? PARTIAL_PENALTY_RP : 0
-  const potTidakAbsenPagi =
-    missingIn.active && !missingIn.approved ? PARTIAL_PENALTY_RP : 0
-  const potTidakAbsenSore =
-    missingOut.active && !missingOut.approved ? PARTIAL_PENALTY_RP : 0
-
-  const total =
-    potLapanganPagi +
-    potLapanganSore +
-    potTerlambat +
-    potPulangCepat +
-    potTidakAbsenPagi +
-    potTidakAbsenSore
-
-  return {
-    fullAbsence: 0,
-    fieldIn: potLapanganPagi,
-    fieldOut: potLapanganSore,
-    late: potTerlambat,
-    earlyOut: potPulangCepat,
-    missingIn: potTidakAbsenPagi,
-    missingOut: potTidakAbsenSore,
-    total,
   }
 }
 
@@ -601,7 +527,7 @@ function collectAutoAlfaDates({
   workingDays = [1, 2, 3, 4, 5],
 }) {
   const nipPolicy = getNipPolicy(emp?.nip)
-  if (nipPolicy.exemptAttendance || isNipExemptFromPenalty(emp?.nip)) return []
+  if (nipPolicy.exemptAttendance || nipPolicy.exemptPenalty) return []
 
   const clampedEnd = endDate > todayWibIso ? todayWibIso : endDate
   if (!startDate || !clampedEnd || startDate > clampedEnd) return []
@@ -814,160 +740,6 @@ async function reverseGeocode(lat, lng) {
   ].filter(Boolean)
 
   return parts.length > 0 ? parts.join(', ') : `${lat.toFixed(5)}, ${lng.toFixed(5)}`
-}
-
-function extractAttendanceDaySignals({ row, leaveEntry, outFromSec, outSchedules = [] }) {
-  const tgl = toIsoDateOnly(row?.tanggal)
-  const jenisIzin = String(leaveEntry?._kategori || '').trim().toLowerCase()
-  const isSakit = jenisIzin === 'sakit'
-  const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
-  const isCuti = jenisIzin === 'cuti'
-  const isTidakMasukIzin = jenisIzin === 'tidak masuk'
-  const adaIzin = isSakit || isPerjadin || isCuti
-  const adaIjinSemua = adaIzin || isTidakMasukIzin
-  const leaveAccState = leaveEntry?._accState || getLeaveApprovalState(leaveEntry)
-  const isApprovedLeave = adaIjinSemua && leaveAccState === 'ACC'
-  const isRejectedLeave = adaIjinSemua && leaveAccState === 'TOLAK'
-
-  const rawStatus = String(row?.status || '').trim()
-  const statusLower = rawStatus.toLowerCase()
-  const approvalLower = String(row?.approval_status || '').trim().toLowerCase()
-
-  const isFieldIn =
-    !adaIzin &&
-    !isTidakMasukIzin &&
-    (statusLower === 'lapangan' ||
-      statusLower === 'lapangan acc' ||
-      Boolean(row?.is_field_in) ||
-      Boolean(row?.field_in))
-  const isApprovedFieldIn =
-    isFieldIn &&
-    (String(row?.field_in_approval || approvalLower || '').trim().toLowerCase() === 'disetujui' ||
-      statusLower === 'lapangan acc')
-
-  const earlyStatusLower = String(row?.early_out_status || '').trim().toLowerCase()
-  const earlyApprovalLower = String(row?.early_out_approval || '').trim().toLowerCase()
-  const isFieldOut =
-    !adaIzin &&
-    !isTidakMasukIzin &&
-    (earlyStatusLower === 'lapangan' ||
-      earlyStatusLower === 'lapangan acc' ||
-      Boolean(row?.is_field_out) ||
-      Boolean(row?.field_out))
-  const isApprovedFieldOut =
-    isFieldOut &&
-    (String(row?.field_out_approval || earlyApprovalLower || '').trim().toLowerCase() === 'disetujui' ||
-      earlyStatusLower === 'lapangan acc')
-
-  const isLateRecord =
-    !isFieldIn &&
-    ((row?.late_minutes || 0) > 0 ||
-      statusLower === 'terlambat' ||
-      statusLower === 'terlambat acc')
-  const isApprovedLate =
-    isLateRecord && (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
-  const isUnapprovedLate = isLateRecord && !isApprovedLate
-
-  const isLupaAbsenPagi =
-    !adaIzin &&
-    !isTidakMasukIzin &&
-    !row?.masuk_at &&
-    (Boolean(row?.pulang_at) || statusLower === 'lupa absen')
-  const tidakAbsenPagi = !row?.masuk_at && !adaIzin && !isTidakMasukIzin
-  const tidakAbsenSore = Boolean(row?.masuk_at) && !row?.pulang_at && !adaIzin && !isTidakMasukIzin
-  const tidakMasuk = (!row?.masuk_at && !row?.pulang_at && !adaIzin) || isTidakMasukIzin
-
-  const noInStatusLower = String(row?.no_in_status || '').trim().toLowerCase()
-  const noInApprovalLower = String(row?.no_in_approval || '').trim().toLowerCase()
-  const isNoInRecord =
-    tidakAbsenPagi ||
-    noInStatusLower === 'tidak absen pagi' ||
-    noInStatusLower === 'tidak absen pagi acc'
-  const isUnapprovedNoIn =
-    tidakAbsenPagi &&
-    !(isNoInRecord && (noInApprovalLower === 'disetujui' || noInStatusLower === 'tidak absen pagi acc'))
-
-  const noOutStatusLower = String(row?.no_out_status || '').trim().toLowerCase()
-  const noOutApprovalLower = String(row?.no_out_approval || '').trim().toLowerCase()
-  const isNoOutRecord =
-    tidakAbsenSore ||
-    noOutStatusLower === 'tidak absen sore' ||
-    noOutStatusLower === 'tidak absen sore acc'
-  const isUnapprovedNoOut =
-    tidakAbsenSore &&
-    !(isNoOutRecord && (noOutApprovalLower === 'disetujui' || noOutStatusLower === 'tidak absen sore acc'))
-
-  let jamPulangDetik = null
-  if (row?.pulang_at) {
-    const partsWib = new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Asia/Jakarta',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    })
-      .format(new Date(row.pulang_at))
-      .split(':')
-    jamPulangDetik =
-      Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
-  }
-  const rowOutFromSec = resolveOutFromSecForDate(tgl, outFromSec, outSchedules)
-  const isEarlyOutRecord =
-    !adaIzin &&
-    !isTidakMasukIzin &&
-    !isFieldOut &&
-    ((jamPulangDetik !== null && jamPulangDetik < rowOutFromSec) ||
-      earlyStatusLower === 'pulang cepat' ||
-      earlyStatusLower === 'pulang cepat acc')
-  const isApprovedEarlyOut =
-    isEarlyOutRecord &&
-    (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
-  const isUnapprovedEarlyOut = isEarlyOutRecord && !isApprovedEarlyOut
-
-  let statusMasuk = ''
-  if (row?.masuk_at) {
-    if (isFieldIn) statusMasuk = isApprovedFieldIn ? 'Lapangan ACC' : 'Lapangan'
-    else if (isApprovedLate) statusMasuk = 'Terlambat ACC'
-    else if (isUnapprovedLate) statusMasuk = 'Terlambat'
-    else if (statusLower === 'warning') statusMasuk = 'Warning'
-  } else if (isLupaAbsenPagi) {
-    statusMasuk = 'Lupa Absen'
-  }
-
-  const statusPulang = tidakAbsenSore
-    ? 'Tidak absen'
-    : isFieldOut
-      ? isApprovedFieldOut
-        ? 'Lapangan ACC'
-        : 'Lapangan'
-      : isEarlyOutRecord
-        ? isApprovedEarlyOut
-          ? 'Pulang Cepat ACC'
-          : 'Pulang cepat'
-        : ''
-
-  return {
-    tgl,
-    isSakit,
-    isPerjadin,
-    isCuti,
-    isTidakMasukIzin,
-    adaIzin,
-    adaIjinSemua,
-    isApprovedLeave,
-    isRejectedLeave,
-    isFieldIn,
-    isApprovedFieldIn,
-    isFieldOut,
-    isApprovedFieldOut,
-    isUnapprovedLate,
-    isUnapprovedEarlyOut,
-    isUnapprovedNoIn,
-    isUnapprovedNoOut,
-    tidakMasuk,
-    statusMasuk,
-    statusPulang,
-  }
 }
 
 export default function Absen() {
@@ -1407,6 +1179,8 @@ export default function Absen() {
     const prevMonthYm = getPreviousMonthYm(selectedSlipMonth)
     if (!prevMonthYm) return notifyError('Periode bulan slip gaji tidak valid.')
 
+    const policy = getNipPolicy(emp?.nip)
+
     setDownloadingSlipPdf(true)
     try {
       const idCandidates = Array.from(new Set([emp.id, emp.auth_user_id].filter(Boolean)))
@@ -1453,7 +1227,7 @@ export default function Absen() {
       }
 
       let potonganAbsensi = 0
-      if (!isNipExemptFromPenalty(emp?.nip)) {
+      if (!policy.exemptPenalty) {
         const [
           { data: attData, error: attErr },
           { data: lvData, error: lvErr },
@@ -1475,7 +1249,6 @@ export default function Absen() {
         }
 
         const outFromSec = parseTimeToSec(setData?.out_from, 17 * 3600)
-        const holidayMapSlip = buildHolidayMapForPdf(holidayData || holidays, selectedBranch?.id || '')
         const leaves = [...(lvData || []), ...(lvReqData || [])]
         const leaveByDate = new Map()
         for (const l of leaves) {
@@ -1501,28 +1274,59 @@ export default function Absen() {
         }
 
         for (const r of slipRows) {
-          const sig = extractAttendanceDaySignals({
-            row: r,
-            leaveEntry: r._leaveEntry || leaveByDate.get(toIsoDateOnly(r.tanggal)),
-            outFromSec,
-            outSchedules: outScheduleData || [],
-          })
-          const dayCat = getPdfDayCategory(sig.tgl, holidayMapSlip)
-          const dayPen = computeAttendancePenalty({
-            nip: emp?.nip,
-            isHolidayOrWeekend: dayCat.type !== 'workday',
-            isFullAbsence: sig.adaIjinSemua || sig.tidakMasuk,
-            isLeaveApproved: sig.isApprovedLeave,
-            fieldIn: { active: sig.isFieldIn, approved: sig.isApprovedFieldIn },
-            fieldOut: { active: sig.isFieldOut, approved: sig.isApprovedFieldOut },
-            late: { active: sig.isUnapprovedLate, approved: false },
-            earlyOut: { active: sig.isUnapprovedEarlyOut, approved: false },
-            missingIn: { active: sig.isUnapprovedNoIn, approved: false },
-            missingOut: { active: sig.isUnapprovedNoOut, approved: false },
-          })
-          potonganAbsensi += dayPen.total
+          const tgl = toIsoDateOnly(r.tanggal)
+          const izinHariIni = r._leaveEntry || leaveByDate.get(tgl)
+          const jenisIzin = String(izinHariIni?._kategori || '').trim().toLowerCase()
+          const isSakit = jenisIzin === 'sakit'
+          const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
+          const isCuti = jenisIzin === 'cuti'
+          const isTidakMasukIzin = jenisIzin === 'tidak masuk'
+          const adaIzin = isSakit || isPerjadin || isCuti
+          const adaIjinSemua = adaIzin || isTidakMasukIzin
+          const isApprovedLeave = adaIjinSemua && (izinHariIni?._accState || getLeaveApprovalState(izinHariIni)) === 'ACC'
+
+          const rawStatus = String(r.status || '').trim()
+          const statusLower = rawStatus.toLowerCase()
+          const approvalLower = String(r.approval_status || '').trim().toLowerCase()
+
+          const isFieldIn = !adaIzin && !isTidakMasukIzin && (statusLower === 'lapangan' || statusLower === 'lapangan acc' || Boolean(r.is_field_in) || Boolean(r.field_in))
+          const isApprovedFieldIn = isFieldIn && (String(r.field_in_approval || approvalLower || '').trim().toLowerCase() === 'disetujui' || statusLower === 'lapangan acc')
+
+          const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
+          const earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
+          const isFieldOut = !adaIzin && !isTidakMasukIzin && (earlyStatusLower === 'lapangan' || earlyStatusLower === 'lapangan acc' || Boolean(r.is_field_out) || Boolean(r.field_out))
+          const isApprovedFieldOut = isFieldOut && (String(r.field_out_approval || earlyApprovalLower || '').trim().toLowerCase() === 'disetujui' || earlyStatusLower === 'lapangan acc')
+
+          const isLateRecord = !isFieldIn && ((r.late_minutes || 0) > 0 || statusLower === 'terlambat' || statusLower === 'terlambat acc')
+          const isApprovedLate = isLateRecord && (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
+
+          let jamPulangDetik = null
+          if (r.pulang_at) {
+            const partsWib = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(r.pulang_at)).split(':')
+            jamPulangDetik = Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
+          }
+          const rowOutFromSec = resolveOutFromSecForDate(tgl, outFromSec, outScheduleData || [])
+          const isEarlyOutRecord = !adaIzin && !isTidakMasukIzin && !isFieldOut && ((jamPulangDetik !== null && jamPulangDetik < rowOutFromSec) || earlyStatusLower === 'pulang cepat' || earlyStatusLower === 'pulang cepat acc')
+          const isApprovedEarlyOut = isEarlyOutRecord && (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
+
+          const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIzin
+          const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIzin
+          const tidakMasuk = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIzin
+
+          if (isLateRecord && !isApprovedLate) potonganAbsensi += 10000
+          if (isEarlyOutRecord && !isApprovedEarlyOut) potonganAbsensi += 10000
+          if (adaIjinSemua) {
+            if (!isApprovedLeave) potonganAbsensi += ALFA_PENALTY_RP
+          } else if (tidakMasuk) {
+            potonganAbsensi += ALFA_PENALTY_RP
+          }
+          if (tidakAbsenPagi && String(r.no_in_approval || '').trim().toLowerCase() !== 'disetujui') potonganAbsensi += 5000
+          if (tidakAbsenSore && String(r.no_out_approval || '').trim().toLowerCase() !== 'disetujui') potonganAbsensi += 5000
+          if (isFieldIn && !isApprovedFieldIn) potonganAbsensi += 5000
+          if (isFieldOut && !isApprovedFieldOut) potonganAbsensi += 5000
         }
 
+        const holidayMapSlip = buildHolidayMapForPdf(holidayData || holidays, selectedBranch?.id || '')
         const alfaDatesSlip = collectAutoAlfaDates({
           emp, startDate: prevStartDate, endDate: prevEndDate,
           todayWibIso: toWibIsoDate(), holidayMap: holidayMapSlip, coveredDatesSet: existingSlipDates,
@@ -1777,7 +1581,7 @@ export default function Absen() {
     }
   }
 
-  async function handleDownloadRekapBulananYtdPdf() {
+async function handleDownloadRekapBulananYtdPdf() {
     setErrorMsg('')
     if (!emp?.id) return notifyError('Data pegawai belum termuat.')
     if (!selectedMonth) return notifyError('Pilih bulan terlebih dahulu.')
@@ -1863,27 +1667,37 @@ export default function Absen() {
         let warning = 0, terlambat = 0, pulangCepat = 0, alfa = autoAlfaDates.length, sakit = 0, ijinPerjadin = 0, cuti = 0, lupaPagi = 0, lupaSore = 0, lapanganPagi = 0, lapanganSore = 0
 
         for (const r of monthRows) {
-          const sig = extractAttendanceDaySignals({
-            row: r,
-            leaveEntry: r._leaveEntry || leaveByDate.get(toIsoDateOnly(r.tanggal)),
-            outFromSec,
-            outSchedules: outScheduleData || [],
-          })
-          const statusLower = String(r.status || '').trim().toLowerCase()
-          const isWarning = !sig.isFieldIn && statusLower === 'warning'
-          const isAlfaRow = sig.tidakMasuk
+          const tgl = toIsoDateOnly(r.tanggal)
+          const izinHariIni = r._leaveEntry || leaveByDate.get(tgl)
+          const jenisIzin = String(izinHariIni?._kategori || '').trim().toLowerCase()
+          const isSakit = jenisIzin === 'sakit'
+          const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
+          const isCuti = jenisIzin === 'cuti'
+          const isTidakMasukIzin = jenisIzin === 'tidak masuk'
+          const adaIzin = isSakit || isPerjadin || isCuti
 
-          if (sig.isSakit) sakit += 1
-          if (sig.isPerjadin) ijinPerjadin += 1
-          if (sig.isCuti) cuti += 1
-          if (isAlfaRow) alfa += 1
-          if (isWarning) warning += 1
-          if (sig.isUnapprovedLate) terlambat += 1
-          if (sig.isUnapprovedEarlyOut) pulangCepat += 1
-          if (sig.isUnapprovedNoIn) lupaPagi += 1
-          if (sig.isUnapprovedNoOut) lupaSore += 1
-          if (sig.isFieldIn) lapanganPagi += 1
-          if (sig.isFieldOut) lapanganSore += 1
+          const statusLower = String(r.status || '').trim().toLowerCase()
+          const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase()
+          const isFieldIn = !adaIzin && !isTidakMasukIzin && (statusLower === 'lapangan' || statusLower === 'lapangan acc' || Boolean(r.is_field_in) || Boolean(r.field_in))
+          const isFieldOut = !adaIzin && !isTidakMasukIzin && (earlyStatusLower === 'lapangan' || earlyStatusLower === 'lapangan acc' || Boolean(r.is_field_out) || Boolean(r.field_out))
+          const isWarning = !isFieldIn && statusLower === 'warning'
+          const isTerlambat = !isFieldIn && !isWarning && ((r.late_minutes || 0) > 0 || statusLower === 'terlambat' || statusLower === 'terlambat acc')
+
+          let jamPulangDetik = null
+          if (r.pulang_at) {
+            const partsWib = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(r.pulang_at)).split(':')
+            jamPulangDetik = Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
+          }
+          const rowOutFromSec = resolveOutFromSecForDate(tgl, outFromSec, outScheduleData || [])
+          const isEarlyOut = !adaIzin && !isTidakMasukIzin && !isFieldOut && ((jamPulangDetik !== null && jamPulangDetik < rowOutFromSec) || earlyStatusLower === 'pulang cepat' || earlyStatusLower === 'pulang cepat acc')
+
+          const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIzin
+          const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIzin
+          const isAlfaRow = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIzin
+
+          if (isSakit) sakit += 1; if (isPerjadin) ijinPerjadin += 1; if (isCuti) cuti += 1
+          if (isAlfaRow) alfa += 1; if (isWarning) warning += 1; if (isTerlambat) terlambat += 1; if (isEarlyOut) pulangCepat += 1
+          if (tidakAbsenPagi) lupaPagi += 1; if (tidakAbsenSore) lupaSore += 1; if (isFieldIn) lapanganPagi += 1; if (isFieldOut) lapanganSore += 1
         }
 
         totals.warning += warning; totals.terlambat += terlambat; totals.pulangCepat += pulangCepat; totals.alfa += alfa
@@ -2109,72 +1923,87 @@ export default function Absen() {
           ]
         }
         if (r._isAlfaGap) {
-          const dayCat = getPdfDayCategory(tgl, holidayMap)
-          const dayPen = computeAttendancePenalty({
-            nip: emp?.nip,
-            isHolidayOrWeekend: dayCat.type !== 'workday',
-            isFullAbsence: true,
-            isLeaveApproved: false,
-          })
-          totalIjinTidakMasuk += 1
-          totalPotTidakMasuk += dayPen.fullAbsence
-          return [
-            formatTanggalSlash(r.tanggal),
-            r.branches?.nama || defaultBranchName,
-            '-',
-            'Alfa',
-            '-',
-            '',
-            '', '', '', '1',
-            '', '', '',
-            dayPen.fullAbsence ? dayPen.fullAbsence.toLocaleString('id-ID') : '',
-            '', '', '', '',
-          ]
+          totalIjinTidakMasuk += 1; totalPotTidakMasuk += ALFA_PENALTY_RP
+          return [formatTanggalSlash(r.tanggal), r.branches?.nama || defaultBranchName, '-', 'Alfa', '-', '', '', '', '1', '', '', '', ALFA_PENALTY_RP.toLocaleString('id-ID'), '', '', '', '']
         }
 
-        const sig = extractAttendanceDaySignals({
-          row: r,
-          leaveEntry: leaveByDate.get(tgl),
-          outFromSec,
-          outSchedules: outScheduleData || [],
-        })
-        const dayCat = getPdfDayCategory(tgl, holidayMap)
-        const dayPen = computeAttendancePenalty({
-          nip: emp?.nip,
-          isHolidayOrWeekend: dayCat.type !== 'workday',
-          isFullAbsence: sig.adaIjinSemua || sig.tidakMasuk,
-          isLeaveApproved: sig.isApprovedLeave,
-          fieldIn: { active: sig.isFieldIn, approved: sig.isApprovedFieldIn },
-          fieldOut: { active: sig.isFieldOut, approved: sig.isApprovedFieldOut },
-          late: { active: sig.isUnapprovedLate, approved: false },
-          earlyOut: { active: sig.isUnapprovedEarlyOut, approved: false },
-          missingIn: { active: sig.isUnapprovedNoIn, approved: false },
-          missingOut: { active: sig.isUnapprovedNoOut, approved: false },
-        })
+        const izinHariIni = leaveByDate.get(tgl)
+        const jenisIzin = String(izinHariIni?._kategori || '').trim().toLowerCase()
+        const isSakit = jenisIzin === 'sakit'
+        const isPerjadin = jenisIzin === 'perjalanan dinas' || jenisIzin === 'perjadin'
+        const isCuti = jenisIzin === 'cuti'
+        const isTidakMasukIzin = jenisIzin === 'tidak masuk'
+        const adaIzin = isSakit || isPerjadin || isCuti
+        const adaIjinSemua = adaIzin || isTidakMasukIzin
+        const leaveAccState = izinHariIni?._accState || getLeaveApprovalState(izinHariIni)
+        const isApprovedLeave = adaIjinSemua && leaveAccState === 'ACC'
+        const isRejectedLeave = adaIjinSemua && leaveAccState === 'TOLAK'
 
-        if (sig.isSakit) totalSakit += 1
-        if (sig.isPerjadin) totalPerjadin += 1
-        if (sig.isTidakMasukIzin) totalIjinTidakMasuk += 1
-        if (sig.isCuti) {
-          totalCuti += 1
-          if (!sig.isRejectedLeave) totalCutiTerpakai += 1
+        const rawStatus = String(r.status || '').trim(), statusLower = rawStatus.toLowerCase(), approvalLower = String(r.approval_status || '').trim().toLowerCase()
+        const isFieldIn = !adaIzin && !isTidakMasukIzin && (statusLower === 'lapangan' || statusLower === 'lapangan acc' || Boolean(r.is_field_in) || Boolean(r.field_in))
+        const isApprovedFieldIn = isFieldIn && (String(r.field_in_approval || approvalLower || '').trim().toLowerCase() === 'disetujui' || statusLower === 'lapangan acc')
+
+        const earlyStatusLower = String(r.early_out_status || '').trim().toLowerCase(), earlyApprovalLower = String(r.early_out_approval || '').trim().toLowerCase()
+        const isFieldOut = !adaIzin && !isTidakMasukIzin && (earlyStatusLower === 'lapangan' || earlyStatusLower === 'lapangan acc' || Boolean(r.is_field_out) || Boolean(r.field_out))
+        const isApprovedFieldOut = isFieldOut && (String(r.field_out_approval || earlyApprovalLower || '').trim().toLowerCase() === 'disetujui' || earlyStatusLower === 'lapangan acc')
+
+        const isLateRecord = !isFieldIn && ((r.late_minutes || 0) > 0 || statusLower === 'terlambat' || statusLower === 'terlambat acc')
+        const isApprovedLate = isLateRecord && (approvalLower === 'disetujui' || statusLower === 'terlambat acc')
+        const isUnapprovedLate = isLateRecord && !isApprovedLate
+
+        const isLupaAbsenPagi = !adaIzin && !isTidakMasukIzin && !r.masuk_at && (Boolean(r.pulang_at) || statusLower === 'lupa absen')
+        const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIzin
+        const tidakAbsenSore = Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIzin
+        const tidakMasuk = (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIzin
+
+        const noInStatusLower = String(r.no_in_status || '').trim().toLowerCase(), noInApprovalLower = String(r.no_in_approval || '').trim().toLowerCase()
+        const isNoInRecord = tidakAbsenPagi || noInStatusLower === 'tidak absen pagi' || noInStatusLower === 'tidak absen pagi acc'
+        const isUnapprovedNoIn = tidakAbsenPagi && !(isNoInRecord && (noInApprovalLower === 'disetujui' || noInStatusLower === 'tidak absen pagi acc'))
+
+        const noOutStatusLower = String(r.no_out_status || '').trim().toLowerCase(), noOutApprovalLower = String(r.no_out_approval || '').trim().toLowerCase()
+        const isNoOutRecord = tidakAbsenSore || noOutStatusLower === 'tidak absen sore' || noOutStatusLower === 'tidak absen sore acc'
+        const isUnapprovedNoOut = tidakAbsenSore && !(isNoOutRecord && (noOutApprovalLower === 'disetujui' || noOutStatusLower === 'tidak absen sore acc'))
+
+        let statusMasuk = ''
+        if (r.masuk_at) {
+          if (isFieldIn) statusMasuk = isApprovedFieldIn ? 'Lapangan ACC' : 'Lapangan'
+          else if (isApprovedLate) statusMasuk = 'Terlambat ACC'
+          else if (isUnapprovedLate) statusMasuk = 'Terlambat'
+          else if (statusLower === 'warning') statusMasuk = 'Warning'
+        } else if (isLupaAbsenPagi) statusMasuk = 'Lupa Absen'
+
+        let jamPulangDetik = null
+        if (r.pulang_at) {
+          const partsWib = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(r.pulang_at)).split(':')
+          jamPulangDetik = Number(partsWib[0]) * 3600 + Number(partsWib[1]) * 60 + Number(partsWib[2] || 0)
         }
+        const rowOutFromSec = resolveOutFromSecForDate(tgl, outFromSec, outScheduleData || [])
+        const isEarlyOutRecord = !adaIzin && !isTidakMasukIzin && !isFieldOut && ((jamPulangDetik !== null && jamPulangDetik < rowOutFromSec) || earlyStatusLower === 'pulang cepat' || earlyStatusLower === 'pulang cepat acc')
+        const isApprovedEarlyOut = isEarlyOutRecord && (earlyApprovalLower === 'disetujui' || earlyStatusLower === 'pulang cepat acc')
+        const isUnapprovedEarlyOut = isEarlyOutRecord && !isApprovedEarlyOut
 
-        totalPotTerlambat += dayPen.late
-        totalPotPulangCepat += dayPen.earlyOut
-        totalPotTidakMasuk += dayPen.fullAbsence
-        totalPotTidakAbsenPagi += dayPen.missingIn
-        totalPotTidakAbsenSore += dayPen.missingOut
-        totalPotLapanganPagi += dayPen.fieldIn
-        totalPotLapanganSore += dayPen.fieldOut
+        const statusPulang = tidakAbsenSore ? 'Tidak absen' : isFieldOut ? (isApprovedFieldOut ? 'Lapangan ACC' : 'Lapangan') : isEarlyOutRecord ? (isApprovedEarlyOut ? 'Pulang Cepat ACC' : 'Pulang cepat') : ''
+
+        const potTerlambat = isUnapprovedLate ? 10000 : 0
+        const potPulangCepat = isUnapprovedEarlyOut ? 10000 : 0
+        const potTidakMasuk = adaIjinSemua ? (isApprovedLeave ? 0 : ALFA_PENALTY_RP) : tidakMasuk ? ALFA_PENALTY_RP : 0
+        const potTidakAbsenPagi = isUnapprovedNoIn ? 5000 : 0
+        const potTidakAbsenSore = isUnapprovedNoOut ? 5000 : 0
+        const potLapanganPagi = isFieldIn && !isApprovedFieldIn ? 5000 : 0
+        const potLapanganSore = isFieldOut && !isApprovedFieldOut ? 5000 : 0
+
+        if (isSakit) totalSakit += 1; if (isPerjadin) totalPerjadin += 1; if (isTidakMasukIzin) totalIjinTidakMasuk += 1
+        if (isCuti) { totalCuti += 1; if (!isRejectedLeave) totalCutiTerpakai += 1 }
+        totalPotTerlambat += potTerlambat; totalPotPulangCepat += potPulangCepat; totalPotTidakMasuk += potTidakMasuk
+        totalPotTidakAbsenPagi += potTidakAbsenPagi; totalPotTidakAbsenSore += potTidakAbsenSore; totalPotLapanganPagi += potLapanganPagi; totalPotLapanganSore += potLapanganSore
 
         return [
-          formatTanggalSlash(r.tanggal), r.branches?.nama || defaultBranchName, formatJamWib(r.masuk_at), sig.statusMasuk,
-          formatJamWib(r.pulang_at), sig.statusPulang, sig.isSakit ? '1' : '', sig.isPerjadin ? '1' : '', sig.isTidakMasukIzin ? '1' : '', sig.isCuti ? '1' : '',
-          dayPen.late ? dayPen.late.toLocaleString('id-ID') : '', dayPen.earlyOut ? dayPen.earlyOut.toLocaleString('id-ID') : '',
-          dayPen.fullAbsence ? dayPen.fullAbsence.toLocaleString('id-ID') : '', dayPen.missingIn ? dayPen.missingIn.toLocaleString('id-ID') : '',
-          dayPen.missingOut ? dayPen.missingOut.toLocaleString('id-ID') : '', dayPen.fieldIn ? dayPen.fieldIn.toLocaleString('id-ID') : '',
-          dayPen.fieldOut ? dayPen.fieldOut.toLocaleString('id-ID') : '',
+          formatTanggalSlash(r.tanggal), r.branches?.nama || defaultBranchName, formatJamWib(r.masuk_at), statusMasuk,
+          formatJamWib(r.pulang_at), statusPulang, isSakit ? '1' : '', isPerjadin ? '1' : '', isTidakMasukIzin ? '1' : '', isCuti ? '1' : '',
+          potTerlambat ? potTerlambat.toLocaleString('id-ID') : '', potPulangCepat ? potPulangCepat.toLocaleString('id-ID') : '',
+          potTidakMasuk ? potTidakMasuk.toLocaleString('id-ID') : '', potTidakAbsenPagi ? potTidakAbsenPagi.toLocaleString('id-ID') : '',
+          potTidakAbsenSore ? potTidakAbsenSore.toLocaleString('id-ID') : '', potLapanganPagi ? potLapanganPagi.toLocaleString('id-ID') : '',
+          potLapanganSore ? potLapanganSore.toLocaleString('id-ID') : '',
         ]
       })
 
