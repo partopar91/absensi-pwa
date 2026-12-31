@@ -363,6 +363,15 @@ const NO_POTONGAN = {
   potLapanganSore: '',
 }
 
+// Pengurus (NIP 1-6) dan akun admin tidak ditampilkan di rekap
+function isHiddenFromRekap(nip, nama) {
+  return (
+    getNipGroup(nip) === 'board' ||
+    String(nip ?? '').trim() === '1000' ||
+    String(nama || '').trim().toLowerCase() === 'admin'
+  )
+}
+
 function toStandbyRow(base) {
   return {
     ...base,
@@ -1309,6 +1318,7 @@ export default function AdminRekap() {
     const holidayMap = buildHolidayMap(holidays, selectedBranchObj?.id || '')
 
     const policyRows = mappedRows.flatMap((r) => {
+      if (isHiddenFromRekap(r.nip, r.pegawai)) return []
       const group = getNipGroup(r.nip)
       const iso = `${r.tahunStr}-${r.bulanStr}-${r.hariStr}`
       const isWorkday = getDayCategory(iso, holidayMap).type === 'workday'
@@ -1316,9 +1326,8 @@ export default function AdminRekap() {
         return isWorkday && iso <= todayWibIso ? [toStandbyRow(r)] : []
       }
       let row = r
-      if (group === 'board' || !isWorkday) row = { ...row, ...NO_POTONGAN }
+      if (!isWorkday) row = { ...row, ...NO_POTONGAN }
       else if (row.potTidakMasuk) row = { ...row, ...NO_POTONGAN, potTidakMasuk: row.potTidakMasuk }
-      if (group === 'board' || group === 'sim') row = { ...row, excludeFromAggregation: true }
       return [row]
     })
 
@@ -1408,7 +1417,7 @@ export default function AdminRekap() {
           if (existingEmpDate.has(`${empId}__${isoDate}`)) continue
 
           const group = getNipGroup(emp.nip)
-          if (group === 'board') continue
+          if (isHiddenFromRekap(emp.nip, emp.nama)) continue
           const joinIso = toIsoDateOnly(emp.tanggal_masuk || emp.created_at)
           if (joinIso && isoDate < joinIso) continue
           // Alfa baru dihitung setelah harinya lewat
@@ -1500,9 +1509,7 @@ export default function AdminRekap() {
           filledRows.push(
             group === 'standby'
               ? toStandbyRow({ ...alfaRow, id: `standby-${empId}-${isoDate}` })
-              : group === 'sim'
-                ? { ...alfaRow, excludeFromAggregation: true }
-                : alfaRow
+              : alfaRow
           )
           addedAlfa = true
         }

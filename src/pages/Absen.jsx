@@ -1957,7 +1957,7 @@ export default function Absen() {
         policy.standbyAutoPresent
           ? '*Catatan: NIP 7–10 (pos standby/jaga kantor) otomatis hadir 07.00–17.00 pada hari kerja efektif dan bebas potongan.'
           : policy.group === 'sim'
-            ? '*Catatan: NIP 0 (mode simulasi) dikecualikan dari SUM/AVG; potongan mengikuti aturan reguler.'
+            ? '*Catatan: NIP 0 (mode simulasi) mengikuti aturan potongan reguler.'
             : '*Catatan: Seluruh frekuensi kejadian digabung (ACC / Tolak / Pending). Warning dipisah dari Terlambat.',
         14,
         finalY
