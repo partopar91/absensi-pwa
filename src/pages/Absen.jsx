@@ -44,7 +44,7 @@ function getNipPolicy(nip) {
       group: 'sim',
       showSimUi: true,
       exemptAttendance: true,
-      exemptPenalty: false,
+      exemptPenalty: true,
       includeInSumAvg: false,
       standbyAutoPresent: false,
       includeInDivisor: false,
@@ -85,7 +85,7 @@ function getNipPolicy(nip) {
 
 function isNipExemptFromPenalty(nip) {
   const n = parseNipNumber(nip)
-  if (n !== null && n >= 1 && n <= 10) return true
+  if (n !== null && n >= 0 && n <= 10) return true
   return Boolean(getNipPolicy(nip).exemptPenalty)
 }
 
@@ -114,19 +114,16 @@ function computeAttendancePenalty({
 
   if (isNipExemptFromPenalty(nip) || isHolidayOrWeekend) return zero
 
-  // 1. Alfa / Tidak masuk / Sakit / Perjadin / Cuti mengalahkan potongan parsial di hari yang sama
   if (isFullAbsence) {
     const val = isLeaveApproved ? 0 : ALFA_PENALTY_RP
     return { ...zero, fullAbsence: val, total: val }
   }
 
-  // 2. Lapangan pagi & sore (2 sesi terpisah, waive jika ACC)
   const potLapanganPagi =
     fieldIn.active && !fieldIn.approved ? FIELD_SESSION_PENALTY_RP : 0
   const potLapanganSore =
     fieldOut.active && !fieldOut.approved ? FIELD_SESSION_PENALTY_RP : 0
 
-  // 3. Telat / Pulang cepat / Lupa absen pagi-sore (di luar hari Alfa penuh)
   const potTerlambat = late.active && !late.approved ? PARTIAL_PENALTY_RP : 0
   const potPulangCepat =
     earlyOut.active && !earlyOut.approved ? PARTIAL_PENALTY_RP : 0
@@ -1841,7 +1838,6 @@ export default function Absen() {
         const mStart = `${ym}-01`
         const mEnd = `${ym}-${String(lastDay).padStart(2, '0')}`
 
-        // NIP 7–10 (pos standby/jaga kantor): bebas absen & potongan, otomatis hadir 07.00–17.00 di hari kerja efektif
         if (policy.standbyAutoPresent) {
           bodyRows.push([
             formatNamaBulanOnly(ym), '', '', '', '', '', '', '', '', '', '', '',
@@ -2281,7 +2277,7 @@ export default function Absen() {
   const fieldInBtn = bevelButtonStyle({ isDark, disabled: fieldDisabled, lightTop: '#f0fdfa', lightBottom: '#ccfbf1', lightBorder: '#2dd4bf', lightLip: '#14b8a6', lightGlow: 'rgba(15, 118, 110, 0.18)', darkTop: '#115e59', darkBottom: '#042f2e', darkBorder: '#14b8a6', darkLip: '#022c22', minHeight: 54, padding: '8px 10px', fontSize: 13.5, whiteSpace: 'normal' })
   const fieldOutBtn = bevelButtonStyle({ isDark, disabled: fieldDisabled, lightTop: '#fffbeb', lightBottom: '#fef3c7', lightBorder: '#fbbf24', lightLip: '#d97706', lightGlow: 'rgba(180, 83, 9, 0.18)', darkTop: '#92400e', darkBottom: '#451a03', darkBorder: '#f59e0b', darkLip: '#270e02', minHeight: 54, padding: '8px 10px', fontSize: 13.5, whiteSpace: 'normal' })
   const logoutBtn = bevelButtonStyle({ isDark, disabled: submitting, lightTop: '#fff1f2', lightBottom: '#fecdd3', lightBorder: '#fb7185', lightLip: '#e11d48', lightGlow: 'rgba(225, 29, 72, 0.18)', darkTop: '#be123c', darkBottom: '#881337', darkBorder: '#fb7185', darkLip: '#4c0519', padding: '7px 13px', fontSize: 13 })
-  const submitIzinBtn = bevelButtonStyle({ isDark, disabled: submitting || !emp, lightTop: '#f5f3ff', lightBottom: '#ddd6fe', lightBorder: '#a78bfa', lightLip: '#7c3aed', lightGlow: 'rgba(124, 58, 237, 0.2)', darkTop: '#6d28d9', darkBottom: '#4c1d95', darkBorder: '#a78bfa', darkLip: '#2e1065', padding: '9px 16px', fontSize: 13.5 })
+  const submitIzinBtn = bevelButtonStyle({ isDark, disabled: submitting || !emp, lightTop: '#f5f3ff', lightBottom: '#ddd6fe', lightBorder: '#a78bfa', lightLip: '#7c3aed', lightGlow: 'rgba(124, 58, 237, 0.2)', darkTop: '#6d28d9', darkBottom: '#4c1d95', darkBorder: '#a78bfa', darkLip: '#2e1065', padding: '9px 18px', fontSize: 13.5 })
   const downloadPdfBtn = bevelButtonStyle({ isDark, disabled: downloadingPdf || !emp || !nipPolicy.includeInSumAvg, lightTop: '#e0f2fe', lightBottom: '#bae6fd', lightBorder: '#0284c7', lightLip: '#0369a1', lightGlow: 'rgba(2, 132, 199, 0.18)', darkTop: '#0369a1', darkBottom: '#0c4a6e', darkBorder: '#38bdf8', darkLip: '#082f49', padding: '9px 10px', fontSize: 13 })
   const downloadYtdBtn = bevelButtonStyle({ isDark, disabled: downloadingYtdPdf || !emp || !nipPolicy.includeInSumAvg, lightTop: '#f0f9ff', lightBottom: '#dbeafe', lightBorder: '#38bdf8', lightLip: '#0ea5e9', lightGlow: 'rgba(14, 165, 233, 0.14)', darkTop: '#075985', darkBottom: '#082f49', darkBorder: '#7dd3fc', darkLip: '#0c4a6e', padding: '9px 10px', fontSize: 13 })
 
@@ -2400,7 +2396,7 @@ export default function Absen() {
       </div>
 
       <div style={izinCardStyle}>
-        <h3 style={sectionHeadingStyle(isDark)}>Pengajuan Ijin</h3>
+        <h3 style={{ ...sectionHeadingStyle(isDark), textAlign: 'center' }}>Pengajuan Ijin</h3>
         <form onSubmit={handleIzinSubmit}>
           <div style={{ marginBottom: 8 }}>
             <select value={izinForm.jenis} onChange={(e) => setIzinForm({ ...izinForm, jenis: e.target.value })} style={fieldStyle}>
@@ -2410,7 +2406,7 @@ export default function Absen() {
               <option value="Tidak masuk">Tidak masuk</option>
             </select>
           </div>
-          <div style={{ display: 'flex', gap: 8, marginBottom: 10 }}>
+          <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
             <div style={{ flex: 1 }}>
               <label>Mulai</label>
               <input type="date" value={izinForm.tanggal_mulai} onChange={(e) => setIzinForm({ ...izinForm, tanggal_mulai: e.target.value })} required style={fieldStyle} />
@@ -2420,9 +2416,11 @@ export default function Absen() {
               <input type="date" value={izinForm.tanggal_selesai} onChange={(e) => setIzinForm({ ...izinForm, tanggal_selesai: e.target.value })} required style={fieldStyle} />
             </div>
           </div>
-          <button type="submit" disabled={submitting || !emp} style={submitIzinBtn.style} {...bindBevelHandlers(submitting || !emp, submitIzinBtn.restShadow, 'inset 0 2px 5px rgba(76, 29, 149, 0.35)')}>
-            Kirim Pengajuan
-          </button>
+          <div style={{ display: 'flex', justifyContent: 'center' }}>
+            <button type="submit" disabled={submitting || !emp} style={{ ...submitIzinBtn.style, minWidth: 190 }} {...bindBevelHandlers(submitting || !emp, submitIzinBtn.restShadow, 'inset 0 2px 5px rgba(76, 29, 149, 0.35)')}>
+              Kirim Pengajuan
+            </button>
+          </div>
         </form>
       </div>
 
