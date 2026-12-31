@@ -12,19 +12,19 @@ const FIELD_SESSION_PENALTY_RP = 25000
 const PARTIAL_PENALTY_RP = 10000
 
 const PDF_MARKER_THEME = {
-  saturday: { fill: [226, 232, 240], text: [51, 65, 85] },
-  sunday: { fill: [254, 226, 226], text: [153, 27, 27] },
-  holiday: { fill: [254, 243, 199], text: [146, 64, 14] },
+  saturday: { fill: [241, 245, 249], text: [51, 65, 85] },
+  sunday: { fill: [238, 242, 255], text: [67, 56, 202] },
+  holiday: { fill: [254, 242, 242], text: [185, 28, 28] },
   joint_leave: { fill: [224, 242, 254], text: [7, 89, 133] },
 }
 
 const PDF_STATUS_THEME = {
-  warning: { fill: [254, 243, 199], text: [146, 64, 14] },
+  warning: { fill: [254, 249, 195], text: [133, 77, 14] },
   late: { fill: [254, 226, 226], text: [153, 27, 27] },
-  alfa: { fill: [254, 202, 202], text: [127, 29, 29] },
-  forgot: { fill: [255, 237, 213], text: [154, 52, 18] },
-  early: { fill: [254, 249, 195], text: [133, 77, 14] },
-  missing: { fill: [241, 245, 249], text: [71, 85, 105] },
+  alfa: { fill: [252, 231, 243], text: [157, 23, 77] },
+  forgot: { fill: [237, 233, 254], text: [91, 33, 182] },
+  early: { fill: [224, 242, 254], text: [3, 105, 161] },
+  missing: { fill: [255, 237, 213], text: [154, 52, 18] },
   field: { fill: [204, 251, 241], text: [15, 118, 110] },
   acc: { fill: [220, 252, 231], text: [22, 101, 52] },
 }
@@ -43,8 +43,8 @@ function getNipPolicy(nip) {
     return {
       group: 'sim',
       showSimUi: true,
-      exemptAttendance: true,
-      exemptPenalty: true,
+      exemptAttendance: false,
+      exemptPenalty: false,
       allowPdfExport: true,
       includeInSumAvg: false,
       standbyAutoPresent: false,
@@ -89,7 +89,7 @@ function getNipPolicy(nip) {
 
 function isNipExemptFromPenalty(nip) {
   const n = parseNipNumber(nip)
-  if (n !== null && n >= 0 && n <= 10) return true
+  if (n !== null && n >= 1 && n <= 10) return true
   return Boolean(getNipPolicy(nip).exemptPenalty)
 }
 
@@ -413,7 +413,7 @@ function normalizeHolidayRow(row) {
   } else if (rawKind.includes('thr') || rawKind.includes('lebaran') || rawKind.includes('idul fitri') || rawKind.includes('natal')) {
     kind = 'thr'
   }
-  const label = String(row.nama || row.name || row.judul || row.title || row.keterangan || '').trim()
+  const label = String(row.nama || row.name || row.judul || row.title || row.keterangan || row.label || row.nama_libur || row.deskripsi || row.description || '').trim()
   return {
     ...row,
     startIso,
@@ -612,7 +612,8 @@ function collectAutoAlfaDates({
   for (const isoDate of enumerateDatesInclusive(startDate, clampedEnd)) {
     const cat = getPdfDayCategory(isoDate, holidayMap, workingDays)
     if (cat.type !== 'workday') continue
-    if (!isEmployeeActiveOnDate(emp, isoDate, activationMap)) continue
+    // NIP 0 (simulasi) tidak dibatasi aktivasi H+1
+    if (!isEmployeeActiveOnDate(emp, isoDate, nipPolicy.group === 'sim' ? null : activationMap)) continue
     if (coveredDatesSet?.has(isoDate)) continue
     result.push(isoDate)
   }
