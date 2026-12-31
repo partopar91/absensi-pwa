@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { sb } from '../supabase'
 
+const RESET_REDIRECT_URL = 'https://absensi-pwa-dusky.vercel.app/reset-password'
+
 function bevelButtonStyle({
   gradient,
   border,
@@ -55,7 +57,7 @@ export default function Login({ onSuccess }) {
   const [pressedBtn, setPressedBtn] = useState('')
   const [loadingLogin, setLoadingLogin] = useState(false)
   const [loadingReset, setLoadingReset] = useState(false)
-  const [status, setStatus] = useState(null)
+  const [status, setStatus] = useState(null) // { type: 'error' | 'success', message: string }
 
   const buttonInteractions = (key) => ({
     onPointerEnter: () => setHoveredBtn(key),
@@ -137,13 +139,8 @@ export default function Login({ onSuccess }) {
         throw new Error('Masukkan alamat email yang valid untuk reset password.')
       }
 
-      const redirectTo =
-        typeof window !== 'undefined'
-          ? `${window.location.origin}/reset-password`
-          : undefined
-
       const { error } = await sb.auth.resetPasswordForEmail(email, {
-        redirectTo,
+        redirectTo: RESET_REDIRECT_URL,
       })
       if (error) throw error
 
@@ -185,13 +182,22 @@ export default function Login({ onSuccess }) {
       >
         <h2 style={{ margin: 0, fontSize: 24, fontWeight: 700 }}>Login Absensi</h2>
 
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 14, color: '#475569' }}>
+        <label
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            fontSize: 14,
+            color: '#475569',
+          }}
+        >
           <span>NIP atau Email</span>
           <input
             type="text"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
             placeholder="absensi.akhsan@gmail.com"
+            autoComplete="username"
             style={{
               padding: '9px 12px',
               borderRadius: 6,
@@ -203,13 +209,22 @@ export default function Login({ onSuccess }) {
           />
         </label>
 
-        <label style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 14, color: '#475569' }}>
+        <label
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            fontSize: 14,
+            color: '#475569',
+          }}
+        >
           <span>Password</span>
           <input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"
+            autoComplete="current-password"
             style={{
               padding: '9px 12px',
               borderRadius: 6,
@@ -221,7 +236,15 @@ export default function Login({ onSuccess }) {
           />
         </label>
 
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap', marginTop: 6 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'center',
+            gap: 12,
+            flexWrap: 'wrap',
+            marginTop: 6,
+          }}
+        >
           <button
             type="submit"
             disabled={busy}
