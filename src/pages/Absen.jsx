@@ -564,7 +564,10 @@ function buildHolidayMapForPdf(holidays = [], branchId = '') {
 }
 
 function getPdfDayCategory(isoDate, holidayMap, workingDays = [1, 2, 3, 4, 5]) {
-  const holiday = holidayMap.get(isoDate)
+  // Sabtu/Minggu selalu libur, termasuk bila ada weekend_override
+  const isWeekendDay = [0, 6].includes(new Date(`${isoDate}T00:00:00Z`).getUTCDay())
+  const rawDay = holidayMap.get(isoDate)
+  const holiday = isWeekendDay && rawDay?.kind === 'weekend_override' ? undefined : rawDay
   if (holiday?.kind === 'weekend_override') {
     return { type: 'workday', label: holiday.label, kind: '' }
   }
@@ -604,7 +607,7 @@ function collectAutoAlfaDates({
   const nipPolicy = getNipPolicy(emp?.nip)
   if (nipPolicy.exemptAttendance || isNipExemptFromPenalty(emp?.nip)) return []
 
-  const clampedEnd = endDate > todayWibIso ? todayWibIso : endDate
+  const clampedEnd = endDate >= todayWibIso ? shiftIsoDateDays(todayWibIso, -1) : endDate
   if (!startDate || !clampedEnd || startDate > clampedEnd) return []
 
   const activationMap = readActivationMap()
@@ -876,7 +879,7 @@ function extractAttendanceDaySignals({ row, leaveEntry, outFromSec, outSchedules
     !row?.masuk_at &&
     (Boolean(row?.pulang_at) || statusLower === 'lupa absen')
   const tidakAbsenPagi = !row?.masuk_at && !adaIzin && !isTidakMasukIzin
-  const tidakAbsenSore = Boolean(row?.masuk_at) && !row?.pulang_at && !adaIzin && !isTidakMasukIzin
+  const tidakAbsenSore = Boolean(row?.masuk_at) && !row?.pulang_at && !adaIzin && !isTidakMasukIzin && tgl < toWibIsoDate()
   const tidakMasuk = (!row?.masuk_at && !row?.pulang_at && !adaIzin) || isTidakMasukIzin
 
   const noInStatusLower = String(row?.no_in_status || '').trim().toLowerCase()
@@ -1031,11 +1034,11 @@ export default function Absen() {
   const activeSimEnabled = isSimulationNip && simEnabled
 
   useEffect(() => {
-    if (!isSimulationNip) {
+    if (emp && !isSimulationNip) {
       setSimEnabled(false)
       setSimDateTime('')
     }
-  }, [isSimulationNip])
+  }, [emp, isSimulationNip])
 
   function notifyError(msg) {
     setStatusMsg('')
@@ -1834,7 +1837,7 @@ export default function Absen() {
         }
       }
 
-      const totals = { warning: 0, terlambat: 0, pulangCepat: 0, alfa: 0, sakit: 0, ijinPerjadin: 0, cuti: 0, lupaPagi: 0, lupaSore: 0, lapanganPagi: 0, lapanganSore: 0 }
+      const totals = { hadir: 0, warning: 0, terlambat: 0, pulangCepat: 0, alfa: 0, sakit: 0, ijinPerjadin: 0, cuti: 0, lupaPagi: 0, lupaSore: 0, lapanganPagi: 0, lapanganSore: 0 }
       const bodyRows = []
 
       for (let m = 1; m <= endMonthNum; m++) {
@@ -1845,8 +1848,16 @@ export default function Absen() {
         const mEnd = `${ym}-${String(lastDay).padStart(2, '0')}`
 
         if (policy.standbyAutoPresent) {
+          let hadirStandby = 0
+          for (let d = 1; d <= lastDay; d++) {
+            const iso = `${ym}-${String(d).padStart(2, '0')}`
+            if (iso > todayWibIso || !isEmployeeActiveOnDate(emp, iso)) continue
+            const type = getPdfDayCategory(iso, holidayMap).type
+            if (type !== 'weekend' && type !== 'holiday') hadirStandby += 1
+          }
+          totals.hadir += hadirStandby
           bodyRows.push([
-            formatNamaBulanOnly(ym), '', '', '', '', '', '', '', '', '', '', '',
+            formatNamaBulanOnly(ym), hadirStandby ? String(hadirStandby) : '', '', '', '', '', '', '', '', '', '', '', '',
           ])
           continue
         }
@@ -1893,15 +1904,17 @@ export default function Absen() {
         totals.lupaSore += lupaSore; totals.lapanganPagi += lapanganPagi; totals.lapanganSore += lapanganSore
 
         const fmtCell = (n) => (n > 0 ? String(n) : '')
+        const hadir = monthRows.filter((r) => r.masuk_at || r.pulang_at).length
+        totals.hadir += hadir
         bodyRows.push([
-          formatNamaBulanOnly(ym), fmtCell(warning), fmtCell(terlambat), fmtCell(pulangCepat),
+          formatNamaBulanOnly(ym), fmtCell(hadir), fmtCell(warning), fmtCell(terlambat), fmtCell(pulangCepat),
           fmtCell(alfa), fmtCell(sakit), fmtCell(ijinPerjadin), fmtCell(cuti),
           fmtCell(lupaPagi), fmtCell(lupaSore), fmtCell(lapanganPagi), fmtCell(lapanganSore),
         ])
       }
 
       bodyRows.push([
-        'TOTAL YTD', String(totals.warning), String(totals.terlambat), String(totals.pulangCepat),
+        'TOTAL YTD', String(totals.hadir), String(totals.warning), String(totals.terlambat), String(totals.pulangCepat),
         String(totals.alfa), String(totals.sakit), String(totals.ijinPerjadin), String(totals.cuti),
         String(totals.lupaPagi), String(totals.lupaSore), String(totals.lapanganPagi), String(totals.lapanganSore),
       ])
@@ -1922,7 +1935,7 @@ export default function Absen() {
         headStyles: { fillColor: [224, 242, 254], textColor: [12, 74, 110], fontStyle: 'bold', valign: 'middle' },
         head: [
           [
-            { content: 'Bulan', rowSpan: 2 }, { content: 'Warning*', rowSpan: 2 }, { content: 'Terlambat*', rowSpan: 2 },
+            { content: 'Bulan', rowSpan: 2 }, { content: 'Hadir', rowSpan: 2 }, { content: 'Warning*', rowSpan: 2 }, { content: 'Terlambat*', rowSpan: 2 },
             { content: 'Pulang Cepat', rowSpan: 2 }, { content: 'Alfa / Tdk Masuk', rowSpan: 2 }, { content: 'Sakit', rowSpan: 2 },
             { content: 'Ijin / Perjadin', rowSpan: 2 }, { content: 'Cuti', rowSpan: 2 },
             { content: 'Lupa Absen', colSpan: 2 }, { content: 'Lapangan', colSpan: 2 },
@@ -1944,7 +1957,7 @@ export default function Absen() {
         policy.standbyAutoPresent
           ? '*Catatan: NIP 7–10 (pos standby/jaga kantor) otomatis hadir 07.00–17.00 pada hari kerja efektif dan bebas potongan.'
           : policy.group === 'sim'
-            ? '*Catatan: NIP 0 (mode simulasi) dikecualikan dari SUM/AVG dan bebas potongan.'
+            ? '*Catatan: NIP 0 (mode simulasi) dikecualikan dari SUM/AVG; potongan mengikuti aturan reguler.'
             : '*Catatan: Seluruh frekuensi kejadian digabung (ACC / Tolak / Pending). Warning dipisah dari Terlambat.',
         14,
         finalY
@@ -2022,7 +2035,7 @@ export default function Absen() {
           const cat = getPdfDayCategory(isoDate, holidayMap)
           if (cat.type === 'weekend' || cat.type === 'holiday') {
             displayItems.push({ type: 'marker', isoDate, kind: cat.kind, label: `${formatTanggalSlash(isoDate)} — ${cat.label}` })
-          } else {
+          } else if (isoDate <= toWibIsoDate() && isEmployeeActiveOnDate(emp, isoDate)) {
             displayItems.push({
               type: 'row',
               row: {
@@ -2129,8 +2142,8 @@ export default function Absen() {
             'Alfa',
             '-',
             '',
-            '', '', '', '1',
-            '', '', '',
+            '', '', '1', '',
+            '', '',
             dayPen.fullAbsence ? dayPen.fullAbsence.toLocaleString('id-ID') : '',
             '', '', '', '',
           ]

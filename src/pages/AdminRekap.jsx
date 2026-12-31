@@ -281,10 +281,11 @@ function buildHolidayMap(holidays = [], branchId = '') {
 
 function getDayCategory(isoDate, holidayMap, workingDays = [1, 2, 3, 4, 5]) {
   const holiday = holidayMap.get(isoDate)
-  if (holiday?.kind === 'weekend_override') {
+  const isWeekendDay = [0, 6].includes(new Date(`${isoDate}T00:00:00Z`).getUTCDay())
+  if (holiday?.kind === 'weekend_override' && !isWeekendDay) {
     return { type: 'workday', label: holiday.label, markerKind: 'override' }
   }
-  if (holiday) {
+  if (holiday && holiday.kind !== 'weekend_override') {
     const lowerLabel = String(holiday.label || '').toLowerCase()
     const isJointLeave =
       String(holiday.kind || '').toLowerCase() === 'joint_leave' ||
@@ -339,6 +340,58 @@ function resolveBranchName(r, branchList) {
 
   if (brId && !isUuidString(brId)) return brId
   return '-'
+}
+
+// NIP 0 = simulasi, 1-6 = pengurus, 7-10 = standby
+function getNipGroup(nip) {
+  const raw = String(nip ?? '').trim()
+  if (!/^\d+$/.test(raw)) return 'regular'
+  const n = Number(raw)
+  if (n === 0) return 'sim'
+  if (n <= 6) return 'board'
+  if (n <= 10) return 'standby'
+  return 'regular'
+}
+
+const NO_POTONGAN = {
+  potTerlambat: '',
+  potPulangCepat: '',
+  potTidakMasuk: '',
+  potTidakAbsenPagi: '',
+  potTidakAbsenSore: '',
+  potLapanganPagi: '',
+  potLapanganSore: '',
+}
+
+function toStandbyRow(base) {
+  return {
+    ...base,
+    ...NO_POTONGAN,
+    isStandbyAuto: true,
+    canApproveDb: false,
+    canApproveLeave: false,
+    isSyntheticAlfa: false,
+    isLeaveRecord: false,
+    masukJam: '07:00',
+    masukStatus: 'Hadir',
+    pulangJam: '17:00',
+    pulangStatus: '',
+    isWarningMasuk: false,
+    isLateRecord: false,
+    isLupaAbsenPagi: false,
+    isFieldIn: false,
+    isFieldOut: false,
+    isEarlyOutRecord: false,
+    tidakAbsenSore: false,
+    isNoInRecord: false,
+    isNoOutRecord: false,
+    ijinSakit: '',
+    ijinPerjadin: '',
+    ijinTidakMasuk: '',
+    ijinCuti: '',
+    isHariKerja: true,
+    sumber: 'standby_auto',
+  }
 }
 
 function blankIfZero(val) {
@@ -1034,7 +1087,7 @@ export default function AdminRekap() {
 
       const tidakAbsenPagi = !r.masuk_at && !adaIzin && !isTidakMasukIjin
       const tidakAbsenSore =
-        Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIjin
+        Boolean(r.masuk_at) && !r.pulang_at && !adaIzin && !isTidakMasukIjin && tgl < toWibIsoDate()
       const tidakMasuk =
         (!r.masuk_at && !r.pulang_at && !adaIzin) || isTidakMasukIjin
 
@@ -1119,9 +1172,9 @@ export default function AdminRekap() {
             ? 'Pulang cepat'
             : ''
 
-      const potTidakAbsenPagiVal = isUnapprovedNoIn ? 5000 : ''
+      const potTidakAbsenPagiVal = isUnapprovedNoIn ? 10000 : ''
       const potPulangCepatVal = isEarlyOutRecord && !isApprovedEarlyOut ? 10000 : ''
-      const potTidakAbsenSoreVal = isUnapprovedNoOut ? 5000 : ''
+      const potTidakAbsenSoreVal = isUnapprovedNoOut ? 10000 : ''
       const potTidakMasukVal =
         adaIjinSemua
           ? isApprovedLeave
@@ -1130,8 +1183,8 @@ export default function AdminRekap() {
           : tidakMasuk
             ? 50000
             : ''
-      const potLapanganPagiVal = isFieldIn && !isApprovedFieldIn ? 5000 : ''
-      const potLapanganSoreVal = isFieldOut && !isApprovedFieldOut ? 5000 : ''
+      const potLapanganPagiVal = isFieldIn && !isApprovedFieldIn ? 25000 : ''
+      const potLapanganSoreVal = isFieldOut && !isApprovedFieldOut ? 25000 : ''
 
       const rawPegawai = empInfo?.nama || r.employee_id || '-'
       const pegawaiLabel = isUuidString(rawPegawai) ? '-' : rawPegawai
@@ -1248,21 +1301,47 @@ export default function AdminRekap() {
       }
     })
 
-    if (selectedYear === 'ALL' || selectedMonth === 'ALL') {
-      return mappedRows
-    }
-
-    const yearNum = Number(selectedYear)
-    const monthNum = Number(selectedMonth)
-    const lastDay = new Date(Date.UTC(yearNum, monthNum, 0)).getUTCDate()
     const todayWibIso = toWibIsoDate()
-    const activationMap = readActivationMap()
-
     const selectedBranchObj =
       selectedBranch !== 'ALL'
         ? branchList.find((b) => String(b.nama || '').trim() === selectedBranch)
         : null
     const holidayMap = buildHolidayMap(holidays, selectedBranchObj?.id || '')
+
+    const policyRows = mappedRows.flatMap((r) => {
+      const group = getNipGroup(r.nip)
+      const iso = `${r.tahunStr}-${r.bulanStr}-${r.hariStr}`
+      const isWorkday = getDayCategory(iso, holidayMap).type === 'workday'
+      if (group === 'standby') {
+        return isWorkday && iso <= todayWibIso ? [toStandbyRow(r)] : []
+      }
+      let row = r
+      if (group === 'board' || !isWorkday) row = { ...row, ...NO_POTONGAN }
+      else if (row.potTidakMasuk) row = { ...row, ...NO_POTONGAN, potTidakMasuk: row.potTidakMasuk }
+      if (group === 'board' || group === 'sim') row = { ...row, excludeFromAggregation: true }
+      return [row]
+    })
+
+    // Mode bulanan = YTD: isi semua bulan dari Januari sampai bulan terpilih / berjalan
+    const isYtd = mode === 'bulanan'
+    if (selectedYear === 'ALL' || (selectedMonth === 'ALL' && !isYtd)) {
+      return policyRows
+    }
+
+    const yearNum = Number(selectedYear)
+    const currentYear = Number(todayWibIso.slice(0, 4))
+    const endMonth =
+      selectedMonth !== 'ALL'
+        ? Number(selectedMonth)
+        : yearNum < currentYear
+          ? 12
+          : yearNum === currentYear
+            ? Number(todayWibIso.slice(5, 7))
+            : 0
+    const months = isYtd
+      ? Array.from({ length: endMonth }, (_, i) => String(i + 1).padStart(2, '0'))
+      : [selectedMonth]
+    const activationMap = readActivationMap()
 
     const activeEmployees = empList.filter((e) => {
       if (e.active === false || e.is_active === false || e.aktif === false) {
@@ -1284,25 +1363,27 @@ export default function AdminRekap() {
     })
 
     const existingEmpDate = new Set(
-      mappedRows.map((r) => `${r.empKey}__${r.bulanYm}-${r.hariStr}`)
+      policyRows.map((r) => `${r.empKey}__${r.bulanYm}-${r.hariStr}`)
     )
-
-    const daysToCheck =
-      selectedDay !== 'ALL'
-        ? [Number(selectedDay)]
-        : Array.from({ length: lastDay }, (_, i) => i + 1)
 
     const filledRows = []
 
+    for (const month of months) {
+      const lastDay = new Date(Date.UTC(yearNum, Number(month), 0)).getUTCDate()
+      const daysToCheck =
+        !isYtd && selectedDay !== 'ALL'
+          ? [Number(selectedDay)]
+          : Array.from({ length: lastDay }, (_, i) => i + 1)
+
     for (const d of daysToCheck) {
       const dd = String(d).padStart(2, '0')
-      const isoDate = `${selectedYear}-${selectedMonth}-${dd}`
+      const isoDate = `${selectedYear}-${month}-${dd}`
       const cat = getDayCategory(isoDate, holidayMap)
 
-      const dayExisting = mappedRows.filter(
+      const dayExisting = policyRows.filter(
         (r) =>
           r.tahunStr === selectedYear &&
-          r.bulanStr === selectedMonth &&
+          r.bulanStr === month &&
           r.hariStr === dd
       )
       filledRows.push(...dayExisting)
@@ -1326,6 +1407,13 @@ export default function AdminRekap() {
           const empId = String(emp.id || '').trim()
           if (existingEmpDate.has(`${empId}__${isoDate}`)) continue
 
+          const group = getNipGroup(emp.nip)
+          if (group === 'board') continue
+          const joinIso = toIsoDateOnly(emp.tanggal_masuk || emp.created_at)
+          if (joinIso && isoDate < joinIso) continue
+          // Alfa baru dihitung setelah harinya lewat
+          if (group !== 'standby' && isoDate >= todayWibIso) continue
+
           // Guard H+1: hari aktivasi (H+0) dan sebelumnya tidak memicu Alfa (Auto)
           const startH1 = resolveStartAttendanceH1(emp, activationMap)
           if (startH1 && isoDate < startH1) continue
@@ -1347,7 +1435,7 @@ export default function AdminRekap() {
             ? ''
             : Math.max(0, baseSisaCuti - cutiTerpakaiSampaiTgl)
 
-          filledRows.push({
+          const alfaRow = {
             id: `alfa-${empId}-${isoDate}`,
             empKey: empId,
             canApproveDb: false,
@@ -1355,9 +1443,9 @@ export default function AdminRekap() {
             isMarker: false,
             markerKind: '',
             excludeFromAggregation: false,
-            bulanYm: `${selectedYear}-${selectedMonth}`,
+            bulanYm: `${selectedYear}-${month}`,
             tahunStr: selectedYear,
-            bulanStr: selectedMonth,
+            bulanStr: month,
             hariStr: dd,
             tanggal: formatTanggalSlash(isoDate),
             nip: emp.nip ?? '-',
@@ -1408,7 +1496,14 @@ export default function AdminRekap() {
             potLapanganPagi: '',
             potLapanganSore: '',
             sumber: 'auto_gap_fill',
-          })
+          }
+          filledRows.push(
+            group === 'standby'
+              ? toStandbyRow({ ...alfaRow, id: `standby-${empId}-${isoDate}` })
+              : group === 'sim'
+                ? { ...alfaRow, excludeFromAggregation: true }
+                : alfaRow
+          )
           addedAlfa = true
         }
       }
@@ -1423,9 +1518,9 @@ export default function AdminRekap() {
           isMarker: true,
           markerKind: cat.markerKind,
           excludeFromAggregation: true,
-          bulanYm: `${selectedYear}-${selectedMonth}`,
+          bulanYm: `${selectedYear}-${month}`,
           tahunStr: selectedYear,
-          bulanStr: selectedMonth,
+          bulanStr: month,
           hariStr: dd,
           tanggal: formatTanggalSlash(isoDate),
           pegawai: '',
@@ -1433,6 +1528,7 @@ export default function AdminRekap() {
           markerLabel: `${formatTanggalSlash(isoDate)} — ${cat.label}`,
         })
       }
+    }
     }
 
     return filledRows
@@ -1443,6 +1539,7 @@ export default function AdminRekap() {
     empList,
     holidays,
     lvAll,
+    mode,
     outFromSec,
     outSchedules,
     selectedBranch,
@@ -1546,8 +1643,14 @@ export default function AdminRekap() {
   const filteredHarianRows = useMemo(() => {
     return harianRows.filter((r) => {
       if (selectedYear !== 'ALL' && r.tahunStr !== selectedYear) return false
-      if (selectedMonth !== 'ALL' && r.bulanStr !== selectedMonth) return false
       if (
+        selectedMonth !== 'ALL' &&
+        (mode === 'bulanan' ? r.bulanStr > selectedMonth : r.bulanStr !== selectedMonth)
+      ) {
+        return false
+      }
+      if (
+        mode !== 'bulanan' &&
         selectedMonth !== 'ALL' &&
         selectedDay !== 'ALL' &&
         r.hariStr !== selectedDay
@@ -1568,6 +1671,7 @@ export default function AdminRekap() {
     })
   }, [
     harianRows,
+    mode,
     selectedYear,
     selectedMonth,
     selectedDay,
@@ -1747,7 +1851,7 @@ export default function AdminRekap() {
     const map = new Map()
 
     for (const r of filteredHarianRows) {
-      if (r.isMarker || r.excludeFromAggregation) continue
+      if (r.isMarker || r.excludeFromAggregation || r.isStandbyAuto) continue
       const hasMasukStatus = Boolean(String(r.masukStatus || '').trim())
       const hasPulangStatus = Boolean(String(r.pulangStatus || '').trim())
       const hasIjin = Boolean(
@@ -1933,7 +2037,7 @@ export default function AdminRekap() {
       ])
 
       const totalRow = [
-        'Total',
+        'Total YTD',
         blankIfZero(bulananSummary.total.warning),
         blankIfZero(bulananSummary.total.terlambat),
         blankIfZero(bulananSummary.total.lupaAbsen),
@@ -2101,7 +2205,10 @@ export default function AdminRekap() {
         </button>
         <button
           type="button"
-          onClick={() => setMode('bulanan')}
+          onClick={() => {
+            setMode('bulanan')
+            if (selectedYear === 'ALL') setSelectedYear(toWibIsoDate().slice(0, 4))
+          }}
           {...pressHandlers('tab-bulanan')}
           style={tabButtonStyle('bulanan')}
         >
@@ -2670,7 +2777,7 @@ export default function AdminRekap() {
                     </tr>
                   ))}
                   <tr style={{ fontWeight: 700, backgroundColor: '#F1F5F9' }}>
-                    <td style={{ textAlign: 'center' }}>Total</td>
+                    <td style={{ textAlign: 'center' }}>Total YTD</td>
                     <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.warning)}</td>
                     <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.terlambat)}</td>
                     <td style={{ textAlign: 'center' }}>{blankIfZero(bulananSummary.total.lupaAbsen)}</td>
