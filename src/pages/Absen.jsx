@@ -979,16 +979,63 @@ export default function Absen() {
         simDateTime: activeSimEnabled && simDateTime ? simDateTime : undefined,
       })
 
+      // --- TAHAP 1: Unpack payload & deteksi masuk (kind === 'in') ---
+      const payload = res?.data && typeof res.data === 'object' ? res.data : res || {}
+      const att =
+        payload?.attendance && typeof payload.attendance === 'object'
+          ? payload.attendance
+          : payload
+
       if (isField) {
-        notifyStatus(kind === 'in' ? 'Absen masuk Lapangan berhasil.' : 'Absen pulang Lapangan berhasil.')
+        notifyStatus(
+          kind === 'in' ? 'Absen masuk Lapangan berhasil.' : 'Absen pulang Lapangan berhasil.'
+        )
       } else if (kind === 'in') {
+        const statusRaw = String(att?.status ?? payload?.status ?? '').trim().toLowerCase()
+        const lateMinutes = Number(
+          att?.late_minutes ?? payload?.late_minutes ?? payload?.late ?? 0
+        )
+        const isLate =
+          Boolean(att?.is_late ?? payload?.is_late) ||
+          lateMinutes > 0 ||
+          statusRaw.includes('terlambat') ||
+          statusRaw === 'late'
+
         let baseMsg = 'Absen masuk berhasil. Tepat waktu.'
-        if (res?.status === 'Warning') baseMsg = 'Absen masuk berhasil. Warning.'
-        else if ((res?.late || 0) > 0) baseMsg = `Absen masuk berhasil. Terlambat ${res.late} menit.`
-        notifyStatus(res?.forgot_prev_out ? `${baseMsg}\nLupa absen kemarin.` : baseMsg)
+        if (statusRaw === 'warning') {
+          baseMsg = 'Absen masuk berhasil. Warning.'
+        } else if (isLate) {
+          baseMsg =
+            lateMinutes > 0
+              ? `Absen masuk berhasil. Terlambat ${lateMinutes} menit.`
+              : 'Absen masuk berhasil. Terlambat.'
+        }
+
+        const forgotPrevOut = Boolean(att?.forgot_prev_out ?? payload?.forgot_prev_out)
+        notifyStatus(forgotPrevOut ? `${baseMsg}\nLupa absen kemarin.` : baseMsg)
       } else {
-        const isEarly = Boolean(res?.early_out)
-        const isForgotIn = res?.status === 'Lupa Absen'
+        // --- TAHAP 2: Deteksi absen pulang (kind === 'out') ---
+        const earlyStatusRaw = String(
+          att?.early_out_status ?? payload?.early_out_status ?? ''
+        )
+          .trim()
+          .toLowerCase()
+        const statusRaw = String(att?.status ?? payload?.status ?? '').trim().toLowerCase()
+        const isEarly = Boolean(
+          att?.early_out ??
+            payload?.early_out ??
+            att?.is_early_out ??
+            payload?.is_early_out ??
+            earlyStatusRaw.includes('pulang cepat')
+        )
+        const isForgotIn =
+          statusRaw === 'lupa absen' ||
+          Boolean(
+            att?.forgot_in ??
+              payload?.forgot_in ??
+              att?.forgot_prev_in ??
+              payload?.forgot_prev_in
+          )
         const baseOutMsg = isEarly ? 'Absen pulang cepat berhasil' : 'Absen pulang berhasil.'
         notifyStatus(isForgotIn ? `${baseOutMsg}\nLupa absen pagi` : baseOutMsg)
       }
@@ -1833,16 +1880,17 @@ export default function Absen() {
     navigate('/login', { replace: true })
   }
 
+  // --- TAHAP 3: Warna notifikasi case-insensitive ---
+  const statusLowerMsg = statusMsg.toLowerCase()
   const statusColor =
-    statusMsg.includes('Warning') ||
-    statusMsg.includes('Lupa absen pagi') ||
-    statusMsg.includes('Pulang cepat') ||
-    statusMsg.includes('pulang cepat') ||
-    statusMsg.includes('Lupa absen kemarin')
+    statusLowerMsg.includes('warning') ||
+    statusLowerMsg.includes('lupa absen pagi') ||
+    statusLowerMsg.includes('pulang cepat') ||
+    statusLowerMsg.includes('lupa absen kemarin')
       ? '#d97706'
-      : statusMsg.includes('Lapangan')
+      : statusLowerMsg.includes('lapangan')
         ? '#0f766e'
-        : statusMsg.includes('Terlambat')
+        : statusLowerMsg.includes('terlambat')
           ? 'crimson'
           : 'green'
 
