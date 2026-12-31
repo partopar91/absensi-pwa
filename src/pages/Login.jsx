@@ -2,61 +2,74 @@ import { useState } from 'react'
 import { sb } from '../supabase'
 
 function bevelButtonStyle({
-  bg,
+  gradient,
   border,
   color,
   lip,
-  highlight = 'rgba(255, 255, 255, 0.45)',
+  highlight = 'rgba(255, 255, 255, 0.55)',
+  hovered = false,
   pressed = false,
   disabled = false,
 }) {
   if (disabled) {
     return {
-      padding: '9px 16px',
-      borderRadius: 8,
+      padding: '10px 18px',
+      borderRadius: 9,
       border: `1px solid ${border}`,
-      backgroundColor: bg,
+      backgroundImage: gradient,
       color,
       fontWeight: 700,
       fontSize: 13.5,
+      letterSpacing: '0.01em',
       cursor: 'not-allowed',
-      opacity: 0.58,
+      opacity: 0.55,
       boxShadow: 'none',
-      transform: 'translateY(1px)',
+      transform: 'translateY(2px)',
+      transition: 'transform 70ms ease, box-shadow 70ms ease, filter 120ms ease',
     }
   }
 
   return {
-    padding: '9px 16px',
-    borderRadius: 8,
+    padding: '10px 18px',
+    borderRadius: 9,
     border: `1px solid ${border}`,
-    backgroundColor: bg,
+    backgroundImage: gradient,
     color,
     fontWeight: 700,
     fontSize: 13.5,
+    letterSpacing: '0.01em',
     cursor: 'pointer',
+    filter: hovered && !pressed ? 'brightness(1.04)' : 'none',
     boxShadow: pressed
-      ? `inset 0 2px 4px rgba(15, 23, 42, 0.24), 0 1px 0 ${lip}`
-      : `inset 0 1px 0 ${highlight}, 0 3px 0 ${lip}`,
-    transform: pressed ? 'translateY(2px)' : 'translateY(0)',
-    transition: 'transform 70ms ease, box-shadow 70ms ease, background-color 120ms ease',
+      ? `inset 0 3px 6px rgba(15, 23, 42, 0.34), 0 1px 0 ${lip}, 0 2px 4px rgba(15, 23, 42, 0.14)`
+      : `inset 0 2px 1px ${highlight}, inset 0 -2px 2px rgba(15, 23, 42, 0.14), 0 4px 0 ${lip}, 0 7px 12px rgba(15, 23, 42, 0.16)`,
+    transform: pressed ? 'translateY(3px)' : hovered ? 'translateY(-1px)' : 'translateY(0)',
+    transition: 'transform 70ms ease, box-shadow 70ms ease, filter 120ms ease',
   }
 }
 
 export default function Login({ onSuccess }) {
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
+  const [hoveredBtn, setHoveredBtn] = useState('')
   const [pressedBtn, setPressedBtn] = useState('')
   const [loadingLogin, setLoadingLogin] = useState(false)
   const [loadingReset, setLoadingReset] = useState(false)
-  const [status, setStatus] = useState(null) // { type: 'error' | 'success', message: string }
+  const [status, setStatus] = useState(null)
 
-  const pressHandlers = (key) => ({
+  const buttonInteractions = (key) => ({
+    onPointerEnter: () => setHoveredBtn(key),
+    onPointerLeave: () => {
+      setHoveredBtn((cur) => (cur === key ? '' : cur))
+      setPressedBtn((cur) => (cur === key ? '' : cur))
+    },
     onPointerDown: () => setPressedBtn(key),
     onPointerUp: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
-    onPointerLeave: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
     onPointerCancel: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
-    onBlur: () => setPressedBtn((cur) => (cur === key ? '' : cur)),
+    onBlur: () => {
+      setHoveredBtn((cur) => (cur === key ? '' : cur))
+      setPressedBtn((cur) => (cur === key ? '' : cur))
+    },
   })
 
   async function resolveEmailFromIdentifier(raw) {
@@ -181,7 +194,7 @@ export default function Login({ onSuccess }) {
             placeholder="absensi.akhsan@gmail.com"
             style={{
               padding: '9px 12px',
-              borderRadius: 4,
+              borderRadius: 6,
               border: '1px solid #94A3B8',
               fontSize: 14.5,
               color: '#0F172A',
@@ -199,7 +212,7 @@ export default function Login({ onSuccess }) {
             placeholder="••••••••"
             style={{
               padding: '9px 12px',
-              borderRadius: 4,
+              borderRadius: 6,
               border: '1.5px solid #0F172A',
               fontSize: 14.5,
               color: '#0F172A',
@@ -208,16 +221,18 @@ export default function Login({ onSuccess }) {
           />
         </label>
 
-        <div style={{ display: 'flex', justifyContent: 'center', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap', marginTop: 6 }}>
           <button
             type="submit"
             disabled={busy}
-            {...pressHandlers('login')}
+            {...buttonInteractions('login')}
             style={bevelButtonStyle({
-              bg: '#0284C7',
-              border: '#0369A1',
+              gradient: 'linear-gradient(180deg, #38BDF8 0%, #0284C7 55%, #0369A1 100%)',
+              border: '#075985',
               color: '#FFFFFF',
-              lip: '#075985',
+              lip: '#0C4A6E',
+              highlight: 'rgba(255, 255, 255, 0.55)',
+              hovered: hoveredBtn === 'login',
               pressed: pressedBtn === 'login',
               disabled: busy,
             })}
@@ -229,12 +244,14 @@ export default function Login({ onSuccess }) {
             type="button"
             disabled={busy}
             onClick={handleResetPassword}
-            {...pressHandlers('reset')}
+            {...buttonInteractions('reset')}
             style={bevelButtonStyle({
-              bg: '#F8FAFC',
+              gradient: 'linear-gradient(180deg, #FFFFFF 0%, #F1F5F9 60%, #E2E8F0 100%)',
               border: '#64748B',
               color: '#0F172A',
               lip: '#94A3B8',
+              highlight: 'rgba(255, 255, 255, 0.92)',
+              hovered: hoveredBtn === 'reset',
               pressed: pressedBtn === 'reset',
               disabled: busy,
             })}
