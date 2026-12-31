@@ -45,6 +45,7 @@ function getNipPolicy(nip) {
       showSimUi: true,
       exemptAttendance: true,
       exemptPenalty: true,
+      allowPdfExport: true,
       includeInSumAvg: false,
       standbyAutoPresent: false,
       includeInDivisor: false,
@@ -56,6 +57,7 @@ function getNipPolicy(nip) {
       showSimUi: false,
       exemptAttendance: true,
       exemptPenalty: true,
+      allowPdfExport: false,
       includeInSumAvg: false,
       standbyAutoPresent: false,
       includeInDivisor: false,
@@ -67,6 +69,7 @@ function getNipPolicy(nip) {
       showSimUi: false,
       exemptAttendance: true,
       exemptPenalty: true,
+      allowPdfExport: true,
       includeInSumAvg: true,
       standbyAutoPresent: true,
       includeInDivisor: true,
@@ -77,6 +80,7 @@ function getNipPolicy(nip) {
     showSimUi: false,
     exemptAttendance: false,
     exemptPenalty: false,
+    allowPdfExport: true,
     includeInSumAvg: true,
     standbyAutoPresent: false,
     includeInDivisor: true,
@@ -1021,6 +1025,7 @@ export default function Absen() {
   const [activeKind, setActiveKind] = useState('')
 
   const nipPolicy = useMemo(() => getNipPolicy(emp?.nip), [emp?.nip])
+  const canDownloadRekap = Boolean(emp) && (nipPolicy.includeInSumAvg || nipPolicy.allowPdfExport)
   const isSimulationNip = nipPolicy.showSimUi
   const activeSimEnabled = isSimulationNip && simEnabled
 
@@ -1780,7 +1785,7 @@ export default function Absen() {
     if (!selectedMonth) return notifyError('Pilih bulan terlebih dahulu.')
 
     const policy = getNipPolicy(emp?.nip)
-    if (!policy.includeInSumAvg) {
+    if (!policy.includeInSumAvg && !policy.allowPdfExport) {
       return notifyError(
         `NIP ${emp.nip} dikecualikan dari rekap absensi, SUM, dan AVERAGE.`
       )
@@ -1937,7 +1942,9 @@ export default function Absen() {
       doc.text(
         policy.standbyAutoPresent
           ? '*Catatan: NIP 7–10 (pos standby/jaga kantor) otomatis hadir 07.00–17.00 pada hari kerja efektif dan bebas potongan.'
-          : '*Catatan: Seluruh frekuensi kejadian digabung (ACC / Tolak / Pending). Warning dipisah dari Terlambat.',
+          : policy.group === 'sim'
+            ? '*Catatan: NIP 0 (mode simulasi) dikecualikan dari SUM/AVG dan bebas potongan.'
+            : '*Catatan: Seluruh frekuensi kejadian digabung (ACC / Tolak / Pending). Warning dipisah dari Terlambat.',
         14,
         finalY
       )
@@ -1959,7 +1966,7 @@ export default function Absen() {
     if (!selectedMonth) return notifyError('Pilih bulan terlebih dahulu.')
 
     const policy = getNipPolicy(emp?.nip)
-    if (!policy.includeInSumAvg) {
+    if (!policy.includeInSumAvg && !policy.allowPdfExport) {
       return notifyError(
         `NIP ${emp.nip} bebas absen & potongan serta dikecualikan dari rekap absensi, SUM, dan AVERAGE.`
       )
@@ -2278,8 +2285,10 @@ export default function Absen() {
   const fieldOutBtn = bevelButtonStyle({ isDark, disabled: fieldDisabled, lightTop: '#fffbeb', lightBottom: '#fef3c7', lightBorder: '#fbbf24', lightLip: '#d97706', lightGlow: 'rgba(180, 83, 9, 0.18)', darkTop: '#92400e', darkBottom: '#451a03', darkBorder: '#f59e0b', darkLip: '#270e02', minHeight: 54, padding: '8px 10px', fontSize: 13.5, whiteSpace: 'normal' })
   const logoutBtn = bevelButtonStyle({ isDark, disabled: submitting, lightTop: '#fff1f2', lightBottom: '#fecdd3', lightBorder: '#fb7185', lightLip: '#e11d48', lightGlow: 'rgba(225, 29, 72, 0.18)', darkTop: '#be123c', darkBottom: '#881337', darkBorder: '#fb7185', darkLip: '#4c0519', padding: '7px 13px', fontSize: 13 })
   const submitIzinBtn = bevelButtonStyle({ isDark, disabled: submitting || !emp, lightTop: '#f5f3ff', lightBottom: '#ddd6fe', lightBorder: '#a78bfa', lightLip: '#7c3aed', lightGlow: 'rgba(124, 58, 237, 0.2)', darkTop: '#6d28d9', darkBottom: '#4c1d95', darkBorder: '#a78bfa', darkLip: '#2e1065', padding: '9px 18px', fontSize: 13.5 })
-  const downloadPdfBtn = bevelButtonStyle({ isDark, disabled: downloadingPdf || !emp || !nipPolicy.includeInSumAvg, lightTop: '#e0f2fe', lightBottom: '#bae6fd', lightBorder: '#0284c7', lightLip: '#0369a1', lightGlow: 'rgba(2, 132, 199, 0.18)', darkTop: '#0369a1', darkBottom: '#0c4a6e', darkBorder: '#38bdf8', darkLip: '#082f49', padding: '9px 10px', fontSize: 13 })
-  const downloadYtdBtn = bevelButtonStyle({ isDark, disabled: downloadingYtdPdf || !emp || !nipPolicy.includeInSumAvg, lightTop: '#f0f9ff', lightBottom: '#dbeafe', lightBorder: '#38bdf8', lightLip: '#0ea5e9', lightGlow: 'rgba(14, 165, 233, 0.14)', darkTop: '#075985', darkBottom: '#082f49', darkBorder: '#7dd3fc', darkLip: '#0c4a6e', padding: '9px 10px', fontSize: 13 })
+  const rekapPdfDisabled = downloadingPdf || !canDownloadRekap
+  const rekapYtdDisabled = downloadingYtdPdf || !canDownloadRekap
+  const downloadPdfBtn = bevelButtonStyle({ isDark, disabled: rekapPdfDisabled, lightTop: '#e0f2fe', lightBottom: '#bae6fd', lightBorder: '#0284c7', lightLip: '#0369a1', lightGlow: 'rgba(2, 132, 199, 0.18)', darkTop: '#0369a1', darkBottom: '#0c4a6e', darkBorder: '#38bdf8', darkLip: '#082f49', padding: '9px 10px', fontSize: 13 })
+  const downloadYtdBtn = bevelButtonStyle({ isDark, disabled: rekapYtdDisabled, lightTop: '#f0f9ff', lightBottom: '#dbeafe', lightBorder: '#38bdf8', lightLip: '#0ea5e9', lightGlow: 'rgba(14, 165, 233, 0.14)', darkTop: '#075985', darkBottom: '#082f49', darkBorder: '#7dd3fc', darkLip: '#0c4a6e', padding: '9px 10px', fontSize: 13 })
 
   const slipGajiDisabled = downloadingSlipPdf || !emp || !isSlipGajiWindowOpen
   const downloadSlipBtn = bevelButtonStyle({ isDark, disabled: slipGajiDisabled, lightTop: '#dbeafe', lightBottom: '#93c5fd', lightBorder: '#2563eb', lightLip: '#1d4ed8', lightGlow: 'rgba(37, 99, 235, 0.2)', darkTop: '#1d4ed8', darkBottom: '#1e3a8a', darkBorder: '#60a5fa', darkLip: '#172554', padding: '9px 10px', fontSize: 13 })
@@ -2435,10 +2444,10 @@ export default function Absen() {
               {monthOptions.map((ym) => <option key={ym} value={ym}>{formatNamaBulan(ym)}</option>)}
             </select>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <button type="button" disabled={downloadingPdf || !emp || !nipPolicy.includeInSumAvg} title={!nipPolicy.includeInSumAvg ? `NIP ${emp?.nip} dikecualikan dari rekap absensi` : 'Unduh Rekap Absensi'} onClick={handleDownloadRekapPdf} style={{ ...downloadPdfBtn.style, width: '100%' }} {...bindBevelHandlers(downloadingPdf || !emp || !nipPolicy.includeInSumAvg, downloadPdfBtn.restShadow, 'inset 0 2px 5px rgba(12, 74, 110, 0.35)')}>
+              <button type="button" disabled={rekapPdfDisabled} title={!canDownloadRekap ? `NIP ${emp?.nip} dikecualikan dari rekap absensi` : 'Unduh Rekap Absensi'} onClick={handleDownloadRekapPdf} style={{ ...downloadPdfBtn.style, width: '100%' }} {...bindBevelHandlers(rekapPdfDisabled, downloadPdfBtn.restShadow, 'inset 0 2px 5px rgba(12, 74, 110, 0.35)')}>
                 {downloadingPdf ? 'Membuat...' : 'Rekap Absensi'}
               </button>
-              <button type="button" disabled={downloadingYtdPdf || !emp || !nipPolicy.includeInSumAvg} title={!nipPolicy.includeInSumAvg ? `NIP ${emp?.nip} dikecualikan dari rekap bulanan` : 'Unduh Rekap Bulanan'} onClick={handleDownloadRekapBulananYtdPdf} style={{ ...downloadYtdBtn.style, width: '100%' }} {...bindBevelHandlers(downloadingYtdPdf || !emp || !nipPolicy.includeInSumAvg, downloadYtdBtn.restShadow, 'inset 0 2px 5px rgba(12, 74, 110, 0.3)')}>
+              <button type="button" disabled={rekapYtdDisabled} title={!canDownloadRekap ? `NIP ${emp?.nip} dikecualikan dari rekap bulanan` : 'Unduh Rekap Bulanan'} onClick={handleDownloadRekapBulananYtdPdf} style={{ ...downloadYtdBtn.style, width: '100%' }} {...bindBevelHandlers(rekapYtdDisabled, downloadYtdBtn.restShadow, 'inset 0 2px 5px rgba(12, 74, 110, 0.3)')}>
                 {downloadingYtdPdf ? 'Membuat...' : 'Rekap Bulanan'}
               </button>
             </div>
