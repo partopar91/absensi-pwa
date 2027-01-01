@@ -21,6 +21,8 @@ const EMPTY_IDENTITY = {
 }
 
 const EMPTY_AUTH_FORM = {
+  nama: '',
+  nip: '',
   email: '',
   password: '',
   autoConfirm: true,
@@ -666,7 +668,7 @@ export default function AdminKaryawan() {
 
       const targetId = preferredId || selectedId
       const activeEmp = merged.find((x) => x.id === targetId) || merged[0]
-      if (activeEmp && !isNewMode) {
+      if (activeEmp && (preferredId || !isNewMode)) {
         applyEmployeeToForms(activeEmp)
       } else if (!activeEmp && !isNewMode) {
         setSelectedId('')
@@ -711,7 +713,7 @@ export default function AdminKaryawan() {
     setBoxFeedback(
       'auth',
       'success',
-      'Buat akun Auth terlebih dahulu (email & password), lalu lengkapi Identitas Kepegawaian.'
+      'Isi nama, NIP, email, dan password, lalu lengkapi datanya.'
     )
   }
 
@@ -1103,10 +1105,27 @@ export default function AdminKaryawan() {
     }
   }
 
+  // Cari data karyawan yang sudah ada agar tidak pernah dibuat dua kali
+  async function findEmployeeId(uid, email) {
+    for (const [column, value] of [['auth_user_id', uid], ['email', email]]) {
+      if (!value) continue
+      const { data, error } = await sb.from('employees').select('id').eq(column, value).limit(1)
+      if (error) throw error
+      if (data?.length) return data[0].id
+    }
+    return null
+  }
+
   async function handleCreateAuthUser(e) {
     e.preventDefault()
     const cleanEmail = String(authForm.email || '').trim().toLowerCase()
     const cleanPassword = String(authForm.password || '')
+    const cleanNama = String(authForm.nama || '').trim()
+    const cleanNip = String(authForm.nip || '').trim()
+    if (!cleanNama) {
+      setBoxFeedback('auth', 'error', 'Nama lengkap wajib diisi.')
+      return
+    }
     if (!cleanEmail) {
       setBoxFeedback('auth', 'error', 'Email login wajib diisi.')
       return
@@ -1120,6 +1139,17 @@ export default function AdminKaryawan() {
     setBoxSaving('auth', true)
     setBoxFeedback('auth', null, null)
     try {
+      // Periksa dulu, supaya tidak ada akun login yang terlanjur dibuat sia-sia
+      if (await findEmployeeId('', cleanEmail)) {
+        throw new Error('Email sudah dipakai karyawan lain. Pilih namanya di daftar untuk diedit.')
+      }
+      if (cleanNip) {
+        const { data: sameNip, error: nipErr } = await sb
+          .from('employees').select('id, nama').eq('nip', cleanNip).limit(1)
+        if (nipErr) throw nipErr
+        if (sameNip?.length) throw new Error(`NIP ${cleanNip} sudah dipakai ${sameNip[0].nama}.`)
+      }
+
       const { data, error } = await sb.functions.invoke('create-employee-auth', {
         body: {
           email: cleanEmail,
@@ -1135,18 +1165,42 @@ export default function AdminKaryawan() {
         throw new Error('Edge Function tidak mengembalikan auth_user_id.')
       }
 
+      // Isi form identitas lebih dulu, sebagai cadangan bila penyimpanan di bawah gagal
       setTempInitialPassword(cleanPassword)
       setIdentity((prev) => ({
         ...prev,
+        nama: cleanNama,
+        nip: cleanNip,
         email: cleanEmail,
         auth_user_id: createdUid,
       }))
       setLockedAuthUserId(createdUid)
       setAuthForm((prev) => ({ ...prev, password: '' }))
+
+      const base = { email: cleanEmail, auth_user_id: createdUid, nama: cleanNama, nip: cleanNip || null }
+      let empId = await findEmployeeId(createdUid, cleanEmail)
+      if (empId) {
+        const { error: updErr } = await sb.from('employees').update(base).eq('id', empId)
+        if (updErr) throw updErr
+      } else {
+        const { data: inserted, error: insErr } = await sb
+          .from('employees')
+          .insert({ ...base, role: 'user', active: true, sisa_cuti: 12 })
+          .select('id')
+          .single()
+        if (insErr) throw insErr
+        empId = inserted.id
+      }
+      recordActivationLog(empId, cleanEmail)
+
+      // Langsung masuk mode edit karyawan tersebut
+      setIsNewMode(false)
+      await loadAll(empId)
+      setTempInitialPassword(cleanPassword)
       setBoxFeedback(
-        'auth',
+        'identity',
         'success',
-        `Akun Auth dibuat (${createdUid}). Email & Auth User ID sudah terisi; password awal tersimpan sementara untuk WA kredensial.`
+        'Akun dan data karyawan sudah dibuat. Lengkapi data lain, lalu klik Simpan Identitas.'
       )
     } catch (err) {
       setBoxFeedback('auth', 'error', err?.message || 'Gagal membuat akun Auth.')
@@ -1260,7 +1314,7 @@ export default function AdminKaryawan() {
         empPayload.auth_user_id = trimmedUid
       }
 
-      let empId = identity.id
+      let empId = identity.id || (await findEmployeeId(trimmedUid, resolvedEmail))
       if (empId) {
         const { error: updErr } = await sb.from('employees').update(empPayload).eq('id', empId)
         if (updErr) throw updErr
@@ -1651,6 +1705,41 @@ export default function AdminKaryawan() {
             <div style={grid2Style}>
               <label style={fieldLabelStyle}>
                 <span>
+                  Nama Lengkap <RequiredStar />
+                </span>
+                <input
+                  type="text"
+                  required
+                  placeholder="Nama karyawan"
+                  value={authForm.nama}
+                  onChange={(e) => {
+                    const next = e.target.value
+                    setAuthForm((prev) => ({ ...prev, nama: next }))
+                    setIdentity((prev) => ({ ...prev, nama: next }))
+                  }}
+                  style={inputStyle}
+                />
+              </label>
+
+              <label style={fieldLabelStyle}>
+                <span>
+                  NIP
+                </span>
+                <input
+                  type="text"
+                  placeholder="Contoh: 11"
+                  value={authForm.nip}
+                  onChange={(e) => {
+                    const next = e.target.value
+                    setAuthForm((prev) => ({ ...prev, nip: next }))
+                    setIdentity((prev) => ({ ...prev, nip: next }))
+                  }}
+                  style={inputStyle}
+                />
+              </label>
+
+              <label style={fieldLabelStyle}>
+                <span>
                   Email Login <RequiredStar />
                 </span>
                 <input
@@ -1722,7 +1811,7 @@ export default function AdminKaryawan() {
                   padding: '7px 14px',
                 })}
               >
-                {creatingAuth ? 'Membuat Akun...' : 'Buat Akun Auth'}
+                {creatingAuth ? 'Membuat Akun...' : 'Buat Akun Karyawan'}
               </button>
             </div>
           </form>
