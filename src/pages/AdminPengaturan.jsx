@@ -1549,7 +1549,7 @@ export default function AdminPengaturan() {
                 onChange={(e) => setBackupYear(e.target.value)}
                 style={inputStyle}
               >
-                {['2025', '2026', '2027'].map((y) => (
+                {Array.from({ length: 3 }, (_, i) => String(new Date().getFullYear() - 2 + i)).map((y) => (
                   <option key={y} value={y}>
                     {y}
                   </option>
@@ -1573,11 +1573,12 @@ export default function AdminPengaturan() {
             </label>
           </div>
 
+          <div style={{ textAlign: 'center', fontWeight: 600 }}>Download</div>
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
-              gap: 10,
+              gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+              gap: 8,
             }}
           >
             <button
@@ -1585,76 +1586,84 @@ export default function AdminPengaturan() {
               disabled={backupDisabled}
               onClick={handleDownloadAttendanceCsv}
               {...pressHandlers('dlCsv')}
-              style={{ ...primaryBevel('dlCsv', backupDisabled), width: '100%' }}
+              style={{ ...primaryBevel('dlCsv', backupDisabled), width: '100%', paddingLeft: 4, paddingRight: 4 }}
             >
-              {backupBusy === 'csv' ? 'Mengunduh...' : 'Download Absensi'}
+              {backupBusy === 'csv' ? 'Mengunduh...' : 'Absensi'}
             </button>
             <button
               type="button"
               disabled={backupDisabled}
               onClick={handleDownloadStoragePhotos}
               {...pressHandlers('dlPhoto')}
-              style={{ ...primaryBevel('dlPhoto', backupDisabled), width: '100%' }}
+              style={{ ...primaryBevel('dlPhoto', backupDisabled), width: '100%', paddingLeft: 4, paddingRight: 4 }}
             >
               {backupBusy === 'dlPhoto'
                 ? downloadProgress || 'Mengunduh...'
-                : 'Download Foto'}
+                : 'Foto'}
             </button>
             <button
               type="button"
               disabled={backupDisabled}
               onClick={handleDownloadLeavesCsv}
               {...pressHandlers('dlLeaves')}
-              style={{ ...primaryBevel('dlLeaves', backupDisabled), width: '100%' }}
+              style={{ ...primaryBevel('dlLeaves', backupDisabled), width: '100%', paddingLeft: 4, paddingRight: 4 }}
             >
-              {backupBusy === 'csvLeaves' ? 'Mengunduh...' : 'Download Ijin'}
+              {backupBusy === 'csvLeaves' ? 'Mengunduh...' : 'Ijin'}
             </button>
+            <button
+              type="button"
+              disabled={backupDisabled}
+              onClick={handleDownloadAuditCsv}
+              {...pressHandlers('dlAudit')}
+              style={{ ...primaryBevel('dlAudit', backupDisabled), width: '100%', paddingLeft: 4, paddingRight: 4 }}
+            >
+              {backupBusy === 'csvAudit' ? 'Mengunduh...' : 'Audit Log'}
+            </button>
+          </div>
 
+          <div style={{ textAlign: 'center', fontWeight: 600 }}>Hapus</div>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+              gap: 8,
+            }}
+          >
             <button
               type="button"
               disabled={backupDisabled}
               onClick={handleDeleteAttendanceMonth}
               {...pressHandlers('delDb')}
-              style={{ ...dangerBevel('delDb', backupDisabled), width: '100%' }}
+              style={{ ...dangerBevel('delDb', backupDisabled), width: '100%', paddingLeft: 4, paddingRight: 4 }}
             >
-              {backupBusy === 'delDb' ? 'Menghapus...' : 'Hapus Absensi'}
+              {backupBusy === 'delDb' ? 'Menghapus...' : 'Absensi'}
             </button>
             <button
               type="button"
               disabled={backupDisabled}
               onClick={handleDeleteStoragePhotosMonth}
               {...pressHandlers('delPhoto')}
-              style={{ ...dangerBevel('delPhoto', backupDisabled), width: '100%' }}
+              style={{ ...dangerBevel('delPhoto', backupDisabled), width: '100%', paddingLeft: 4, paddingRight: 4 }}
             >
-              {backupBusy === 'delPhoto' ? 'Menghapus...' : 'Hapus Foto'}
+              {backupBusy === 'delPhoto' ? 'Menghapus...' : 'Foto'}
             </button>
             <button
               type="button"
               disabled={backupDisabled}
               onClick={handleDeleteLeavesMonth}
               {...pressHandlers('delLeaves')}
-              style={{ ...dangerBevel('delLeaves', backupDisabled), width: '100%' }}
+              style={{ ...dangerBevel('delLeaves', backupDisabled), width: '100%', paddingLeft: 4, paddingRight: 4 }}
             >
-              {backupBusy === 'delLeaves' ? 'Menghapus...' : 'Hapus Ijin'}
-            </button>
-
-            <button
-              type="button"
-              disabled={backupDisabled}
-              onClick={handleDownloadAuditCsv}
-              {...pressHandlers('dlAudit')}
-              style={{ ...primaryBevel('dlAudit', backupDisabled), width: '100%' }}
-            >
-              {backupBusy === 'csvAudit' ? 'Mengunduh...' : 'Download Audit Log'}
+              {backupBusy === 'delLeaves' ? 'Menghapus...' : 'Ijin'}
             </button>
             <button
               type="button"
               disabled={backupDisabled}
               onClick={handleDeleteAuditMonth}
               {...pressHandlers('delAudit')}
-              style={{ ...dangerBevel('delAudit', backupDisabled), width: '100%' }}
+              style={{ ...dangerBevel('delAudit', backupDisabled), width: '100%', paddingLeft: 4, paddingRight: 4 }}
             >
-              {backupBusy === 'delAudit' ? 'Menghapus...' : 'Hapus Audit Log'}
+              {backupBusy === 'delAudit' ? 'Menghapus...' : 'Audit Log'}
             </button>
           </div>
         </div>
