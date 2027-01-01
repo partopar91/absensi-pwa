@@ -109,24 +109,12 @@ export default function Login() {
     setLoading(true)
 
     const raw = identifier.trim()
-    const pass = password.trim()
-    let data
-    let authErr
+    const email = raw
 
-    if (raw.includes('@')) {
-      ;({ data, error: authErr } = await sb.auth.signInWithPassword({ email: raw, password: pass }))
-    } else {
-      // Login NIP: email dicari di server, tidak pernah dikirim ke browser sebelum password benar
-      const res = await sb.functions.invoke('login-nip', { body: { nip: raw, password: pass } })
-      if (res.error) {
-        const status = res.error.context?.status
-        authErr = {
-          message: status === 401 ? 'NIP atau password salah.' : 'Login NIP sedang bermasalah. Coba pakai email.',
-        }
-      } else {
-        ;({ data, error: authErr } = await sb.auth.setSession(res.data))
-      }
-    }
+    const { data, error: authErr } = await sb.auth.signInWithPassword({
+      email,
+      password: password.trim(),
+    })
 
     if (authErr) {
       setLoading(false)
@@ -171,20 +159,20 @@ export default function Login() {
       <div style={styles.card}>
         <div style={styles.header}>
           <h2 style={styles.title}>Login Absensi</h2>
-          <p style={styles.subtitle}>Masuk menggunakan NIP atau email terdaftar</p>
+          <p style={styles.subtitle}>Masuk menggunakan email terdaftar</p>
         </div>
 
         <form onSubmit={handleSubmit}>
           <div style={styles.field}>
             <label style={styles.label} htmlFor="login-identifier">
-              NIP atau Email
+              Email
             </label>
             <input
               id="login-identifier"
-              type="text"
+              type="email"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="Contoh: 1 atau nama@gmail.com"
+              placeholder="Contoh: nama@gmail.com"
               required
               autoComplete="username"
               style={styles.input}
