@@ -163,6 +163,8 @@ function sanitizeFilePart(val, fallback = 'NA') {
 function getPhotoPathsFromRow(row) {
   const paths = []
   for (const col of [
+    'selfie_in',
+    'selfie_out',
     'photo_in',
     'photo_out',
     'foto_masuk',
@@ -191,6 +193,10 @@ function isPathInYearMonth(path, updatedAt, ym) {
   const [y, m] = ym.split('-').map(Number)
   const startMs = new Date(Date.UTC(y, m - 1, 1, 0, 0, 0)).getTime()
   const endMs = new Date(Date.UTC(y, m, 0, 23, 59, 59, 999)).getTime()
+
+  // Folder user/tahun/bulan adalah penentu utama (nama file berisi waktu unggah asli)
+  const folder = /(?:^|\/)(\d{4})\/(\d{2})\//.exec(String(path || ''))
+  if (folder) return `${folder[1]}-${folder[2]}` === ym
 
   const fileMs = extractEpochMsFromFilename(path)
   if (fileMs) return fileMs >= startMs && fileMs <= endMs
@@ -595,7 +601,6 @@ export default function AdminPengaturan() {
     if (attErr) throw attErr
 
     const rows = attRows || []
-    const empIds = new Set(rows.map((r) => String(r.employee_id || '')).filter(Boolean))
     const colPaths = new Set(rows.flatMap(getPhotoPathsFromRow))
 
     const selfiesRes = await listBucketFilesSafe('selfies')
@@ -603,23 +608,10 @@ export default function AdminPengaturan() {
     const allFiles = [...selfiesRes.files, ...buktiRes.files]
     const listErrors = [...selfiesRes.errors, ...buktiRes.errors]
 
-    let targets = allFiles.filter((f) => {
-      if (colPaths.has(f.path)) return true
-      const folderEmp = f.path.split('/')[0]
-      const inEmp = empIds.size === 0 ? true : empIds.has(folderEmp)
-      return inEmp && isPathInYearMonth(f.path, f.updated_at, backupYm)
-    })
-
-    if (!targets.length && allFiles.length > 0) {
-      const byMonthOnly = allFiles.filter((f) =>
-        isPathInYearMonth(f.path, f.updated_at, backupYm)
-      )
-      if (byMonthOnly.length > 0) {
-        targets = byMonthOnly
-      } else if (rows.length > 0 && empIds.size > 0) {
-        targets = allFiles.filter((f) => empIds.has(f.path.split('/')[0]))
-      }
-    }
+    // Dipakai untuk Download dan Hapus: hanya foto milik periode ini
+    const targets = allFiles.filter(
+      (f) => colPaths.has(f.path) || isPathInYearMonth(f.path, f.updated_at, backupYm)
+    )
 
     return { rows, selfiesRes, buktiRes, allFiles, listErrors, targets }
   }
