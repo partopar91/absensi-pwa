@@ -433,13 +433,19 @@ function shiftIsoDateDays(isoDate, deltaDays) {
 
 function resolveThrWindow(holidays = [], effectiveIsoDate, fallbackYm = '') {
   const currentIso = toIsoDateOnly(effectiveIsoDate) || toWibIsoDate()
-  const thrRows = (Array.isArray(holidays) ? holidays : [])
+  // Cocok untuk "Idul Fitri", "Iedul Fitri", "Idulfitri", "Lebaran", "THR", "Natal"
+  const polaThr = /[il]e?dul\s*-?\s*fitri|lebaran|\bthr\b|\bnatal\b/i
+  const kandidat = (Array.isArray(holidays) ? holidays : [])
     .map(normalizeHolidayRow)
-    .filter((r) => {
-      if (!r?.startIso) return false
-      if (r.kind === 'thr') return true
-      return /idul\s*fitri|lebaran|thr|natal/i.test(r.label)
-    })
+    .filter((r) => r?.startIso && r.kind !== 'weekend_override' && (r.kind === 'thr' || polaThr.test(r.label)))
+
+  // H-20 dihitung dari Hari Raya; cuti bersama di sekitarnya (14 hari) diabaikan
+  const isCutiBersama = (r) => r.kind === 'joint_leave' || /cuti/i.test(r.label)
+  const hariRaya = kandidat.filter((r) => !isCutiBersama(r))
+  const jarakHari = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
+  const thrRows = kandidat
+    .filter((r) => !isCutiBersama(r) || !hariRaya.some((h) => jarakHari(h.startIso, r.startIso) <= 14))
+    .sort((a, b) => a.startIso.localeCompare(b.startIso))
 
   let activeOrUpcoming = null
   for (const row of thrRows) {
