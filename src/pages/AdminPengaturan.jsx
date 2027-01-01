@@ -730,6 +730,89 @@ export default function AdminPengaturan() {
     }
   }
 
+  // Batas bulan menurut WIB untuk kolom audit_log.waktu
+  function getAuditRange() {
+    const y = Number(backupYear)
+    const m = Number(backupMonth)
+    const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
+    return { from: `${backupYm}-01T00:00:00+07:00`, to: `${next}-01T00:00:00+07:00` }
+  }
+
+  async function handleDownloadAuditCsv() {
+    if (!window.confirm(`Apakah Anda yakin ingin mengunduh audit log periode ${backupLabel}?`)) return
+
+    setBackupBusy('csvAudit')
+    setErrMsg('')
+    setMsg('')
+    try {
+      const { from, to } = getAuditRange()
+      const all = []
+      // Supabase membatasi jumlah baris per permintaan, jadi diambil bertahap
+      let lastId = 0
+      for (;;) {
+        const { data, error } = await sb
+          .from('audit_log')
+          .select('*')
+          .gte('waktu', from)
+          .lt('waktu', to)
+          .gt('id', lastId)
+          .order('id', { ascending: true })
+          .limit(1000)
+        if (error) throw error
+        if (!data?.length) break
+        all.push(...data)
+        lastId = data[data.length - 1].id
+      }
+
+      const rows = all.map((r) => ({
+        ...r,
+        data_lama: r.data_lama ? JSON.stringify(r.data_lama) : '',
+        data_baru: r.data_baru ? JSON.stringify(r.data_baru) : '',
+      }))
+
+      if (buildCsvFromRows(rows, `audit_log_${backupYm}.csv`, 'audit log')) {
+        const info = `Audit log periode ${backupLabel} (${rows.length} baris) sudah diunduh.`
+        setMsg(info)
+        window.alert(info)
+      }
+    } catch (err) {
+      setErrMsg(err?.message || 'Gagal mengunduh audit log.')
+    } finally {
+      setBackupBusy('')
+    }
+  }
+
+  async function handleDeleteAuditMonth() {
+    if (!window.confirm(`Apakah Anda yakin ingin MENGHAPUS audit log periode ${backupLabel}? Pastikan sudah diunduh.`)) return
+    if (!window.confirm(`Konfirmasi ulang: hapus permanen audit log periode ${backupLabel}?`)) return
+
+    setBackupBusy('delAudit')
+    setErrMsg('')
+    setMsg('')
+    try {
+      const { from, to } = getAuditRange()
+      const { error, count } = await sb
+        .from('audit_log')
+        .delete({ count: 'exact' })
+        .gte('waktu', from)
+        .lt('waktu', to)
+      if (error) throw error
+      if (!count) {
+        setErrMsg(
+          `Tidak ada audit log yang terhapus untuk ${backupLabel}. Periksa apakah datanya ada dan izin hapus (RLS) sudah dibuat.`
+        )
+        return
+      }
+      const info = `Audit log periode ${backupLabel} sudah dihapus (${count} baris).`
+      setMsg(info)
+      window.alert(info)
+    } catch (err) {
+      setErrMsg(err?.message || 'Gagal menghapus audit log.')
+    } finally {
+      setBackupBusy('')
+    }
+  }
+
   async function handleDownloadStoragePhotos() {
     const yakin = window.confirm(
       `Apakah Anda yakin ingin mengunduh foto periode ${backupLabel}?`
@@ -1553,6 +1636,25 @@ export default function AdminPengaturan() {
               style={{ ...dangerBevel('delLeaves', backupDisabled), width: '100%' }}
             >
               {backupBusy === 'delLeaves' ? 'Menghapus...' : 'Hapus Ijin'}
+            </button>
+
+            <button
+              type="button"
+              disabled={backupDisabled}
+              onClick={handleDownloadAuditCsv}
+              {...pressHandlers('dlAudit')}
+              style={{ ...primaryBevel('dlAudit', backupDisabled), width: '100%' }}
+            >
+              {backupBusy === 'csvAudit' ? 'Mengunduh...' : 'Download Audit Log'}
+            </button>
+            <button
+              type="button"
+              disabled={backupDisabled}
+              onClick={handleDeleteAuditMonth}
+              {...pressHandlers('delAudit')}
+              style={{ ...dangerBevel('delAudit', backupDisabled), width: '100%' }}
+            >
+              {backupBusy === 'delAudit' ? 'Menghapus...' : 'Hapus Audit Log'}
             </button>
           </div>
         </div>
