@@ -109,12 +109,24 @@ export default function Login() {
     setLoading(true)
 
     const raw = identifier.trim()
-    const email = raw.includes('@') ? raw : `${raw}@perusahaan.local`
+    const pass = password.trim()
+    let data
+    let authErr
 
-    const { data, error: authErr } = await sb.auth.signInWithPassword({
-      email,
-      password: password.trim(),
-    })
+    if (raw.includes('@')) {
+      ;({ data, error: authErr } = await sb.auth.signInWithPassword({ email: raw, password: pass }))
+    } else {
+      // Login NIP: email dicari di server, tidak pernah dikirim ke browser sebelum password benar
+      const res = await sb.functions.invoke('login-nip', { body: { nip: raw, password: pass } })
+      if (res.error) {
+        const status = res.error.context?.status
+        authErr = {
+          message: status === 401 ? 'NIP atau password salah.' : 'Login NIP sedang bermasalah. Coba pakai email.',
+        }
+      } else {
+        ;({ data, error: authErr } = await sb.auth.setSession(res.data))
+      }
+    }
 
     if (authErr) {
       setLoading(false)
@@ -172,7 +184,7 @@ export default function Login() {
               type="text"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="Contoh: 1 atau nama@perusahaan.local"
+              placeholder="Contoh: 1 atau nama@gmail.com"
               required
               autoComplete="username"
               style={styles.input}
