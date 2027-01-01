@@ -1424,7 +1424,7 @@ export default function AdminRekap() {
           if (group !== 'standby' && isoDate >= todayWibIso) continue
 
           // Guard H+1: hari aktivasi (H+0) dan sebelumnya tidak memicu Alfa (Auto)
-          const startH1 = resolveStartAttendanceH1(emp, activationMap)
+          const startH1 = emp.tanggal_masuk ? '' : resolveStartAttendanceH1(emp, activationMap)
           if (startH1 && isoDate < startH1) continue
 
           const brName =

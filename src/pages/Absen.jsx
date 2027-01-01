@@ -594,7 +594,7 @@ function isEmployeeActiveOnDate(emp, isoDate, activationMap = null) {
   if (emp.active === false || emp.is_active === false || emp.aktif === false) return false
   const joinIso = toIsoDateOnly(emp.tanggal_masuk || emp.join_date || emp.created_at || '')
   if (joinIso && isoDate < joinIso) return false
-  if (activationMap) {
+  if (activationMap && !emp.tanggal_masuk) {
     const startH1 = resolveStartAttendanceH1(emp, activationMap)
     if (startH1 && isoDate < startH1) return false
   }
@@ -981,446 +981,10 @@ function extractAttendanceDaySignals({ row, leaveEntry, outFromSec, outSchedules
   }
 }
 
-export default function Absen() {
-  const navigate = useNavigate()
-  const topAlertRef = useRef(null)
-  const videoRef = useRef(null)
-  const streamRef = useRef(null)
-  const lastGeoRef = useRef({ lat: null, lng: null })
-
-  const [emp, setEmp] = useState(null)
-  const [branches, setBranches] = useState([])
-  const [branchId, setBranchId] = useState('')
-  const [holidays, setHolidays] = useState([])
-  const [note, setNote] = useState('')
-
-  const [gpsCoords, setGpsCoords] = useState(null)
-  const [gpsAddress, setGpsAddress] = useState('')
-  const [gpsStatus, setGpsStatus] = useState('Mencari lokasi GPS...')
-
-  const [simEnabled, setSimEnabled] = useState(false)
-  const [simDateTime, setSimDateTime] = useState('2026-12-14T08:15')
-
-  const [isDark, setIsDark] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : false
-  )
-  const [izinForm, setIzinForm] = useState({
-    jenis: 'Sakit',
-    tanggal_mulai: '',
-    tanggal_selesai: '',
-  })
-
-  const currentMonthDefault = useMemo(
-    () =>
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Jakarta',
-        year: 'numeric',
-        month: '2-digit',
-      }).format(new Date()),
-    []
-  )
-  const [selectedMonth, setSelectedMonth] = useState(currentMonthDefault)
-  const [selectedSlipMonth, setSelectedSlipMonth] = useState(currentMonthDefault)
-  const [monthOptions, setMonthOptions] = useState([currentMonthDefault])
-  const [downloadingPdf, setDownloadingPdf] = useState(false)
-  const [downloadingYtdPdf, setDownloadingYtdPdf] = useState(false)
-  const [downloadingSlipPdf, setDownloadingSlipPdf] = useState(false)
-  const [downloadingThrPdf, setDownloadingThrPdf] = useState(false)
-
-  const [statusMsg, setStatusMsg] = useState('')
-  const [errorMsg, setErrorMsg] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [activeKind, setActiveKind] = useState('')
-
-  const nipPolicy = useMemo(() => getNipPolicy(emp?.nip), [emp?.nip])
-  const canDownloadRekap = Boolean(emp) && (nipPolicy.includeInSumAvg || nipPolicy.allowPdfExport)
-  const isSimulationNip = nipPolicy.showSimUi
-  const activeSimEnabled = isSimulationNip && simEnabled
-
-  useEffect(() => {
-    if (emp && !isSimulationNip) {
-      setSimEnabled(false)
-      setSimDateTime('')
-    }
-  }, [emp, isSimulationNip])
-
-  function notifyError(msg) {
-    setStatusMsg('')
-    setErrorMsg(msg)
-    topAlertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }
-
-  function notifyStatus(msg) {
-    setErrorMsg('')
-    setStatusMsg(msg)
-    topAlertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-  }
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const onChange = (e) => setIsDark(e.matches)
-    setIsDark(mq.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
-
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setGpsStatus('GPS tidak didukung perangkat ini')
-      return
-    }
-
-    let active = true
-    const watchId = navigator.geolocation.watchPosition(
-      async (pos) => {
-        if (!active) return
-        const lat = pos.coords.latitude
-        const lng = pos.coords.longitude
-        const coordText = `${lat.toFixed(5)}, ${lng.toFixed(5)}`
-        setGpsCoords({ lat, lng, accuracy: pos.coords.accuracy })
-
-        const prev = lastGeoRef.current
-        const moved =
-          prev.lat === null ||
-          Math.abs(lat - prev.lat) > 0.0004 ||
-          Math.abs(lng - prev.lng) > 0.0004
-        if (!moved) return
-        lastGeoRef.current = { lat, lng }
-
-        setGpsStatus(`Mendeteksi alamat (${coordText})...`)
-        try {
-          const alamat = await reverseGeocode(lat, lng)
-          if (!active) return
-          setGpsAddress(alamat)
-          setGpsStatus(alamat)
-        } catch {
-          if (!active) return
-          setGpsAddress(coordText)
-          setGpsStatus(coordText)
-        }
-      },
-      () => {
-        if (!active) return
-        setGpsAddress('')
-        setGpsStatus('GPS belum aktif / izin lokasi ditolak')
-      },
-      { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 }
-    )
-
-    return () => {
-      active = false
-      navigator.geolocation.clearWatch(watchId)
-    }
-  }, [])
-
-  const selectedBranch = useMemo(
-    () => branches.find((b) => b.id === branchId) || branches[0] || null,
-    [branches, branchId]
-  )
-
-  const branchDistanceInfo = useMemo(() => {
-    if (!gpsCoords || !selectedBranch) return null
-    const bLat = Number(selectedBranch.lat)
-    const bLng = Number(selectedBranch.lng)
-    if (Number.isNaN(bLat) || Number.isNaN(bLng)) return null
-    const meters = distanceMeters(gpsCoords.lat, gpsCoords.lng, bLat, bLng)
-    if (meters === null) return null
-    const radius = Number(selectedBranch.radius_m) || 50
-    return { meters, radius, insideRadius: meters <= radius, branchName: selectedBranch.nama }
-  }, [gpsCoords, selectedBranch])
-
-  const effectiveDate = useMemo(
-    () => resolveEffectiveDateParts(activeSimEnabled, simDateTime),
-    [activeSimEnabled, simDateTime]
-  )
-
-  const holidayMapActive = useMemo(
-    () => buildHolidayMapForPdf(holidays, selectedBranch?.id || ''),
-    [holidays, selectedBranch?.id]
-  )
-
-  const holidayStatusToday = useMemo(
-    () => holidayMapActive.get(effectiveDate.isoDate) || null,
-    [holidayMapActive, effectiveDate.isoDate]
-  )
-
-  const attendanceLockInfo = useMemo(() => {
-    if (effectiveDate.dayOfWeek === 6) {
-      return { locked: true, reason: 'Libur Sabtu — tidak ada absensi/lembur' }
-    }
-    if (effectiveDate.dayOfWeek === 0) {
-      return { locked: true, reason: 'Libur Minggu — tidak ada absensi/lembur' }
-    }
-    if (holidayStatusToday && holidayStatusToday.kind !== 'weekend_override') {
-      const jenisLabel =
-        holidayStatusToday.kind === 'joint_leave' ? 'Cuti Bersama' : 'Libur Nasional'
-      return { locked: true, reason: `${jenisLabel}: ${holidayStatusToday.label}` }
-    }
-    return { locked: false, reason: '' }
-  }, [effectiveDate.dayOfWeek, holidayStatusToday])
-
-  const isSlipGajiWindowOpen =
-    effectiveDate.dayOfMonth >= 20 && effectiveDate.dayOfMonth <= 31
-
-  const thrWindowInfo = useMemo(
-    () =>
-      resolveThrWindow(
-        holidays,
-        effectiveDate.isoDate,
-        selectedSlipMonth || currentMonthDefault
-      ),
-    [holidays, effectiveDate.isoDate, selectedSlipMonth, currentMonthDefault]
-  )
-
-  async function refreshMonthOptions(employeeObj) {
-    if (!employeeObj?.id) return
-    const idCandidates = Array.from(
-      new Set([employeeObj.id, employeeObj.auth_user_id].filter(Boolean))
-    )
-    const [{ data: attDates }, { data: lvDates }, { data: lvReqDates }] = await Promise.all([
-      sb.from('attendance').select('tanggal').in('employee_id', idCandidates),
-      sb.from('leaves').select('*').in('employee_id', idCandidates),
-      sb.from('leave_requests').select('*').in('employee_id', idCandidates),
-    ])
-
-    const monthsSet = new Set([currentMonthDefault])
-    for (const row of attDates || []) {
-      const ym = toIsoDateOnly(row.tanggal).slice(0, 7)
-      if (ym) monthsSet.add(ym)
-    }
-    for (const lv of [...(lvDates || []), ...(lvReqDates || [])]) {
-      for (const dt of getLeaveEntryDates(lv)) {
-        const ym = dt.slice(0, 7)
-        if (ym) monthsSet.add(ym)
-      }
-    }
-
-    const sortedMonths = Array.from(monthsSet).sort((a, b) => b.localeCompare(a))
-    setMonthOptions(sortedMonths)
-    setSelectedMonth((prev) => (sortedMonths.includes(prev) ? prev : sortedMonths[0]))
-    setSelectedSlipMonth((prev) => (sortedMonths.includes(prev) ? prev : sortedMonths[0]))
-  }
-
-  useEffect(() => {
-    let mounted = true
-    async function loadInitial() {
-      const { data: { user } } = await sb.auth.getUser()
-      if (!user) return
-
-      const [{ data: empData, error: empErr }, { data: holidayRows }] = await Promise.all([
-        sb
-          .from('employees')
-          .select(
-            'id, auth_user_id, nama, nip, role, sisa_cuti, jabatan, no_rekening, npwp, employee_branches(branch_id, branches(id, nama, lat, lng, radius_m))'
-          )
-          .eq('auth_user_id', user.id)
-          .single(),
-        sb.from('holidays').select('*').order('start_date', { ascending: true }),
-      ])
-
-      if (mounted && Array.isArray(holidayRows)) setHolidays(holidayRows)
-      if (empErr) {
-        if (mounted) notifyError(empErr.message)
-        return
-      }
-      if (mounted && empData) {
-        const enrichedEmp = { ...empData, email: empData.email || user.email || '' }
-        setEmp(enrichedEmp)
-        const list = (empData.employee_branches || []).map((x) => x.branches).filter((b) => b && b.id)
-        setBranches(list)
-
-        const savedBranch = await get('selected_branch_id')
-        if (savedBranch && list.some((b) => b.id === savedBranch)) {
-          setBranchId(savedBranch)
-        } else if (list[0]?.id) {
-          setBranchId(list[0].id)
-          await set('selected_branch_id', list[0].id)
-        } else {
-          setBranchId('')
-        }
-        await refreshMonthOptions(enrichedEmp)
-      }
-    }
-
-    async function startCamera() {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'user' },
-          audio: false,
-        })
-        streamRef.current = stream
-        if (videoRef.current) videoRef.current.srcObject = stream
-      } catch (_) {
-        if (mounted) notifyError('Kamera gagal dibuka. Izinkan akses kamera di browser.')
-      }
-    }
-
-    loadInitial()
-    startCamera()
-    return () => {
-      mounted = false
-      if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop())
-    }
-  }, [currentMonthDefault])
-
-  async function handleBranchChange(val) {
-    setErrorMsg('')
-    setBranchId(val)
-    if (val) await set('selected_branch_id', val)
-  }
-
-  async function handleAbsen(kind, isField = false) {
-    setErrorMsg('')
-    setStatusMsg('')
-
-    if (attendanceLockInfo.locked) {
-      notifyError(`Absensi dikunci: ${attendanceLockInfo.reason}.`)
-      return
-    }
-    const activeBranchId = branchId || branches[0]?.id || ''
-    if (!activeBranchId) {
-      notifyError('Pilih cabang terlebih dahulu.')
-      return
-    }
-    if (isField && branchDistanceInfo?.insideRadius) {
-      notifyError(
-        `Anda berada di dalam radius cabang ${branchDistanceInfo.branchName} (${branchDistanceInfo.meters} m <= ${branchDistanceInfo.radius} m). Gunakan Absen Masuk/Pulang cabang.`
-      )
-      return
-    }
-
-    const actionKey = isField ? `field_${kind}` : kind
-    setSubmitting(true)
-    setActiveKind(actionKey)
-    try {
-      const resolvedAddress =
-        gpsAddress || (gpsCoords ? `${gpsCoords.lat.toFixed(5)}, ${gpsCoords.lng.toFixed(5)}` : '')
-
-      const res = await kirimAbsen({
-        kind,
-        branchId: activeBranchId,
-        videoEl: videoRef.current,
-        note: isField ? note || resolvedAddress || 'Lapangan' : note,
-        mode: isField ? 'field' : 'branch',
-        isField,
-        coords: isField && gpsCoords ? gpsCoords : undefined,
-        address: isField ? resolvedAddress : undefined,
-        simDateTime: activeSimEnabled && simDateTime ? simDateTime : undefined,
-      })
-
-      const payload = res?.data && typeof res.data === 'object' ? res.data : res || {}
-      const att =
-        payload?.attendance && typeof payload.attendance === 'object'
-          ? payload.attendance
-          : payload
-
-      if (isField) {
-        notifyStatus(
-          kind === 'in' ? 'Absen masuk Lapangan berhasil.' : 'Absen pulang Lapangan berhasil.'
-        )
-      } else if (kind === 'in') {
-        const statusRaw = String(att?.status ?? payload?.status ?? '').trim().toLowerCase()
-        const lateMinutes = Number(
-          att?.late_minutes ?? payload?.late_minutes ?? payload?.late ?? 0
-        )
-        const isLate =
-          Boolean(att?.is_late ?? payload?.is_late) ||
-          lateMinutes > 0 ||
-          statusRaw.includes('terlambat') ||
-          statusRaw === 'late'
-
-        let baseMsg = 'Absen masuk berhasil. Tepat waktu.'
-        if (statusRaw === 'warning') {
-          baseMsg = 'Absen masuk berhasil. Warning.'
-        } else if (isLate) {
-          baseMsg =
-            lateMinutes > 0
-              ? `Absen masuk berhasil. Terlambat ${lateMinutes} menit.`
-              : 'Absen masuk berhasil. Terlambat.'
-        }
-
-        const forgotPrevOut = Boolean(att?.forgot_prev_out ?? payload?.forgot_prev_out)
-        notifyStatus(forgotPrevOut ? `${baseMsg}\nLupa absen kemarin.` : baseMsg)
-      } else {
-        const earlyStatusRaw = String(
-          att?.early_out_status ?? payload?.early_out_status ?? ''
-        )
-          .trim()
-          .toLowerCase()
-        const statusRaw = String(att?.status ?? payload?.status ?? '').trim().toLowerCase()
-        const isEarly = Boolean(
-          att?.early_out ??
-            payload?.early_out ??
-            att?.is_early_out ??
-            payload?.is_early_out ??
-            earlyStatusRaw.includes('pulang cepat')
-        )
-        const isForgotIn =
-          statusRaw === 'lupa absen' ||
-          Boolean(
-            att?.forgot_in ??
-              payload?.forgot_in ??
-              att?.forgot_prev_in ??
-              payload?.forgot_prev_in
-          )
-        const baseOutMsg = isEarly ? 'Absen pulang cepat berhasil' : 'Absen pulang berhasil.'
-        notifyStatus(isForgotIn ? `${baseOutMsg}\nLupa absen pagi` : baseOutMsg)
-      }
-
-      setNote('')
-      if (emp) await refreshMonthOptions(emp)
-    } catch (err) {
-      notifyError(err?.message || 'Gagal memproses absen')
-    } finally {
-      setSubmitting(false)
-      setActiveKind('')
-    }
-  }
-
-  async function handleIzinSubmit(e) {
-    e.preventDefault()
-    setErrorMsg('')
-    setStatusMsg('')
-    if (!emp?.id) {
-      notifyError('Data pegawai belum termuat.')
-      return
-    }
-    const dates = enumerateDatesInclusive(izinForm.tanggal_mulai, izinForm.tanggal_selesai)
-    if (dates.length === 0) {
-      notifyError('Tanggal mulai dan selesai tidak valid.')
-      return
-    }
-    const rowsToInsert = dates.map((dt) => ({
-      employee_id: emp.id,
-      tanggal: dt,
-      kategori: izinForm.jenis,
-      status: null,
-      catatan: izinForm.jenis,
-    }))
-    const { error } = await sb.from('leaves').insert(rowsToInsert)
-    if (error) {
-      notifyError(error.message)
-    } else {
-      notifyStatus('Pengajuan ijin berhasil tersimpan.')
-      setIzinForm({ jenis: 'Sakit', tanggal_mulai: '', tanggal_selesai: '' })
-      await refreshMonthOptions(emp)
-    }
-  }
-
-  async function handleDownloadSlipGajiPdf() {
-    setErrorMsg('')
-    if (!emp?.id) return notifyError('Data pegawai belum termuat.')
-    if (!isSlipGajiWindowOpen) return notifyError('Slip Gaji hanya dibuka mulai tanggal 20–31.')
-    if (!selectedSlipMonth) return notifyError('Pilih bulan slip gaji terlebih dahulu.')
-
+export async function buatSlipGajiPdf({ emp, selectedSlipMonth, holidays = [], selectedBranch, notifyError, notifyStatus }) {
     const prevMonthYm = getPreviousMonthYm(selectedSlipMonth)
     if (!prevMonthYm) return notifyError('Periode bulan slip gaji tidak valid.')
 
-    setDownloadingSlipPdf(true)
-    try {
       const idCandidates = Array.from(new Set([emp.id, emp.auth_user_id].filter(Boolean)))
       const [pYear, pMonth] = prevMonthYm.split('-')
       const pLastDay = new Date(Number(pYear), Number(pMonth), 0).getDate()
@@ -1707,21 +1271,9 @@ export default function Absen() {
       const filename = `Slip_Gaji_${safeName}_${selectedSlipMonth}.pdf`
       savePdfMobileSafe(doc, filename)
       notifyStatus(`PDF Slip Gaji diunduh: ${filename}`)
-    } catch (err) {
-      notifyError(err?.message || 'Gagal membuat PDF slip gaji.')
-    } finally {
-      setDownloadingSlipPdf(false)
-    }
-  }
+}
 
-  async function handleDownloadSlipThrPdf() {
-    setErrorMsg('')
-    if (!emp?.id) return notifyError('Data pegawai belum termuat.')
-    if (!thrWindowInfo.isOpen) return notifyError(`Slip THR dikunci: ${thrWindowInfo.reason}.`)
-
-    const tahunThr = thrWindowInfo.year
-    setDownloadingThrPdf(true)
-    try {
+export async function buatSlipThrPdf({ emp, tahunThr, selectedBranch, notifyError, notifyStatus }) {
       const { data: salaryData, error: salaryErr } = await sb.from('employee_salaries').select('thr, pph_21_thr').eq('employee_id', emp.id).maybeSingle()
       if (salaryErr) return notifyError('Gagal membaca data THR. Pastikan kolom thr sudah tersedia di database.')
 
@@ -1782,6 +1334,461 @@ export default function Absen() {
       const filename = `Slip_THR_${safeName}_${tahunThr}.pdf`
       savePdfMobileSafe(doc, filename)
       notifyStatus(`PDF Slip THR diunduh: ${filename}`)
+}
+
+export default function Absen() {
+  const navigate = useNavigate()
+  const topAlertRef = useRef(null)
+  const videoRef = useRef(null)
+  const streamRef = useRef(null)
+  const lastGeoRef = useRef({ lat: null, lng: null })
+
+  const [emp, setEmp] = useState(null)
+  const [branches, setBranches] = useState([])
+  const [branchId, setBranchId] = useState('')
+  const [holidays, setHolidays] = useState([])
+  const [note, setNote] = useState('')
+
+  const [gpsCoords, setGpsCoords] = useState(null)
+  const [gpsAddress, setGpsAddress] = useState('')
+  const [gpsStatus, setGpsStatus] = useState('Mencari lokasi GPS...')
+
+  const [simEnabled, setSimEnabled] = useState(false)
+  const [simDateTime, setSimDateTime] = useState('2026-12-14T08:15')
+
+  const [isDark, setIsDark] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false
+  )
+  const [izinForm, setIzinForm] = useState({
+    jenis: 'Sakit',
+    tanggal_mulai: '',
+    tanggal_selesai: '',
+  })
+
+  const currentMonthDefault = useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Jakarta',
+        year: 'numeric',
+        month: '2-digit',
+      }).format(new Date()),
+    []
+  )
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthDefault)
+  const [selectedSlipMonth, setSelectedSlipMonth] = useState(currentMonthDefault)
+  const [monthOptions, setMonthOptions] = useState([currentMonthDefault])
+  const [downloadingPdf, setDownloadingPdf] = useState(false)
+  const [downloadingYtdPdf, setDownloadingYtdPdf] = useState(false)
+  const [downloadingSlipPdf, setDownloadingSlipPdf] = useState(false)
+  const [downloadingThrPdf, setDownloadingThrPdf] = useState(false)
+
+  const [statusMsg, setStatusMsg] = useState('')
+  const [errorMsg, setErrorMsg] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [activeKind, setActiveKind] = useState('')
+
+  const nipPolicy = useMemo(() => getNipPolicy(emp?.nip), [emp?.nip])
+  const canDownloadRekap = Boolean(emp) && (nipPolicy.includeInSumAvg || nipPolicy.allowPdfExport)
+  const isSimulationNip = nipPolicy.showSimUi
+  const activeSimEnabled = isSimulationNip && simEnabled
+
+  useEffect(() => {
+    if (emp && !isSimulationNip) {
+      setSimEnabled(false)
+      setSimDateTime('')
+    }
+  }, [emp, isSimulationNip])
+
+  function notifyError(msg) {
+    setStatusMsg('')
+    setErrorMsg(msg)
+    topAlertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }
+
+  function notifyStatus(msg) {
+    setErrorMsg('')
+    setStatusMsg(msg)
+    topAlertRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = (e) => setIsDark(e.matches)
+    setIsDark(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setGpsStatus('GPS tidak didukung perangkat ini')
+      return
+    }
+
+    let active = true
+    const watchId = navigator.geolocation.watchPosition(
+      async (pos) => {
+        if (!active) return
+        const lat = pos.coords.latitude
+        const lng = pos.coords.longitude
+        const coordText = `${lat.toFixed(5)}, ${lng.toFixed(5)}`
+        setGpsCoords({ lat, lng, accuracy: pos.coords.accuracy })
+
+        const prev = lastGeoRef.current
+        const moved =
+          prev.lat === null ||
+          Math.abs(lat - prev.lat) > 0.0004 ||
+          Math.abs(lng - prev.lng) > 0.0004
+        if (!moved) return
+        lastGeoRef.current = { lat, lng }
+
+        setGpsStatus(`Mendeteksi alamat (${coordText})...`)
+        try {
+          const alamat = await reverseGeocode(lat, lng)
+          if (!active) return
+          setGpsAddress(alamat)
+          setGpsStatus(alamat)
+        } catch {
+          if (!active) return
+          setGpsAddress(coordText)
+          setGpsStatus(coordText)
+        }
+      },
+      () => {
+        if (!active) return
+        setGpsAddress('')
+        setGpsStatus('GPS belum aktif / izin lokasi ditolak')
+      },
+      { enableHighAccuracy: true, maximumAge: 15000, timeout: 10000 }
+    )
+
+    return () => {
+      active = false
+      navigator.geolocation.clearWatch(watchId)
+    }
+  }, [])
+
+  const selectedBranch = useMemo(
+    () => branches.find((b) => b.id === branchId) || branches[0] || null,
+    [branches, branchId]
+  )
+
+  const branchDistanceInfo = useMemo(() => {
+    if (!gpsCoords || !selectedBranch) return null
+    const bLat = Number(selectedBranch.lat)
+    const bLng = Number(selectedBranch.lng)
+    if (Number.isNaN(bLat) || Number.isNaN(bLng)) return null
+    const meters = distanceMeters(gpsCoords.lat, gpsCoords.lng, bLat, bLng)
+    if (meters === null) return null
+    const radius = Number(selectedBranch.radius_m) || 50
+    return { meters, radius, insideRadius: meters <= radius, branchName: selectedBranch.nama }
+  }, [gpsCoords, selectedBranch])
+
+  const effectiveDate = useMemo(
+    () => resolveEffectiveDateParts(activeSimEnabled, simDateTime),
+    [activeSimEnabled, simDateTime]
+  )
+
+  const holidayMapActive = useMemo(
+    () => buildHolidayMapForPdf(holidays, selectedBranch?.id || ''),
+    [holidays, selectedBranch?.id]
+  )
+
+  const holidayStatusToday = useMemo(
+    () => holidayMapActive.get(effectiveDate.isoDate) || null,
+    [holidayMapActive, effectiveDate.isoDate]
+  )
+
+  const attendanceLockInfo = useMemo(() => {
+    if (effectiveDate.dayOfWeek === 6) {
+      return { locked: true, reason: 'Libur Sabtu — tidak ada absensi/lembur' }
+    }
+    if (effectiveDate.dayOfWeek === 0) {
+      return { locked: true, reason: 'Libur Minggu — tidak ada absensi/lembur' }
+    }
+    if (holidayStatusToday && holidayStatusToday.kind !== 'weekend_override') {
+      const jenisLabel =
+        holidayStatusToday.kind === 'joint_leave' ? 'Cuti Bersama' : 'Libur Nasional'
+      return { locked: true, reason: `${jenisLabel}: ${holidayStatusToday.label}` }
+    }
+    return { locked: false, reason: '' }
+  }, [effectiveDate.dayOfWeek, holidayStatusToday])
+
+  const isSlipGajiWindowOpen =
+    effectiveDate.dayOfMonth >= 20 && effectiveDate.dayOfMonth <= 31
+
+  const thrWindowInfo = useMemo(
+    () =>
+      resolveThrWindow(
+        holidays,
+        effectiveDate.isoDate,
+        selectedSlipMonth || currentMonthDefault
+      ),
+    [holidays, effectiveDate.isoDate, selectedSlipMonth, currentMonthDefault]
+  )
+
+  async function refreshMonthOptions(employeeObj) {
+    if (!employeeObj?.id) return
+    const idCandidates = Array.from(
+      new Set([employeeObj.id, employeeObj.auth_user_id].filter(Boolean))
+    )
+    const [{ data: attDates }, { data: lvDates }, { data: lvReqDates }] = await Promise.all([
+      sb.from('attendance').select('tanggal').in('employee_id', idCandidates),
+      sb.from('leaves').select('*').in('employee_id', idCandidates),
+      sb.from('leave_requests').select('*').in('employee_id', idCandidates),
+    ])
+
+    const monthsSet = new Set([currentMonthDefault])
+    for (const row of attDates || []) {
+      const ym = toIsoDateOnly(row.tanggal).slice(0, 7)
+      if (ym) monthsSet.add(ym)
+    }
+    for (const lv of [...(lvDates || []), ...(lvReqDates || [])]) {
+      for (const dt of getLeaveEntryDates(lv)) {
+        const ym = dt.slice(0, 7)
+        if (ym) monthsSet.add(ym)
+      }
+    }
+
+    const sortedMonths = Array.from(monthsSet).sort((a, b) => b.localeCompare(a))
+    setMonthOptions(sortedMonths)
+    setSelectedMonth((prev) => (sortedMonths.includes(prev) ? prev : sortedMonths[0]))
+    setSelectedSlipMonth((prev) => (sortedMonths.includes(prev) ? prev : sortedMonths[0]))
+  }
+
+  useEffect(() => {
+    let mounted = true
+    async function loadInitial() {
+      const { data: { user } } = await sb.auth.getUser()
+      if (!user) return
+
+      const [{ data: empData, error: empErr }, { data: holidayRows }] = await Promise.all([
+        sb
+          .from('employees')
+          .select(
+            'id, auth_user_id, nama, nip, role, sisa_cuti, jabatan, no_rekening, npwp, tanggal_masuk, employee_branches(branch_id, branches(id, nama, lat, lng, radius_m))'
+          )
+          .eq('auth_user_id', user.id)
+          .single(),
+        sb.from('holidays').select('*').order('start_date', { ascending: true }),
+      ])
+
+      if (mounted && Array.isArray(holidayRows)) setHolidays(holidayRows)
+      if (empErr) {
+        if (mounted) notifyError(empErr.message)
+        return
+      }
+      if (mounted && empData) {
+        const enrichedEmp = { ...empData, email: empData.email || user.email || '' }
+        setEmp(enrichedEmp)
+        const list = (empData.employee_branches || []).map((x) => x.branches).filter((b) => b && b.id)
+        setBranches(list)
+
+        const savedBranch = await get('selected_branch_id')
+        if (savedBranch && list.some((b) => b.id === savedBranch)) {
+          setBranchId(savedBranch)
+        } else if (list[0]?.id) {
+          setBranchId(list[0].id)
+          await set('selected_branch_id', list[0].id)
+        } else {
+          setBranchId('')
+        }
+        await refreshMonthOptions(enrichedEmp)
+      }
+    }
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user' },
+          audio: false,
+        })
+        streamRef.current = stream
+        if (videoRef.current) videoRef.current.srcObject = stream
+      } catch (_) {
+        if (mounted) notifyError('Kamera gagal dibuka. Izinkan akses kamera di browser.')
+      }
+    }
+
+    loadInitial()
+    startCamera()
+    return () => {
+      mounted = false
+      if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop())
+    }
+  }, [currentMonthDefault])
+
+  async function handleBranchChange(val) {
+    setErrorMsg('')
+    setBranchId(val)
+    if (val) await set('selected_branch_id', val)
+  }
+
+  async function handleAbsen(kind, isField = false) {
+    setErrorMsg('')
+    setStatusMsg('')
+
+    if (attendanceLockInfo.locked) {
+      notifyError(`Absensi dikunci: ${attendanceLockInfo.reason}.`)
+      return
+    }
+    const activeBranchId = branchId || branches[0]?.id || ''
+    if (!activeBranchId) {
+      notifyError('Pilih cabang terlebih dahulu.')
+      return
+    }
+    if (isField && branchDistanceInfo?.insideRadius) {
+      notifyError(
+        `Anda berada di dalam radius cabang ${branchDistanceInfo.branchName} (${branchDistanceInfo.meters} m <= ${branchDistanceInfo.radius} m). Gunakan Absen Masuk/Pulang cabang.`
+      )
+      return
+    }
+
+    const actionKey = isField ? `field_${kind}` : kind
+    setSubmitting(true)
+    setActiveKind(actionKey)
+    try {
+      const resolvedAddress =
+        gpsAddress || (gpsCoords ? `${gpsCoords.lat.toFixed(5)}, ${gpsCoords.lng.toFixed(5)}` : '')
+
+      const res = await kirimAbsen({
+        kind,
+        branchId: activeBranchId,
+        videoEl: videoRef.current,
+        note: isField ? note || resolvedAddress || 'Lapangan' : note,
+        mode: isField ? 'field' : 'branch',
+        isField,
+        coords: isField && gpsCoords ? gpsCoords : undefined,
+        address: isField ? resolvedAddress : undefined,
+        simDateTime: activeSimEnabled && simDateTime ? simDateTime : undefined,
+      })
+
+      const payload = res?.data && typeof res.data === 'object' ? res.data : res || {}
+      const att =
+        payload?.attendance && typeof payload.attendance === 'object'
+          ? payload.attendance
+          : payload
+
+      if (isField) {
+        notifyStatus(
+          kind === 'in' ? 'Absen masuk Lapangan berhasil.' : 'Absen pulang Lapangan berhasil.'
+        )
+      } else if (kind === 'in') {
+        const statusRaw = String(att?.status ?? payload?.status ?? '').trim().toLowerCase()
+        const lateMinutes = Number(
+          att?.late_minutes ?? payload?.late_minutes ?? payload?.late ?? 0
+        )
+        const isLate =
+          Boolean(att?.is_late ?? payload?.is_late) ||
+          lateMinutes > 0 ||
+          statusRaw.includes('terlambat') ||
+          statusRaw === 'late'
+
+        let baseMsg = 'Absen masuk berhasil. Tepat waktu.'
+        if (statusRaw === 'warning') {
+          baseMsg = 'Absen masuk berhasil. Warning.'
+        } else if (isLate) {
+          baseMsg =
+            lateMinutes > 0
+              ? `Absen masuk berhasil. Terlambat ${lateMinutes} menit.`
+              : 'Absen masuk berhasil. Terlambat.'
+        }
+
+        const forgotPrevOut = Boolean(att?.forgot_prev_out ?? payload?.forgot_prev_out)
+        notifyStatus(forgotPrevOut ? `${baseMsg}\nLupa absen kemarin.` : baseMsg)
+      } else {
+        const earlyStatusRaw = String(
+          att?.early_out_status ?? payload?.early_out_status ?? ''
+        )
+          .trim()
+          .toLowerCase()
+        const statusRaw = String(att?.status ?? payload?.status ?? '').trim().toLowerCase()
+        const isEarly = Boolean(
+          att?.early_out ??
+            payload?.early_out ??
+            att?.is_early_out ??
+            payload?.is_early_out ??
+            earlyStatusRaw.includes('pulang cepat')
+        )
+        const isForgotIn =
+          statusRaw === 'lupa absen' ||
+          Boolean(
+            att?.forgot_in ??
+              payload?.forgot_in ??
+              att?.forgot_prev_in ??
+              payload?.forgot_prev_in
+          )
+        const baseOutMsg = isEarly ? 'Absen pulang cepat berhasil' : 'Absen pulang berhasil.'
+        notifyStatus(isForgotIn ? `${baseOutMsg}\nLupa absen pagi` : baseOutMsg)
+      }
+
+      setNote('')
+      if (emp) await refreshMonthOptions(emp)
+    } catch (err) {
+      notifyError(err?.message || 'Gagal memproses absen')
+    } finally {
+      setSubmitting(false)
+      setActiveKind('')
+    }
+  }
+
+  async function handleIzinSubmit(e) {
+    e.preventDefault()
+    setErrorMsg('')
+    setStatusMsg('')
+    if (!emp?.id) {
+      notifyError('Data pegawai belum termuat.')
+      return
+    }
+    const dates = enumerateDatesInclusive(izinForm.tanggal_mulai, izinForm.tanggal_selesai)
+    if (dates.length === 0) {
+      notifyError('Tanggal mulai dan selesai tidak valid.')
+      return
+    }
+    const rowsToInsert = dates.map((dt) => ({
+      employee_id: emp.id,
+      tanggal: dt,
+      kategori: izinForm.jenis,
+      status: null,
+      catatan: izinForm.jenis,
+    }))
+    const { error } = await sb.from('leaves').insert(rowsToInsert)
+    if (error) {
+      notifyError(error.message)
+    } else {
+      notifyStatus('Pengajuan ijin berhasil tersimpan.')
+      setIzinForm({ jenis: 'Sakit', tanggal_mulai: '', tanggal_selesai: '' })
+      await refreshMonthOptions(emp)
+    }
+  }
+
+  async function handleDownloadSlipGajiPdf() {
+    setErrorMsg('')
+    if (!emp?.id) return notifyError('Data pegawai belum termuat.')
+    if (!isSlipGajiWindowOpen) return notifyError('Slip Gaji hanya dibuka mulai tanggal 20–31.')
+    if (!selectedSlipMonth) return notifyError('Pilih bulan slip gaji terlebih dahulu.')
+
+    setDownloadingSlipPdf(true)
+    try {
+      await buatSlipGajiPdf({ emp, selectedSlipMonth, holidays, selectedBranch, notifyError, notifyStatus })
+    } catch (err) {
+      notifyError(err?.message || 'Gagal membuat PDF slip gaji.')
+    } finally {
+      setDownloadingSlipPdf(false)
+    }
+  }
+
+  async function handleDownloadSlipThrPdf() {
+    setErrorMsg('')
+    if (!emp?.id) return notifyError('Data pegawai belum termuat.')
+    if (!thrWindowInfo.isOpen) return notifyError(`Slip THR dikunci: ${thrWindowInfo.reason}.`)
+
+    setDownloadingThrPdf(true)
+    try {
+      await buatSlipThrPdf({ emp, tahunThr: thrWindowInfo.year, selectedBranch, notifyError, notifyStatus })
     } catch (err) {
       notifyError(err?.message || 'Gagal membuat PDF slip THR.')
     } finally {

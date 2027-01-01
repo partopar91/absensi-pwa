@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AdminNav from '../components/AdminNav'
 import { sb } from '../supabase'
+import { buatSlipGajiPdf, buatSlipThrPdf } from './Absen'
+
+// Tanggal hari ini menurut WIB (YYYY-MM-DD)
+const hariIniWib = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date())
 
 const ACTIVATION_STORAGE_KEY = 'bpr_emp_activation_v1'
 const WA_PHONE_STORAGE_KEY = 'bpr_emp_wa_phones_v1'
@@ -21,6 +25,7 @@ const EMPTY_IDENTITY = {
 }
 
 const EMPTY_AUTH_FORM = {
+  mulai: '',
   nama: '',
   nip: '',
   email: '',
@@ -412,6 +417,10 @@ function RupiahInput({ label, value, onChange }) {
 }
 
 export default function AdminKaryawan() {
+  const [slipMonth, setSlipMonth] = useState(() => hariIniWib().slice(0, 7))
+  const [slipYear, setSlipYear] = useState(() => hariIniWib().slice(0, 4))
+  const [slipBusy, setSlipBusy] = useState('')
+  const [slipInfo, setSlipInfo] = useState('')
   const [rows, setRows] = useState([])
   const [branches, setBranches] = useState([])
   const [selectedId, setSelectedId] = useState('')
@@ -569,6 +578,7 @@ export default function AdminKaryawan() {
       wa_phone: resolvedPhone,
       nip: item.nip ?? '',
       nama: item.nama ?? '',
+      tanggal_masuk: item.tanggal_masuk ?? '',
       jabatan: item.jabatan ?? '',
       no_rekening: item.no_rekening ?? '',
       branch_id: item.branch_id ?? '',
@@ -627,7 +637,7 @@ export default function AdminKaryawan() {
       ] = await Promise.all([
         sb
           .from('employees')
-          .select('id, auth_user_id, email, wa_phone, nip, nama, jabatan, no_rekening, sisa_cuti, role, active')
+          .select('id, auth_user_id, email, wa_phone, nip, nama, jabatan, no_rekening, sisa_cuti, role, active, tanggal_masuk')
           .order('nama'),
         sb.from('branches').select('id, nama').order('nama'),
         sb.from('employee_branches').select('employee_id, branch_id'),
@@ -1106,6 +1116,42 @@ export default function AdminKaryawan() {
   }
 
   // Cari data karyawan yang sudah ada agar tidak pernah dibuat dua kali
+  async function handleAdminSlip(jenis) {
+    if (!identity.id) return
+    setSlipBusy(jenis)
+    setSlipInfo('')
+    try {
+      const { data: emp, error } = await sb
+        .from('employees')
+        .select('*, employee_branches(branch_id, branches(id, nama))')
+        .eq('id', identity.id)
+        .single()
+      if (error) throw error
+      delete emp.created_at // samakan perhitungan dengan slip di halaman karyawan
+      const branchId = emp.branch_id || emp.employee_branches?.[0]?.branch_id || ''
+      const nama =
+        emp.employee_branches?.find((x) => x.branch_id === branchId)?.branches?.nama ||
+        emp.employee_branches?.[0]?.branches?.nama
+      const opsi = {
+        emp,
+        selectedBranch: { id: branchId, nama },
+        notifyError: (m) => setSlipInfo(m),
+        notifyStatus: (m) => setSlipInfo(m),
+      }
+      if (jenis === 'gaji') {
+        const { data: holidays, error: holErr } = await sb.from('holidays').select('*').order('start_date')
+        if (holErr) throw holErr
+        await buatSlipGajiPdf({ ...opsi, holidays, selectedSlipMonth: slipMonth })
+      } else {
+        await buatSlipThrPdf({ ...opsi, tahunThr: slipYear })
+      }
+    } catch (err) {
+      setSlipInfo(err?.message || 'Gagal membuat slip.')
+    } finally {
+      setSlipBusy('')
+    }
+  }
+
   async function findEmployeeId(uid, email) {
     for (const [column, value] of [['auth_user_id', uid], ['email', email]]) {
       if (!value) continue
@@ -1126,6 +1172,7 @@ export default function AdminKaryawan() {
       setBoxFeedback('auth', 'error', 'Nama lengkap wajib diisi.')
       return
     }
+    const mulaiAbsen = authForm.mulai || hariIniWib()
     if (!cleanEmail) {
       setBoxFeedback('auth', 'error', 'Email login wajib diisi.')
       return
@@ -1173,11 +1220,12 @@ export default function AdminKaryawan() {
         nip: cleanNip,
         email: cleanEmail,
         auth_user_id: createdUid,
+        tanggal_masuk: mulaiAbsen,
       }))
       setLockedAuthUserId(createdUid)
       setAuthForm((prev) => ({ ...prev, password: '' }))
 
-      const base = { email: cleanEmail, auth_user_id: createdUid, nama: cleanNama, nip: cleanNip || null }
+      const base = { email: cleanEmail, auth_user_id: createdUid, nama: cleanNama, nip: cleanNip || null, tanggal_masuk: mulaiAbsen }
       let empId = await findEmployeeId(createdUid, cleanEmail)
       if (empId) {
         const { error: updErr } = await sb.from('employees').update(base).eq('id', empId)
@@ -1308,6 +1356,7 @@ export default function AdminKaryawan() {
         sisa_cuti: parseNum(identity.sisa_cuti, 0),
         role: identity.role || 'user',
         active: Boolean(identity.active),
+        tanggal_masuk: identity.tanggal_masuk || null,
       }
       const trimmedUid = String(identity.auth_user_id || lockedAuthUserId || '').trim()
       if (trimmedUid) {
@@ -1705,6 +1754,18 @@ export default function AdminKaryawan() {
             <div style={grid2Style}>
               <label style={fieldLabelStyle}>
                 <span>
+                  Mulai Absen <RequiredStar />
+                </span>
+                <input
+                  type="date"
+                  value={authForm.mulai || hariIniWib()}
+                  onChange={(e) => setAuthForm((prev) => ({ ...prev, mulai: e.target.value }))}
+                  style={inputStyle}
+                />
+              </label>
+
+              <label style={fieldLabelStyle}>
+                <span>
                   Nama Lengkap <RequiredStar />
                 </span>
                 <input
@@ -1822,6 +1883,15 @@ export default function AdminKaryawan() {
           <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Identitas Kepegawaian</h3>
 
           <div style={grid2Style}>
+              <label style={fieldLabelStyle}>
+                Mulai Absen
+                <input
+                  type="date"
+                  value={identity.tanggal_masuk || ''}
+                  onChange={(e) => setIdentity({ ...identity, tanggal_masuk: e.target.value })}
+                  style={inputStyle}
+                />
+              </label>
             <label style={fieldLabelStyle}>
               <span>
                 Nama Lengkap <RequiredStar />
@@ -2103,6 +2173,35 @@ export default function AdminKaryawan() {
             </div>
           </div>
         </form>
+
+        {/* SLIP KARYAWAN: unduh untuk cek ulang oleh admin */}
+        {identity.id && (
+          <div style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 14, display: 'grid', gap: 10 }}>
+            <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Slip Gaji &amp; THR</h3>
+            <div style={grid2Style}>
+              <label style={fieldLabelStyle}>
+                Bulan Slip Gaji
+                <input type="month" value={slipMonth} onChange={(e) => setSlipMonth(e.target.value)} style={inputStyle} />
+                <button type="button" disabled={Boolean(slipBusy)} onClick={() => handleAdminSlip('gaji')} style={inputStyle}>
+                  {slipBusy === 'gaji' ? 'Membuat...' : 'Download Slip Gaji'}
+                </button>
+              </label>
+              <label style={fieldLabelStyle}>
+                Tahun THR
+                <select value={slipYear} onChange={(e) => setSlipYear(e.target.value)} style={inputStyle}>
+                  {[-1, 0, 1].map((d) => {
+                    const y = String(Number(hariIniWib().slice(0, 4)) + d)
+                    return <option key={y} value={y}>{y}</option>
+                  })}
+                </select>
+                <button type="button" disabled={Boolean(slipBusy)} onClick={() => handleAdminSlip('thr')} style={inputStyle}>
+                  {slipBusy === 'thr' ? 'Membuat...' : 'Download Slip THR'}
+                </button>
+              </label>
+            </div>
+            {slipInfo && <div style={{ textAlign: 'center', fontSize: 13 }}>{slipInfo}</div>}
+          </div>
+        )}
 
         {/* KOTAK 2: GAJI & POTONGAN */}
         <form onSubmit={handleSaveSalary} style={{ ...salaryCardStyle, display: 'flex', flexDirection: 'column', gap: 8 }}>
