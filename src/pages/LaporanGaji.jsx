@@ -37,31 +37,8 @@ async function susunLaporan(jenis, bulan) {
   ]
 
   if (jenis === 'payroll') {
-    const { data: holidays, error } = await sb.from('holidays').select('*').order('start_date')
-    if (error) throw error
-    const rows = []
-    // Dihitung 5 orang sekaligus, memakai rumus yang sama dengan slip gaji
-    for (let i = 0; i < karyawan.length; i += 5) {
-      const hasil = await Promise.all(
-        karyawan.slice(i, i + 5).map(async (e, j) => {
-          const emp = { ...e }
-          delete emp.created_at
-          const slip = await buatSlipGajiPdf({
-            emp,
-            holidays,
-            selectedSlipMonth: bulan,
-            selectedBranch: cabang(e),
-            hanyaHitung: true,
-            notifyError: (m) => {
-              throw new Error(`${e.nama}: ${m}`)
-            },
-            notifyStatus: () => {},
-          })
-          return [...awal(e, i + j), e.no_rekening ?? '', slip.takeHomePay]
-        })
-      )
-      rows.push(...hasil)
-    }
+    const slip = await hitungSlip(karyawan, bulan)
+    const rows = karyawan.map((e, i) => [...awal(e, i), e.no_rekening ?? '', slip[i].takeHomePay])
     return { kolom: [...AWAL, 'No. Rek', 'Take Home Pay'], grup: null, rows, angka: 8 }
   }
 
@@ -124,7 +101,220 @@ function kepala({ kolom, grup }) {
 
 const sel = { border: '1px solid #cbd5e1', padding: '6px 8px', fontSize: 12, whiteSpace: 'nowrap' }
 
+// Hitung slip 5 orang sekaligus, memakai rumus yang sama dengan slip gaji
+async function hitungSlip(karyawan, bulan) {
+  const { data: holidays, error } = await sb.from('holidays').select('*').order('start_date')
+  if (error) throw error
+  const hasil = []
+  for (let i = 0; i < karyawan.length; i += 5) {
+    const bagian = await Promise.all(
+      karyawan.slice(i, i + 5).map(async (e) => {
+        const emp = { ...e }
+        delete emp.created_at
+        return buatSlipGajiPdf({
+          emp,
+          holidays,
+          selectedSlipMonth: bulan,
+          selectedBranch: cabang(e),
+          hanyaHitung: true,
+          notifyError: (m) => {
+            throw new Error(`${e.nama}: ${m}`)
+          },
+          notifyStatus: () => {},
+        })
+      })
+    )
+    hasil.push(...bagian)
+  }
+  return hasil
+}
+
+// "Balung - KK Puger" termasuk kelompok "Balung"
+const induk = (nama) => String(nama || '').split(' - ')[0].trim()
+
+const NAMA_BLN = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+]
+
+function susunJurnal(data) {
+  const jml = (f) => data.reduce((t, x) => t + n(f(x)), 0)
+  const komisaris = (x) => /komisaris/i.test(x.jabatan || '')
+  const insentif = jml((x) => x.slip.insentifKinerja)
+  const debet = [
+    ['Gaji Pokok', jml((x) => (komisaris(x) ? 0 : x.slip.gajiPokok))],
+    ['Honorarium', jml((x) => (komisaris(x) ? x.slip.gajiPokok : 0))],
+    ['Tunjangan Jabatan', jml((x) => x.slip.tunjanganJabatan)],
+    ['Tunjangan Hadir', jml((x) => x.slip.tunjanganHadir)],
+    ['Makan & Transport', jml((x) => x.slip.makanTransport)],
+    ...(insentif > 0 ? [['Insentif Kinerja', insentif]] : []),
+  ]
+  const potKes = jml((x) => x.slip.potKesehatan)
+  const potTk = jml((x) => x.slip.potTenagaKerja)
+  const subKes = jml((x) => x.slip.subKesehatan)
+  const subTk = jml((x) => x.slip.subTenagaKerja)
+  const kredit = [
+    ['Take Home Pay Payroll', jml((x) => x.slip.takeHomePay)],
+    ['Potongan absensi', jml((x) => x.slip.potonganAbsensi)],
+    ['Pinjaman karyawan', jml((x) => x.slip.pinjaman)],
+    ['PPh 21', jml((x) => x.slip.pph21)],
+    ['BPJS Kesehatan', potKes],
+    ['BPJS Tenaga Kerja', potTk],
+  ]
+  const total = (baris) => [...baris, ['total', baris.reduce((t, [, v]) => t + v, 0)]]
+  const subsidi = total([['BPJS Kesehatan', subKes], ['BPJS Tenaga Kerja', subTk]])
+  // Setiap pasangan tampil berdampingan: kiri dan kanan
+  return [
+    [
+      { judul: 'Debet', baris: total(debet) },
+      { judul: 'Kredit', baris: total(kredit) },
+    ],
+    [
+      { judul: 'Subsidi Perusahaan', baris: subsidi },
+      { judul: 'Subsidi Perusahaan', baris: subsidi },
+    ],
+    [
+      { judul: 'Total Iuran BPJS Kesehatan', baris: [['BPJS Kesehatan', potKes + subKes]] },
+      { judul: 'Total Iuran BPJS Tenaga Kerja', baris: [['BPJS Tenaga Kerja', potTk + subTk]] },
+    ],
+  ]
+}
+
+function eksporJurnal(blok, namaCabang, periode, bulan) {
+  const isi = [['Cabang', `: ${namaCabang}`], ['Periode', `: ${periode}`], []]
+  const gaya = []
+  const garis = { style: 'thin', color: { rgb: '000000' } }
+  const merges = []
+  blok.forEach((pasangan) => {
+    const awal = isi.length
+    const tinggi = Math.max(...pasangan.map((b) => b.baris.length)) + 1
+    for (let r = 0; r < tinggi; r++) isi.push(['', '', '', '', ''])
+    pasangan.forEach((b, sisi) => {
+      const c = sisi * 3
+      isi[awal][c] = b.judul
+      merges.push({ s: { r: awal, c }, e: { r: awal, c: c + 1 } })
+      b.baris.forEach(([label, nilai], i) => {
+        isi[awal + 1 + i][c] = label
+        isi[awal + 1 + i][c + 1] = nilai
+      })
+      for (let r = 0; r <= b.baris.length; r++) {
+        for (const k of [c, c + 1]) gaya.push({ r: awal + r, c: k, judul: r === 0, total: r > 0 && b.baris[r - 1][0] === 'total' })
+      }
+    })
+    isi.push([])
+  })
+  const ws = XLSX.utils.aoa_to_sheet(isi)
+  ws['!merges'] = merges
+  ws['!cols'] = [{ wch: 26 }, { wch: 18 }, { wch: 3 }, { wch: 26 }, { wch: 18 }]
+  gaya.forEach(({ r, c, judul, total }) => {
+    const addr = XLSX.utils.encode_cell({ r, c })
+    if (!ws[addr]) ws[addr] = { t: 's', v: '' }
+    ws[addr].s = {
+      font: { bold: judul || total },
+      alignment: judul ? { horizontal: 'center' } : undefined,
+      fill: judul ? { patternType: 'solid', fgColor: { rgb: '66FFFF' } } : undefined,
+      border: {
+        top: total ? { style: 'double', color: { rgb: '000000' } } : garis,
+        bottom: garis, left: garis, right: garis,
+      },
+    }
+    if (ws[addr].t === 'n') ws[addr].z = '#,##0'
+  })
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, ws, 'Jurnal Gaji')
+  XLSX.writeFile(wb, `jurnal-gaji-${namaCabang.toLowerCase().replace(/\s+/g, '-')}-${bulan}.xlsx`)
+}
+
+const tombolEkspor = {
+  background: '#059669', color: '#fff', border: '1px solid #047857', borderRadius: 8,
+  padding: '7px 14px', fontWeight: 700, boxShadow: '0 3px 0 #065f46', cursor: 'pointer',
+}
+
+function JurnalGaji() {
+  const [bulan, setBulan] = useState(bulanIni)
+  const [pilih, setPilih] = useState('All')
+  const [hasil, setHasil] = useState(null)
+  const [pesan, setPesan] = useState('Memuat data...')
+
+  useEffect(() => {
+    let batal = false
+    setHasil(null)
+    setPesan('Memuat data...')
+    ;(async () => {
+      const karyawan = await ambilKaryawan()
+      const { data: branches, error } = await sb.from('branches').select('nama').order('nama')
+      if (error) throw error
+      const slip = await hitungSlip(karyawan, bulan)
+      if (batal) return
+      setHasil({
+        kelompok: [...new Set(branches.map((b) => induk(b.nama)))],
+        data: karyawan.map((e, i) => ({ jabatan: e.jabatan, kelompok: induk(cabang(e).nama), slip: slip[i] })),
+      })
+      setPesan('')
+    })().catch((err) => !batal && setPesan(err?.message || 'Gagal memuat jurnal.'))
+    return () => {
+      batal = true
+    }
+  }, [bulan])
+
+  const periode = `${NAMA_BLN[Number(bulan.slice(5)) - 1]} ${bulan.slice(0, 4)}`
+  const blok = hasil
+    ? susunJurnal(hasil.data.filter((x) => pilih === 'All' || x.kelompok === pilih))
+    : null
+
+  return (
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <strong>Jurnal Gaji</strong>
+        <label>
+          Cabang{' '}
+          <select value={pilih} onChange={(e) => setPilih(e.target.value)}>
+            <option value="All">All</option>
+            {(hasil?.kelompok || []).map((k) => (
+              <option key={k} value={k}>{k}</option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Periode{' '}
+          <input type="month" value={bulan} onChange={(e) => e.target.value && setBulan(e.target.value)} />
+        </label>
+        <button type="button" disabled={!blok} onClick={() => eksporJurnal(blok, pilih, periode, bulan)} style={tombolEkspor}>
+          Ekspor Excel (.xlsx)
+        </button>
+      </div>
+      {pesan && <p>{pesan}</p>}
+      {blok &&
+        blok.map((pasangan, i) => (
+          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+            {pasangan.map((b, sisi) => (
+              <table key={sisi} style={{ borderCollapse: 'collapse', border: '1px solid #000', background: '#fff', alignSelf: 'start', width: '100%' }}>
+                <thead>
+                  <tr>
+                    <th colSpan={2} style={{ background: '#66ffff', padding: 6, borderBottom: '1px solid #000' }}>{b.judul}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {b.baris.map(([label, nilai]) => (
+                    <tr key={label} style={label === 'total' ? { fontWeight: 700, borderTop: '3px double #000' } : undefined}>
+                      <td style={{ padding: '4px 8px' }}>{label}</td>
+                      <td style={{ padding: '4px 8px', textAlign: 'right' }}>{rp(nilai)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ))}
+          </div>
+        ))}
+    </div>
+  )
+}
+
 export default function LaporanGaji({ jenis }) {
+  return jenis === 'jurnal' ? <JurnalGaji /> : <LaporanTabel jenis={jenis} />
+}
+
+function LaporanTabel({ jenis }) {
   const [bulan, setBulan] = useState(bulanIni)
   const [lap, setLap] = useState(null)
   const [pesan, setPesan] = useState('Memuat data...')

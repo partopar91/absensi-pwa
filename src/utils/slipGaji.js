@@ -837,7 +837,23 @@ export async function buatSlipGajiPdf({ emp, selectedSlipMonth, holidays = [], s
       const totalPotonganNetto = potBpjsPensiun + potBpjsKesehatan + potBpjsTk + potonganAbsensi + pinjamanKaryawan + pph21
 
       const takeHomePay = totalGross - totalPotonganNetto
-      if (hanyaHitung) return { takeHomePay }
+      if (hanyaHitung) {
+        return {
+          takeHomePay,
+          gajiPokok,
+          tunjanganJabatan,
+          tunjanganHadir,
+          makanTransport,
+          insentifKinerja: insentifKinerja > 0 ? insentifKinerja : 0,
+          potonganAbsensi,
+          pinjaman: pinjamanKaryawan,
+          pph21,
+          potKesehatan: potBpjsKesehatan,
+          potTenagaKerja: potBpjsPensiun + potBpjsTk,
+          subKesehatan: subBpjsKesehatan,
+          subTenagaKerja: subBpjsPensiun + subBpjsTk + subBpjsKematian + subBpjsJkk,
+        }
+      }
       const fmtNum = (v) => Number(v || 0).toLocaleString('id-ID')
       const fmtRp = (v) => `Rp ${fmtNum(v)}`
 

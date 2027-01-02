@@ -2254,6 +2254,14 @@ export default function AdminRekap() {
         >
           Payroll
         </button>
+        <button
+          type="button"
+          onClick={() => setMode('jurnal')}
+          {...pressHandlers('tab-jurnal')}
+          style={tabButtonStyle('jurnal')}
+        >
+          Jurnal Gaji
+        </button>
         {['harian', 'bulanan', 'karyawan_absen'].includes(mode) && (
         <button
           type="button"
@@ -2429,7 +2437,7 @@ export default function AdminRekap() {
         </div>
       )}
 
-      {['bpjs_kes', 'bpjs_tk', 'payroll'].includes(mode) && <LaporanGaji jenis={mode} />}
+      {['bpjs_kes', 'bpjs_tk', 'payroll', 'jurnal'].includes(mode) && <LaporanGaji jenis={mode} />}
 
       {mode === 'harian' && (
         <div>
