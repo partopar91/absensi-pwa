@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import XLSX from 'xlsx-js-style'
 import { sb } from '../supabase'
-import { buatSlipGajiPdf } from './Absen'
+import { buatSlipGajiPdf } from '../utils/slipGaji'
 
 const AWAL = ['No.', 'Nama', 'NIP', 'Cabang', 'Jabatan', 'Mulai Kerja', 'No. HP']
 const n = (v) => Number(v || 0)

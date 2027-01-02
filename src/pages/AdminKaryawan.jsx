@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import AdminNav from '../components/AdminNav'
 import { sb } from '../supabase'
-import { buatSlipGajiPdf, buatSlipThrPdf } from './Absen'
+import { buatSlipGajiPdf, buatSlipThrPdf } from '../utils/slipGaji'
 
 // Tanggal hari ini menurut WIB (YYYY-MM-DD)
 const hariIniWib = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date())
@@ -2203,7 +2203,20 @@ export default function AdminKaryawan() {
               <label style={fieldLabelStyle}>
                 Bulan Slip Gaji
                 <input type="month" value={slipMonth} onChange={(e) => setSlipMonth(e.target.value)} style={inputStyle} />
-                <button type="button" disabled={Boolean(slipBusy)} onClick={() => handleAdminSlip('gaji')} style={{ background: '#2563eb', color: '#fff', border: '1px solid #1e3a8a', borderRadius: 8, padding: '10px 14px', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 0 #1e3a8a', marginBottom: 4 }}>
+                <button type="button" disabled={Boolean(slipBusy)} onClick={() => handleAdminSlip('gaji')}
+                  {...pressHandlers('slip-gaji')}
+                  style={bevelButtonStyle({
+                    bg: '#2563eb',
+                    border: '#1e3a8a',
+                    color: '#FFFFFF',
+                    lip: '#1e3a8a',
+                    pressed: pressedBtn === 'slip-gaji',
+                    disabled: Boolean(slipBusy),
+                    padding: '10px 14px',
+                    fontSize: 14,
+                    borderRadius: 8,
+                  })}
+                >
                   {slipBusy === 'gaji' ? 'Membuat...' : 'Download Slip Gaji'}
                 </button>
               </label>
@@ -2215,7 +2228,20 @@ export default function AdminKaryawan() {
                     return <option key={y} value={y}>{y}</option>
                   })}
                 </select>
-                <button type="button" disabled={Boolean(slipBusy)} onClick={() => handleAdminSlip('thr')} style={{ background: '#d97706', color: '#fff', border: '1px solid #92400e', borderRadius: 8, padding: '10px 14px', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 0 #92400e', marginBottom: 4 }}>
+                <button type="button" disabled={Boolean(slipBusy)} onClick={() => handleAdminSlip('thr')}
+                  {...pressHandlers('slip-thr')}
+                  style={bevelButtonStyle({
+                    bg: '#d97706',
+                    border: '#92400e',
+                    color: '#FFFFFF',
+                    lip: '#92400e',
+                    pressed: pressedBtn === 'slip-thr',
+                    disabled: Boolean(slipBusy),
+                    padding: '10px 14px',
+                    fontSize: 14,
+                    borderRadius: 8,
+                  })}
+                >
                   {slipBusy === 'thr' ? 'Membuat...' : 'Download Slip THR'}
                 </button>
               </label>
