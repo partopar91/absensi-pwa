@@ -2197,13 +2197,13 @@ export default function AdminKaryawan() {
 
         {/* SLIP KARYAWAN: unduh untuk cek ulang oleh admin */}
         {identity.id && (
-          <div style={{ border: '1px solid #cbd5e1', borderRadius: 10, padding: 14, display: 'grid', gap: 10 }}>
+          <div style={{ border: '1px solid #c4b5fd', background: '#f5f3ff', borderRadius: 10, padding: 14, display: 'grid', gap: 10 }}>
             <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Slip Gaji &amp; THR</h3>
             <div style={grid2Style}>
               <label style={fieldLabelStyle}>
                 Bulan Slip Gaji
                 <input type="month" value={slipMonth} onChange={(e) => setSlipMonth(e.target.value)} style={inputStyle} />
-                <button type="button" disabled={Boolean(slipBusy)} onClick={() => handleAdminSlip('gaji')} style={inputStyle}>
+                <button type="button" disabled={Boolean(slipBusy)} onClick={() => handleAdminSlip('gaji')} style={{ background: '#2563eb', color: '#fff', border: '1px solid #1e3a8a', borderRadius: 8, padding: '10px 14px', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 0 #1e3a8a', marginBottom: 4 }}>
                   {slipBusy === 'gaji' ? 'Membuat...' : 'Download Slip Gaji'}
                 </button>
               </label>
@@ -2215,7 +2215,7 @@ export default function AdminKaryawan() {
                     return <option key={y} value={y}>{y}</option>
                   })}
                 </select>
-                <button type="button" disabled={Boolean(slipBusy)} onClick={() => handleAdminSlip('thr')} style={inputStyle}>
+                <button type="button" disabled={Boolean(slipBusy)} onClick={() => handleAdminSlip('thr')} style={{ background: '#d97706', color: '#fff', border: '1px solid #92400e', borderRadius: 8, padding: '10px 14px', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 0 #92400e', marginBottom: 4 }}>
                   {slipBusy === 'thr' ? 'Membuat...' : 'Download Slip THR'}
                 </button>
               </label>

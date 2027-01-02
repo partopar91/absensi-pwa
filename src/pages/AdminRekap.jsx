@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import XLSX from 'xlsx-js-style'
 import AdminNav from '../components/AdminNav'
 import { sb } from '../supabase'
+import LaporanGaji from './LaporanGaji'
 
 const ACTIVATION_STORAGE_KEY = 'bpr_emp_activation_v1'
 const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -2231,6 +2232,31 @@ export default function AdminRekap() {
         </button>
         <button
           type="button"
+          onClick={() => setMode('bpjs_kes')}
+          {...pressHandlers('tab-bpjs_kes')}
+          style={tabButtonStyle('bpjs_kes')}
+        >
+          BPJS Kesehatan
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode('bpjs_tk')}
+          {...pressHandlers('tab-bpjs_tk')}
+          style={tabButtonStyle('bpjs_tk')}
+        >
+          BPJS Tenaga Kerja
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode('payroll')}
+          {...pressHandlers('tab-payroll')}
+          style={tabButtonStyle('payroll')}
+        >
+          Payroll
+        </button>
+        {['harian', 'bulanan', 'karyawan_absen'].includes(mode) && (
+        <button
+          type="button"
           onClick={handleExportExcel}
           {...pressHandlers('export')}
           style={bevelButtonStyle({
@@ -2246,6 +2272,7 @@ export default function AdminRekap() {
         >
           Ekspor Excel (.xlsx)
         </button>
+        )}
         <button
           type="button"
           onClick={loadData}
@@ -2401,6 +2428,8 @@ export default function AdminRekap() {
           )}
         </div>
       )}
+
+      {['bpjs_kes', 'bpjs_tk', 'payroll'].includes(mode) && <LaporanGaji jenis={mode} />}
 
       {mode === 'harian' && (
         <div>

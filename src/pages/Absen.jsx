@@ -981,7 +981,7 @@ function extractAttendanceDaySignals({ row, leaveEntry, outFromSec, outSchedules
   }
 }
 
-export async function buatSlipGajiPdf({ emp, selectedSlipMonth, holidays = [], selectedBranch, notifyError, notifyStatus }) {
+export async function buatSlipGajiPdf({ emp, selectedSlipMonth, holidays = [], selectedBranch, notifyError, notifyStatus, hanyaHitung = false }) {
     const prevMonthYm = getPreviousMonthYm(selectedSlipMonth)
     if (!prevMonthYm) return notifyError('Periode bulan slip gaji tidak valid.')
 
@@ -1138,6 +1138,7 @@ export async function buatSlipGajiPdf({ emp, selectedSlipMonth, holidays = [], s
       const totalPotonganNetto = potBpjsPensiun + potBpjsKesehatan + potBpjsTk + potonganAbsensi + pinjamanKaryawan + pph21
 
       const takeHomePay = totalGross - totalPotonganNetto
+      if (hanyaHitung) return { takeHomePay }
       const fmtNum = (v) => Number(v || 0).toLocaleString('id-ID')
       const fmtRp = (v) => `Rp ${fmtNum(v)}`
 
