@@ -100,6 +100,8 @@ function kepala({ kolom, grup }) {
 }
 
 const sel = { border: '1px solid #cbd5e1', padding: '6px 8px', fontSize: 12, whiteSpace: 'nowrap' }
+// Untuk BPJS TK (15 kolom): huruf lebih kecil dan teks boleh turun baris
+const selRingkas = { ...sel, padding: '5px 3px', fontSize: 11, whiteSpace: 'normal' }
 
 // Hitung slip 5 orang sekaligus, memakai rumus yang sama dengan slip gaji
 async function hitungSlip(karyawan, bulan) {
@@ -245,6 +247,13 @@ const tombolEkspor = {
   padding: '7px 14px', fontWeight: 700, boxShadow: '0 3px 0 #065f46', cursor: 'pointer',
 }
 
+// Huruf dan ukuran yang sama untuk semua pilihan di atas tabel
+const labelPilih = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700 }
+const kotakPilih = {
+  fontFamily: 'inherit', fontSize: 13, fontWeight: 600, color: '#0f172a', background: '#fff',
+  border: '1px solid #94a3b8', borderRadius: 8, padding: '6px 10px', height: 34, boxSizing: 'border-box',
+}
+
 function JurnalGaji() {
   const [bulan, setBulan] = useState(bulanIni)
   const [pilih, setPilih] = useState('All')
@@ -281,18 +290,18 @@ function JurnalGaji() {
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <strong>Jurnal Gaji</strong>
-        <label>
-          Cabang{' '}
-          <select value={pilih} onChange={(e) => setPilih(e.target.value)}>
+        <label style={labelPilih}>
+          Cabang
+          <select style={kotakPilih} value={pilih} onChange={(e) => setPilih(e.target.value)}>
             <option value="All">All</option>
             {(hasil?.kelompok || []).map((k) => (
               <option key={k} value={k}>{k}</option>
             ))}
           </select>
         </label>
-        <label>
-          Periode{' '}
-          <input type="month" value={bulan} onChange={(e) => e.target.value && setBulan(e.target.value)} />
+        <label style={labelPilih}>
+          Periode
+          <input style={kotakPilih} type="month" value={bulan} onChange={(e) => e.target.value && setBulan(e.target.value)} />
         </label>
         <button type="button" disabled={!blok} onClick={() => eksporJurnal(blok, pilih, periode, bulan)} style={tombolEkspor}>
           Ekspor Excel (.xlsx)
@@ -344,6 +353,8 @@ export default function LaporanGaji({ jenis }) {
 function LaporanTabel({ jenis }) {
   const [bulan, setBulan] = useState(bulanIni)
   const [lap, setLap] = useState(null)
+  const [pilihCabang, setPilihCabang] = useState('All')
+  const [pilihNama, setPilihNama] = useState('All')
   const [pesan, setPesan] = useState('Memuat data...')
 
   useEffect(() => {
@@ -363,9 +374,16 @@ function LaporanTabel({ jenis }) {
   }, [jenis, bulan])
 
   const siap = lap && lap.jenis === jenis
+  // Kolom 1 = Nama, kolom 3 = Cabang
+  const kelompok = siap ? [...new Set(lap.rows.map((r) => induk(r[3])).filter(Boolean))].sort() : []
+  const diCabang = siap ? lap.rows.filter((r) => pilihCabang === 'All' || induk(r[3]) === pilihCabang) : []
+  const daftarNama = diCabang.map((r) => r[1])
+  const rows = diCabang
+    .filter((r) => pilihNama === 'All' || r[1] === pilihNama)
+    .map((r, i) => [i + 1, ...r.slice(1)])
   const total = siap
     ? lap.kolom.map((_, c) =>
-        c === 1 ? 'TOTAL' : c >= lap.angka ? lap.rows.reduce((s, r) => s + n(r[c]), 0) : ''
+        c === 1 ? 'TOTAL' : c >= lap.angka ? rows.reduce((s, r) => s + n(r[c]), 0) : ''
       )
     : []
 
@@ -381,7 +399,7 @@ function LaporanTabel({ jenis }) {
         }
       })
     )
-    const ws = XLSX.utils.aoa_to_sheet([...head, ...lap.rows, total])
+    const ws = XLSX.utils.aoa_to_sheet([...head, ...rows, total])
     ws['!merges'] = merges
     ws['!cols'] = lap.kolom.map((_, c) => ({ wch: c === 0 ? 5 : c === 1 ? 28 : 18 }))
     const range = XLSX.utils.decode_range(ws['!ref'])
@@ -405,6 +423,7 @@ function LaporanTabel({ jenis }) {
     XLSX.writeFile(wb, `${jenis.replace('_', '-')}${akhiran}.xlsx`)
   }
 
+  const gayaSel = jenis === 'bpjs_tk' ? selRingkas : sel
   const tampil = (v, c) => (typeof v === 'number' && c >= lap.angka ? rp(v) : v)
 
   return (
@@ -412,9 +431,9 @@ function LaporanTabel({ jenis }) {
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
         <strong>{JUDUL[jenis]}</strong>
         {jenis === 'payroll' && (
-          <label>
-            Bulan Gaji{' '}
-            <input type="month" value={bulan} onChange={(e) => e.target.value && setBulan(e.target.value)} />
+          <label style={labelPilih}>
+            Bulan Gaji
+            <input style={kotakPilih} type="month" value={bulan} onChange={(e) => e.target.value && setBulan(e.target.value)} />
           </label>
         )}
         <button
@@ -428,6 +447,31 @@ function LaporanTabel({ jenis }) {
         >
           Ekspor Excel (.xlsx)
         </button>
+        <label style={labelPilih}>
+          Cabang
+          <select
+            style={kotakPilih}
+            value={pilihCabang}
+            onChange={(e) => {
+              setPilihCabang(e.target.value)
+              setPilihNama('All')
+            }}
+          >
+            <option value="All">All</option>
+            {kelompok.map((k) => (
+              <option key={k} value={k}>{k}</option>
+            ))}
+          </select>
+        </label>
+        <label style={labelPilih}>
+          Nama
+          <select style={kotakPilih} value={pilihNama} onChange={(e) => setPilihNama(e.target.value)}>
+            <option value="All">All</option>
+            {daftarNama.map((nm) => (
+              <option key={nm} value={nm}>{nm}</option>
+            ))}
+          </select>
+        </label>
       </div>
       {pesan && <p>{pesan}</p>}
       {siap && (
@@ -437,7 +481,7 @@ function LaporanTabel({ jenis }) {
               {kepala(lap).map((row, r) => (
                 <tr key={r}>
                   {row.map(({ label, c, rowSpan, colSpan }) => (
-                    <th key={c} rowSpan={rowSpan} colSpan={colSpan} style={{ ...sel, background: '#e0f2fe' }}>
+                    <th key={c} rowSpan={rowSpan} colSpan={colSpan} style={{ ...gayaSel, background: '#e0f2fe' }}>
                       {label}
                     </th>
                   ))}
@@ -445,10 +489,13 @@ function LaporanTabel({ jenis }) {
               ))}
             </thead>
             <tbody>
-              {[...lap.rows, total].map((row, r) => (
-                <tr key={r} style={r === lap.rows.length ? { fontWeight: 700, background: '#f1f5f9' } : undefined}>
+              {[...rows, total].map((row, r) => (
+                <tr key={r} style={r === rows.length ? { fontWeight: 700, background: '#f1f5f9' } : undefined}>
                   {row.map((v, c) => (
-                    <td key={c} style={{ ...sel, textAlign: c >= lap.angka ? 'right' : 'left' }}>
+                    <td
+                      key={c}
+                      style={{ ...gayaSel, textAlign: c >= lap.angka ? 'right' : 'left', ...(c >= lap.angka || c === 2 || c === 5 ? { whiteSpace: 'nowrap' } : null) }}
+                    >
                       {tampil(v, c)}
                     </td>
                   ))}
