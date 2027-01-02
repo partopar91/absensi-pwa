@@ -1,0 +1,11 @@
+{
+  // Nama harus sama dengan "Project name" di Cloudflare
+  "name": "absensi-pwa",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    // Hasil "npm run build"
+    "directory": "./dist",
+    // Alamat seperti /admin/rekap dilayani oleh aplikasi, bukan 404
+    "not_found_handling": "single-page-application"
+  }
+}
