@@ -1,6 +1,8 @@
 {
   // Nama harus sama dengan "Project name" di Cloudflare
   "name": "absensi-pwa",
+  // Alamat .workers.dev tetap aktif setiap deploy
+  "workers_dev": true,
   "compatibility_date": "2026-12-01",
   "assets": {
     // Hasil "npm run build"
