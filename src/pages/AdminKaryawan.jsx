@@ -9,7 +9,19 @@ const hariIniWib = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jaka
 const ACTIVATION_STORAGE_KEY = 'bpr_emp_activation_v1'
 const WA_PHONE_STORAGE_KEY = 'bpr_emp_wa_phones_v1'
 
+const DAFTAR_JABATAN = [
+  'Komisaris Utama', 'Komisaris', 'Direktur Utama', 'Direktur Kepatuhan', 'PE Audit Intern',
+  'PE Kepatuhan (Manajemen Risiko, APU-PPT, SAFT)', 'Head of Credit', 'Head of Operational',
+  'Head of Remedial', 'Head of Funding', 'General Affairs & Legal Documentation', 'Branch Manager',
+  'Branch Analysis Supervisor', 'Branch Operational Supervisor', 'Accounting', 'Admin Kredit',
+  'Customer Service', 'IT', 'Teller', 'Account Officer Lending', 'Account Officer Funding',
+  'Remedial', 'Bagian Umum', 'General Support', 'Security', 'Driver', 'Kepala Kantor Kas',
+  'Teller Kantor Kas', 'Customer Service Kantor Kas', 'General Support Kantor Kas',
+]
+
 const EMPTY_IDENTITY = {
+  tanggal_masuk: '',
+  mulai_bekerja: '',
   id: null,
   auth_user_id: '',
   email: '',
@@ -25,7 +37,6 @@ const EMPTY_IDENTITY = {
 }
 
 const EMPTY_AUTH_FORM = {
-  mulai: '',
   nama: '',
   nip: '',
   email: '',
@@ -579,6 +590,7 @@ export default function AdminKaryawan() {
       nip: item.nip ?? '',
       nama: item.nama ?? '',
       tanggal_masuk: item.tanggal_masuk ?? '',
+      mulai_bekerja: item.mulai_bekerja ?? '',
       jabatan: item.jabatan ?? '',
       no_rekening: item.no_rekening ?? '',
       branch_id: item.branch_id ?? '',
@@ -637,7 +649,7 @@ export default function AdminKaryawan() {
       ] = await Promise.all([
         sb
           .from('employees')
-          .select('id, auth_user_id, email, wa_phone, nip, nama, jabatan, no_rekening, sisa_cuti, role, active, tanggal_masuk')
+          .select('id, auth_user_id, email, wa_phone, nip, nama, jabatan, no_rekening, sisa_cuti, role, active, tanggal_masuk, mulai_bekerja')
           .order('nama'),
         sb.from('branches').select('id, nama').order('nama'),
         sb.from('employee_branches').select('employee_id, branch_id'),
@@ -1172,7 +1184,6 @@ export default function AdminKaryawan() {
       setBoxFeedback('auth', 'error', 'Nama lengkap wajib diisi.')
       return
     }
-    const mulaiAbsen = authForm.mulai || hariIniWib()
     if (!cleanEmail) {
       setBoxFeedback('auth', 'error', 'Email login wajib diisi.')
       return
@@ -1220,12 +1231,11 @@ export default function AdminKaryawan() {
         nip: cleanNip,
         email: cleanEmail,
         auth_user_id: createdUid,
-        tanggal_masuk: mulaiAbsen,
       }))
       setLockedAuthUserId(createdUid)
       setAuthForm((prev) => ({ ...prev, password: '' }))
 
-      const base = { email: cleanEmail, auth_user_id: createdUid, nama: cleanNama, nip: cleanNip || null, tanggal_masuk: mulaiAbsen }
+      const base = { email: cleanEmail, auth_user_id: createdUid, nama: cleanNama, nip: cleanNip || null }
       let empId = await findEmployeeId(createdUid, cleanEmail)
       if (empId) {
         const { error: updErr } = await sb.from('employees').update(base).eq('id', empId)
@@ -1248,7 +1258,7 @@ export default function AdminKaryawan() {
       setBoxFeedback(
         'identity',
         'success',
-        'Akun dan data karyawan sudah dibuat. Lengkapi data lain, lalu klik Simpan Identitas.'
+        'Akun sudah dibuat. Lengkapi data, terutama Mulai Absen, lalu klik Simpan Identitas.'
       )
     } catch (err) {
       setBoxFeedback('auth', 'error', err?.message || 'Gagal membuat akun Auth.')
@@ -1338,6 +1348,10 @@ export default function AdminKaryawan() {
       setBoxFeedback('identity', 'error', 'Nama karyawan wajib diisi.')
       return
     }
+    if (!identity.tanggal_masuk) {
+      setBoxFeedback('identity', 'error', 'Mulai Absen wajib diisi.')
+      return
+    }
     setBoxSaving('identity', true)
     setBoxFeedback('identity', null, null)
     try {
@@ -1357,6 +1371,7 @@ export default function AdminKaryawan() {
         role: identity.role || 'user',
         active: Boolean(identity.active),
         tanggal_masuk: identity.tanggal_masuk || null,
+        mulai_bekerja: identity.mulai_bekerja || null,
       }
       const trimmedUid = String(identity.auth_user_id || lockedAuthUserId || '').trim()
       if (trimmedUid) {
@@ -1754,18 +1769,6 @@ export default function AdminKaryawan() {
             <div style={grid2Style}>
               <label style={fieldLabelStyle}>
                 <span>
-                  Mulai Absen <RequiredStar />
-                </span>
-                <input
-                  type="date"
-                  value={authForm.mulai || hariIniWib()}
-                  onChange={(e) => setAuthForm((prev) => ({ ...prev, mulai: e.target.value }))}
-                  style={inputStyle}
-                />
-              </label>
-
-              <label style={fieldLabelStyle}>
-                <span>
                   Nama Lengkap <RequiredStar />
                 </span>
                 <input
@@ -1883,19 +1886,8 @@ export default function AdminKaryawan() {
           <h3 style={{ margin: 0, fontSize: 16, textAlign: 'center' }}>Identitas Kepegawaian</h3>
 
           <div style={grid2Style}>
-              <label style={fieldLabelStyle}>
-                Mulai Absen
-                <input
-                  type="date"
-                  value={identity.tanggal_masuk || ''}
-                  onChange={(e) => setIdentity({ ...identity, tanggal_masuk: e.target.value })}
-                  style={inputStyle}
-                />
-              </label>
             <label style={fieldLabelStyle}>
-              <span>
-                Nama Lengkap <RequiredStar />
-              </span>
+              <span>Nama Lengkap</span>
               <input
                 type="text"
                 required
@@ -1915,21 +1907,19 @@ export default function AdminKaryawan() {
             </label>
             <label style={fieldLabelStyle}>
               <span>Jabatan</span>
-              <input
-                type="text"
+              <select
                 value={identity.jabatan}
                 onChange={(e) => setIdentity({ ...identity, jabatan: e.target.value })}
                 style={inputStyle}
-              />
-            </label>
-            <label style={fieldLabelStyle}>
-              <span>No. Rekening (BCA)</span>
-              <input
-                type="text"
-                value={identity.no_rekening}
-                onChange={(e) => setIdentity({ ...identity, no_rekening: e.target.value })}
-                style={inputStyle}
-              />
+              >
+                <option value="">-- Pilih Jabatan --</option>
+                {identity.jabatan && !DAFTAR_JABATAN.includes(identity.jabatan) && (
+                  <option value={identity.jabatan}>{identity.jabatan} (lama)</option>
+                )}
+                {DAFTAR_JABATAN.map((j) => (
+                  <option key={j} value={j}>{j}</option>
+                ))}
+              </select>
             </label>
             <label style={fieldLabelStyle}>
               <span>Cabang</span>
@@ -1947,11 +1937,25 @@ export default function AdminKaryawan() {
               </select>
             </label>
             <label style={fieldLabelStyle}>
-              <span>Sisa Cuti</span>
+              <span>No. Rekening (BCA)</span>
               <input
-                type="number"
-                value={identity.sisa_cuti}
-                onChange={(e) => setIdentity({ ...identity, sisa_cuti: e.target.value })}
+                type="text"
+                value={identity.no_rekening}
+                onChange={(e) => setIdentity({ ...identity, no_rekening: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>No. WA Karyawan (WA kredensial)</span>
+              <input
+                type="text"
+                placeholder="081234567890"
+                value={identity.wa_phone}
+                onChange={(e) => {
+                  const nextPhone = formatLocalPhone08(e.target.value)
+                  setIdentity((prev) => ({ ...prev, wa_phone: nextPhone }))
+                }}
+                onBlur={() => saveWaPhoneLocal(identity.id, identity.email, identity.wa_phone)}
                 style={inputStyle}
               />
             </label>
@@ -1978,16 +1982,29 @@ export default function AdminKaryawan() {
               </select>
             </label>
             <label style={fieldLabelStyle}>
-              <span>No. WA Karyawan (WA kredensial)</span>
+              <span>Mulai Absen</span>
               <input
-                type="text"
-                placeholder="081234567890"
-                value={identity.wa_phone}
-                onChange={(e) => {
-                  const nextPhone = formatLocalPhone08(e.target.value)
-                  setIdentity((prev) => ({ ...prev, wa_phone: nextPhone }))
-                }}
-                onBlur={() => saveWaPhoneLocal(identity.id, identity.email, identity.wa_phone)}
+                type="date"
+                value={identity.tanggal_masuk || ''}
+                onChange={(e) => setIdentity({ ...identity, tanggal_masuk: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>Mulai Bekerja</span>
+              <input
+                type="date"
+                value={identity.mulai_bekerja || ''}
+                onChange={(e) => setIdentity({ ...identity, mulai_bekerja: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+            <label style={fieldLabelStyle}>
+              <span>Sisa Cuti</span>
+              <input
+                type="number"
+                value={identity.sisa_cuti}
+                onChange={(e) => setIdentity({ ...identity, sisa_cuti: e.target.value })}
                 style={inputStyle}
               />
             </label>
@@ -2044,7 +2061,11 @@ export default function AdminKaryawan() {
               fontSize: 12,
             }}
           >
-            {currentActivation?.activated_date_wib ? (
+            {identity.tanggal_masuk ? (
+              <span>
+                Absensi dihitung mulai <b>{identity.tanggal_masuk}</b>
+              </span>
+            ) : currentActivation?.activated_date_wib ? (
               <span>
                 Aktif H+0: <b>{currentActivation.activated_date_wib}</b> - absen H+1 (
                 <b>{currentActivation.start_attendance_h1 || h1Wib}</b>)
