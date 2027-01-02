@@ -163,6 +163,15 @@ function susunJurnal(data) {
   ]
   const total = (baris) => [...baris, ['total', baris.reduce((t, [, v]) => t + v, 0)]]
   const subsidi = total([['BPJS Kesehatan', subKes], ['BPJS Tenaga Kerja', subTk]])
+  // Baris kosong disisipkan sebelum total agar total kiri dan kanan sejajar
+  const sejajar = (pasangan) => {
+    const tinggi = Math.max(...pasangan.map((b) => b.baris.length))
+    return pasangan.map((b) => {
+      const isi = [...b.baris]
+      while (isi.length < tinggi) isi.splice(isi.length - 1, 0, ['', null])
+      return { ...b, baris: isi }
+    })
+  }
   // Setiap pasangan tampil berdampingan: kiri dan kanan
   return [
     [
@@ -177,15 +186,19 @@ function susunJurnal(data) {
       { judul: 'Total Iuran BPJS Kesehatan', baris: [['BPJS Kesehatan', potKes + subKes]] },
       { judul: 'Total Iuran BPJS Tenaga Kerja', baris: [['BPJS Tenaga Kerja', potTk + subTk]] },
     ],
-  ]
+  ].map(sejajar)
 }
+
+// Selisih total Debet dan Kredit (0 = seimbang)
+const selisihJurnal = (blok) => blok[0][0].baris.at(-1)[1] - blok[0][1].baris.at(-1)[1]
+const teksSeimbang = (selisih) => (selisih === 0 ? '✓ Seimbang' : `Tidak seimbang, selisih ${rp(selisih)}`)
 
 function eksporJurnal(blok, namaCabang, periode, bulan) {
   const isi = [['Cabang', `: ${namaCabang}`], ['Periode', `: ${periode}`], []]
   const gaya = []
   const garis = { style: 'thin', color: { rgb: '000000' } }
   const merges = []
-  blok.forEach((pasangan) => {
+  blok.forEach((pasangan, urutan) => {
     const awal = isi.length
     const tinggi = Math.max(...pasangan.map((b) => b.baris.length)) + 1
     for (let r = 0; r < tinggi; r++) isi.push(['', '', '', '', ''])
@@ -195,12 +208,13 @@ function eksporJurnal(blok, namaCabang, periode, bulan) {
       merges.push({ s: { r: awal, c }, e: { r: awal, c: c + 1 } })
       b.baris.forEach(([label, nilai], i) => {
         isi[awal + 1 + i][c] = label
-        isi[awal + 1 + i][c + 1] = nilai
+        isi[awal + 1 + i][c + 1] = nilai ?? ''
       })
       for (let r = 0; r <= b.baris.length; r++) {
         for (const k of [c, c + 1]) gaya.push({ r: awal + r, c: k, judul: r === 0, total: r > 0 && b.baris[r - 1][0] === 'total' })
       }
     })
+    if (urutan === 0) isi.push([teksSeimbang(selisihJurnal(blok))])
     isi.push([])
   })
   const ws = XLSX.utils.aoa_to_sheet(isi)
@@ -211,14 +225,15 @@ function eksporJurnal(blok, namaCabang, periode, bulan) {
     if (!ws[addr]) ws[addr] = { t: 's', v: '' }
     ws[addr].s = {
       font: { bold: judul || total },
-      alignment: judul ? { horizontal: 'center' } : undefined,
-      fill: judul ? { patternType: 'solid', fgColor: { rgb: '66FFFF' } } : undefined,
+      alignment: { horizontal: judul ? 'center' : ws[addr].t === 'n' ? 'right' : 'left' },
+      fill: judul ? { patternType: 'solid', fgColor: { rgb: 'B7FFFF' } }
+        : total ? { patternType: 'solid', fgColor: { rgb: 'E8FFFF' } } : undefined,
       border: {
         top: total ? { style: 'double', color: { rgb: '000000' } } : garis,
         bottom: garis, left: garis, right: garis,
       },
     }
-    if (ws[addr].t === 'n') ws[addr].z = '#,##0'
+    if (ws[addr].t === 'n') ws[addr].z = '#,##0;-#,##0;"-"'
   })
   const wb = XLSX.utils.book_new()
   XLSX.utils.book_append_sheet(wb, ws, 'Jurnal Gaji')
@@ -286,24 +301,36 @@ function JurnalGaji() {
       {pesan && <p>{pesan}</p>}
       {blok &&
         blok.map((pasangan, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+          <div key={i} style={{ display: 'grid', gap: 6 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
             {pasangan.map((b, sisi) => (
               <table key={sisi} style={{ borderCollapse: 'collapse', border: '1px solid #000', background: '#fff', alignSelf: 'start', width: '100%' }}>
                 <thead>
                   <tr>
-                    <th colSpan={2} style={{ background: '#66ffff', padding: 6, borderBottom: '1px solid #000' }}>{b.judul}</th>
+                    <th colSpan={2} style={{ background: '#b7ffff', padding: 6, borderBottom: '1px solid #000' }}>{b.judul}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {b.baris.map(([label, nilai]) => (
-                    <tr key={label} style={label === 'total' ? { fontWeight: 700, borderTop: '3px double #000' } : undefined}>
-                      <td style={{ padding: '4px 8px' }}>{label}</td>
-                      <td style={{ padding: '4px 8px', textAlign: 'right' }}>{rp(nilai)}</td>
+                  {b.baris.map(([label, nilai], r) => (
+                    <tr
+                      key={r}
+                      style={label === 'total' ? { fontWeight: 700, borderTop: '3px double #000', background: '#e8ffff' } : undefined}
+                    >
+                      <td style={{ padding: '4px 10px', textAlign: 'left' }}>{label || '\u00a0'}</td>
+                      <td style={{ padding: '4px 10px', textAlign: 'right' }}>
+                        {nilai === null ? '' : nilai === 0 ? '-' : rp(nilai)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             ))}
+          </div>
+          {i === 0 && (
+            <div style={{ textAlign: 'center', fontWeight: 700, color: selisihJurnal(blok) === 0 ? '#166534' : '#b91c1c' }}>
+              {teksSeimbang(selisihJurnal(blok))}
+            </div>
+          )}
           </div>
         ))}
     </div>
