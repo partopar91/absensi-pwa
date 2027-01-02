@@ -245,6 +245,20 @@ async function loadJsZipOrNull() {
   }
 }
 
+// Supabase membatasi baris per permintaan (biasanya 1.000), jadi diambil bertahap sampai habis.
+// Urutan tambahan berdasarkan id menjaga agar tidak ada baris terlewat atau dobel.
+async function semuaBaris(buatQuery) {
+  const semua = []
+  for (;;) {
+    const { data, error } = await buatQuery()
+      .order('id', { ascending: true })
+      .range(semua.length, semua.length + 999)
+    if (error) return { data: null, error }
+    if (!data.length) return { data: semua, error: null }
+    semua.push(...data)
+  }
+}
+
 export default function AdminPengaturan() {
   const [settingsForm, setSettingsForm] = useState({
     in_from: '07:45',
@@ -593,11 +607,13 @@ export default function AdminPengaturan() {
   }
 
   async function collectMonthStorageTargets() {
-    const { data: attRows, error: attErr } = await sb
-      .from('attendance')
-      .select('*')
-      .gte('tanggal', backupStart)
-      .lte('tanggal', backupEnd)
+    const { data: attRows, error: attErr } = await semuaBaris(() =>
+      sb
+        .from('attendance')
+        .select('*')
+        .gte('tanggal', backupStart)
+        .lte('tanggal', backupEnd)
+    )
     if (attErr) throw attErr
 
     const rows = attRows || []
@@ -655,12 +671,14 @@ export default function AdminPengaturan() {
     setMsg('')
     try {
       const [{ data, error }, { empMap, branchMap }] = await Promise.all([
-        sb
-          .from('attendance')
-          .select('*')
-          .gte('tanggal', backupStart)
-          .lte('tanggal', backupEnd)
-          .order('tanggal', { ascending: true }),
+        semuaBaris(() =>
+          sb
+            .from('attendance')
+            .select('*')
+            .gte('tanggal', backupStart)
+            .lte('tanggal', backupEnd)
+            .order('tanggal', { ascending: true })
+        ),
         loadEmployeeAndBranchMaps(),
       ])
       if (error) throw error
@@ -698,12 +716,14 @@ export default function AdminPengaturan() {
     setMsg('')
     try {
       const [{ data, error }, { empMap, branchMap }] = await Promise.all([
-        sb
-          .from('leaves')
-          .select('*')
-          .gte('tanggal', backupStart)
-          .lte('tanggal', backupEnd)
-          .order('tanggal', { ascending: true }),
+        semuaBaris(() =>
+          sb
+            .from('leaves')
+            .select('*')
+            .gte('tanggal', backupStart)
+            .lte('tanggal', backupEnd)
+            .order('tanggal', { ascending: true })
+        ),
         loadEmployeeAndBranchMaps(),
       ])
       if (error) throw error

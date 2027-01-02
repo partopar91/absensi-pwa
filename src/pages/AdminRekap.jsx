@@ -599,6 +599,20 @@ function AccDropdownCell({
   )
 }
 
+// Supabase membatasi baris per permintaan (biasanya 1.000), jadi diambil bertahap sampai habis.
+// Urutan tambahan berdasarkan id menjaga agar tidak ada baris terlewat atau dobel.
+async function semuaBaris(buatQuery) {
+  const semua = []
+  for (;;) {
+    const { data, error } = await buatQuery()
+      .order('id', { ascending: true })
+      .range(semua.length, semua.length + 999)
+    if (error) return { data: null, error }
+    if (!data.length) return { data: semua, error: null }
+    semua.push(...data)
+  }
+}
+
 export default function AdminRekap() {
   const [currentUserEmp, setCurrentUserEmp] = useState(null)
   const [att, setAtt] = useState([])
@@ -672,13 +686,19 @@ export default function AdminRekap() {
       { data: empBrData },
       { data: brData },
     ] = await Promise.all([
-      sb
+      semuaBaris(() =>
+        sb
         .from('attendance')
         .select('*, employees(id, auth_user_id, nama, nip, sisa_cuti), branches(nama)')
         .order('tanggal', { ascending: true })
-        .order('masuk_at', { ascending: true }),
-      sb.from('leaves').select('*'),
-      sb.from('leave_requests').select('*'),
+        .order('masuk_at', { ascending: true })
+      ),
+      semuaBaris(() =>
+        sb.from('leaves').select('*')
+      ),
+      semuaBaris(() =>
+        sb.from('leave_requests').select('*')
+      ),
       sb.from('settings').select('out_from').maybeSingle(),
       sb
         .from('out_schedules')
