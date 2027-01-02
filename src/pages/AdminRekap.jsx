@@ -2771,6 +2771,7 @@ export default function AdminRekap() {
               borderColor: '#CBD5E1',
               width: '100%',
               whiteSpace: 'nowrap',
+              fontSize: 12.5,
               backgroundColor: '#FFFFFF',
             }}
           >
@@ -2887,6 +2888,7 @@ export default function AdminRekap() {
               borderColor: '#CBD5E1',
               width: '100%',
               whiteSpace: 'nowrap',
+              fontSize: 12.5,
               backgroundColor: '#FFFFFF',
             }}
           >

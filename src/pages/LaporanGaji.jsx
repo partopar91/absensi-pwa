@@ -99,9 +99,8 @@ function kepala({ kolom, grup }) {
   return [atas, bawah]
 }
 
-const sel = { border: '1px solid #cbd5e1', padding: '6px 8px', fontSize: 12, whiteSpace: 'nowrap' }
-// Untuk BPJS TK (15 kolom): huruf lebih kecil dan teks boleh turun baris
-const selRingkas = { ...sel, padding: '5px 3px', fontSize: 11, whiteSpace: 'normal' }
+// Ukuran dan jarak mengikuti tabel Harian
+const sel = { border: '1px solid #cbd5e1', padding: '4px 7px', fontSize: 12.5, lineHeight: 1.4, whiteSpace: 'nowrap' }
 
 // Hitung slip 5 orang sekaligus, memakai rumus yang sama dengan slip gaji
 async function hitungSlip(karyawan, bulan) {
@@ -310,13 +309,13 @@ function JurnalGaji() {
       {pesan && <p>{pesan}</p>}
       {blok &&
         blok.map((pasangan, i) => (
-          <div key={i} style={{ display: 'grid', gap: 6 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+          <div key={i} style={{ display: 'grid', gap: 6, maxWidth: 820, fontSize: 12.5, lineHeight: 1.4 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
             {pasangan.map((b, sisi) => (
-              <table key={sisi} style={{ borderCollapse: 'collapse', border: '1px solid #000', background: '#fff', alignSelf: 'start', width: '100%' }}>
+              <table key={sisi} style={{ borderCollapse: 'collapse', border: '1px solid #000', background: '#fff', alignSelf: 'start', width: '100%', fontSize: 12.5 }}>
                 <thead>
                   <tr>
-                    <th colSpan={2} style={{ background: '#b7ffff', padding: 6, borderBottom: '1px solid #000' }}>{b.judul}</th>
+                    <th colSpan={2} style={{ background: '#b7ffff', padding: '5px 7px', borderBottom: '1px solid #000' }}>{b.judul}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -325,8 +324,8 @@ function JurnalGaji() {
                       key={r}
                       style={label === 'total' ? { fontWeight: 700, borderTop: '3px double #000', background: '#e8ffff' } : undefined}
                     >
-                      <td style={{ padding: '4px 10px', textAlign: 'left' }}>{label || '\u00a0'}</td>
-                      <td style={{ padding: '4px 10px', textAlign: 'right' }}>
+                      <td style={{ padding: '4px 7px', textAlign: 'left' }}>{label || '\u00a0'}</td>
+                      <td style={{ padding: '4px 7px', textAlign: 'right' }}>
                         {nilai === null ? '' : nilai === 0 ? '-' : rp(nilai)}
                       </td>
                     </tr>
@@ -423,7 +422,6 @@ function LaporanTabel({ jenis }) {
     XLSX.writeFile(wb, `${jenis.replace('_', '-')}${akhiran}.xlsx`)
   }
 
-  const gayaSel = jenis === 'bpjs_tk' ? selRingkas : sel
   const tampil = (v, c) => (typeof v === 'number' && c >= lap.angka ? rp(v) : v)
 
   return (
@@ -475,13 +473,13 @@ function LaporanTabel({ jenis }) {
       </div>
       {pesan && <p>{pesan}</p>}
       {siap && (
-        <div style={{ overflowX: 'auto' }}>
+        <div>
           <table style={{ borderCollapse: 'collapse', minWidth: '100%', background: '#fff' }}>
             <thead>
               {kepala(lap).map((row, r) => (
                 <tr key={r}>
                   {row.map(({ label, c, rowSpan, colSpan }) => (
-                    <th key={c} rowSpan={rowSpan} colSpan={colSpan} style={{ ...gayaSel, background: '#e0f2fe' }}>
+                    <th key={c} rowSpan={rowSpan} colSpan={colSpan} style={{ ...sel, padding: '5px 7px', background: '#e0f2fe' }}>
                       {label}
                     </th>
                   ))}
@@ -494,7 +492,7 @@ function LaporanTabel({ jenis }) {
                   {row.map((v, c) => (
                     <td
                       key={c}
-                      style={{ ...gayaSel, textAlign: c >= lap.angka ? 'right' : 'left', ...(c >= lap.angka || c === 2 || c === 5 ? { whiteSpace: 'nowrap' } : null) }}
+                      style={{ ...sel, textAlign: c >= lap.angka ? 'right' : 'left' }}
                     >
                       {tampil(v, c)}
                     </td>
